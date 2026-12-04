@@ -1,9 +1,11 @@
 #include "StartWindow.h"
 
 #include <QAbstractItemView>
+#include <QAction>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QEvent>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFont>
@@ -16,7 +18,9 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
@@ -67,6 +71,55 @@ int previewHeightForWidth(int cardWidth)
 int cardHeightForWidth(int cardWidth)
 {
     return previewHeightForWidth(cardWidth) + kCardTextHeight;
+}
+
+/// The card inside a grid cell. The cell carries a gap on its right and bottom,
+/// so a row has air between cards without indenting the first one.
+QRectF cardRectForItem(const QRect& itemRect)
+{
+    return QRectF(itemRect).adjusted(0.5, 0.5, -kCardGap, -kCardGap);
+}
+
+QRectF previewRectForCard(const QRectF& card)
+{
+    return QRectF(card.left() + kCardPadding, card.top() + kCardPadding,
+                  card.width() - 2 * kCardPadding,
+                  previewHeightForWidth(static_cast<int>(card.width())));
+}
+
+/// The delete control in a card's preview, top right. Kept here so the delegate
+/// that paints it and the window that hit-tests it cannot disagree about where
+/// it is.
+QRectF deleteButtonRect(const QRect& itemRect)
+{
+    const QRectF preview = previewRectForCard(cardRectForItem(itemRect));
+    constexpr double size = 24.0;
+    constexpr double inset = 7.0;
+    return QRectF(preview.right() - size - inset, preview.top() + inset, size, size);
+}
+
+/// The small bin drawn in the delete control: a lid, a handle, a tapered body
+/// and a slot, in the theme's ink.
+void paintTrashGlyph(QPainter& painter, const QRectF& button, const QColor& ink)
+{
+    const QPointF centre = button.center();
+    const double s = 4.4;
+
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(ink, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    const double lid = centre.y() - s + 2.0;
+    painter.drawLine(QPointF(centre.x() - s, lid), QPointF(centre.x() + s, lid));
+    painter.drawLine(QPointF(centre.x() - s * 0.45, centre.y() - s - 0.4),
+                     QPointF(centre.x() + s * 0.45, centre.y() - s - 0.4));
+    painter.drawLine(QPointF(centre.x() - s * 0.45, centre.y() - s - 0.4),
+                     QPointF(centre.x() - s * 0.45, lid));
+    painter.drawLine(QPointF(centre.x() + s * 0.45, centre.y() - s - 0.4),
+                     QPointF(centre.x() + s * 0.45, lid));
+
+    const QRectF body(centre.x() - s * 0.72, lid + 1.2, s * 1.44, s * 1.7);
+    painter.drawRect(body);
+    painter.drawLine(QPointF(body.center().x(), body.top() + 1.4),
+                     QPointF(body.center().x(), body.bottom() - 1.4));
 }
 
 /// The quiet line drawing a project with no preview shows: a cube, in the same
@@ -126,9 +179,7 @@ public:
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
 
-        // The grid cell carries a gap on its right and bottom, so a row has air
-        // between cards without indenting the first one from the heading.
-        const QRectF card = QRectF(option.rect).adjusted(0.5, 0.5, -kCardGap, -kCardGap);
+        const QRectF card = cardRectForItem(option.rect);
         QPainterPath rounded;
         rounded.addRoundedRect(card, 11.0, 11.0);
 
@@ -141,9 +192,7 @@ public:
                                             : hovered ? colors.panel : colors.surface);
 
         // --- Preview ------------------------------------------------------
-        const QRectF preview(card.left() + kCardPadding, card.top() + kCardPadding,
-                             card.width() - 2 * kCardPadding,
-                             previewHeightForWidth(static_cast<int>(card.width())));
+        const QRectF preview = previewRectForCard(card);
         QPainterPath previewShape;
         previewShape.addRoundedRect(preview, 7.0, 7.0);
 
@@ -165,6 +214,19 @@ public:
         painter->setPen(QPen(colors.border, 1.0));
         painter->setBrush(Qt::NoBrush);
         painter->drawPath(previewShape);
+
+        // --- Delete control -----------------------------------------------
+        // Only on a hovered card, so an untouched window stays quiet. Drawn
+        // over the picture, where it cannot be mistaken for the card's surface.
+        if (hovered) {
+            const QRectF button = deleteButtonRect(option.rect);
+            QColor fill = colors.surface;
+            fill.setAlpha(235);
+            painter->setPen(QPen(colors.border, 1.0));
+            painter->setBrush(fill);
+            painter->drawRoundedRect(button, 6.0, 6.0);
+            paintTrashGlyph(*painter, button, colors.ink);
+        }
 
         // --- Name and folder ----------------------------------------------
         QFont nameFont = option.font;
@@ -478,9 +540,20 @@ StartWindow::StartWindow(QWidget* parent)
 
 bool StartWindow::eventFilter(QObject* watched, QEvent* event)
 {
-    if (recentList_ && watched == recentList_->viewport() &&
-        event->type() == QEvent::Resize) {
-        updateCardGrid();
+    if (recentList_ && watched == recentList_->viewport()) {
+        if (event->type() == QEvent::Resize) {
+            updateCardGrid();
+        } else if (event->type() == QEvent::MouseButtonPress) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                QListWidgetItem* item = recentList_->itemAt(mouse->pos());
+                if (item && deleteButtonRect(recentList_->visualItemRect(item))
+                                .contains(mouse->pos())) {
+                    showRecentActions(item, mouse->globalPosition().toPoint());
+                    return true;
+                }
+            }
+        }
     }
     return QDialog::eventFilter(watched, event);
 }
@@ -562,6 +635,59 @@ void StartWindow::openRecent(QListWidgetItem* item)
 
     selectedProject_ = path;
     accept();
+}
+
+void StartWindow::showRecentActions(QListWidgetItem* item, const QPoint& globalPos)
+{
+    if (!item) return;
+
+    QMenu menu(this);
+    QAction* deleteFile = menu.addAction(tr("Delete File…"));
+    QAction* removeProject = menu.addAction(tr("Remove from Recent Projects"));
+    QAction* chosen = menu.exec(globalPos);
+
+    if (chosen == deleteFile)
+        deleteRecentFile(item);
+    else if (chosen == removeProject)
+        removeRecentProject(item);
+}
+
+void StartWindow::deleteRecentFile(QListWidgetItem* item)
+{
+    if (!item) return;
+
+    const QString path = item->data(Qt::UserRole).toString();
+    const QString name = QFileInfo(path).fileName();
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        this, tr("Delete File"),
+        tr("Delete “%1” from disk?\n\nThis cannot be undone.").arg(name),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (answer != QMessageBox::Yes) return;
+
+    if (!QFile::remove(path)) {
+        QMessageBox::warning(this, tr("Delete File"),
+                             tr("Could not delete “%1”.").arg(name));
+        return;
+    }
+
+    forgetRecentProject(path);
+    populateRecents();
+}
+
+void StartWindow::removeRecentProject(QListWidgetItem* item)
+{
+    if (!item) return;
+
+    const QString path = item->data(Qt::UserRole).toString();
+    const QString name = QFileInfo(path).fileName();
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        this, tr("Remove from Recent Projects"),
+        tr("Remove “%1” from the recent projects?\n\nThe file stays on disk.").arg(name),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (answer != QMessageBox::Yes) return;
+
+    forgetRecentProject(path);
+    populateRecents();
 }
 
 void StartWindow::browseForProject()

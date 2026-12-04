@@ -484,6 +484,14 @@ const Entry kSpanish[] = {
      "abrirlo.",
      nullptr},
     {"START A PROJECT", "CREAR UN PROYECTO", nullptr},
+    {"Delete File…", "Eliminar archivo…", nullptr},
+    {"Remove from Recent Projects", "Quitar de proyectos recientes", nullptr},
+    {"Delete File", "Eliminar archivo", nullptr},
+    {"Delete “%1” from disk?\n\nThis cannot be undone.",
+     "¿Eliminar «%1» del disco?\n\nEsto no se puede deshacer.", nullptr},
+    {"Remove “%1” from the recent projects?\n\nThe file stays on disk.",
+     "¿Quitar «%1» de los proyectos recientes?\n\nEl archivo permanece en el disco.", nullptr},
+    {"Could not delete “%1”.", "No se pudo eliminar «%1».", nullptr},
 
     // --- Tool names, also the palette's labels ---------------------------------
     {"Select", "Seleccionar", nullptr},

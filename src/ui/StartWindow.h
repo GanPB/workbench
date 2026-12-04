@@ -5,6 +5,7 @@
 
 class QEvent;
 class QLabel;
+class QPoint;
 class QListWidget;
 class QListWidgetItem;
 class QStackedWidget;
@@ -35,6 +36,12 @@ private:
     void populateRecents();
     void openRecent(QListWidgetItem* item);
     void browseForProject();
+    /// The delete control on a hovered card: "Delete File" removes the project
+    /// from disk, "Remove from Recent Projects" only drops the entry. Both ask
+    /// before changing anything.
+    void showRecentActions(QListWidgetItem* item, const QPoint& globalPos);
+    void deleteRecentFile(QListWidgetItem* item);
+    void removeRecentProject(QListWidgetItem* item);
     /// Chooses how many large cards fit across the recent column and sizes the
     /// grid to match. Runs on every resize of the list's viewport, because the
     /// scroll bar appearing changes the usable width.

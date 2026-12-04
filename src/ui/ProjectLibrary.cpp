@@ -3,6 +3,7 @@
 #include <QCryptographicHash>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
@@ -190,6 +191,20 @@ QStringList recentProjects()
     // growing dead cards.
     if (existing != stored) settings.setValue(QLatin1String(kRecentProjectsKey), existing);
     return existing;
+}
+
+void forgetRecentProject(const QString& path)
+{
+    const QString absolute = normalisedPath(path);
+    if (absolute.isEmpty()) return;
+
+    QStringList paths = recentProjects();
+    paths.removeAll(absolute);
+    QSettings().setValue(QLatin1String(kRecentProjectsKey), paths);
+
+    // The cached picture belongs to the entry, not to the file: a project that
+    // is put back in the list is rendered again.
+    QFile::remove(previewFile(absolute));
 }
 
 void noteRecentProject(const QString& path)

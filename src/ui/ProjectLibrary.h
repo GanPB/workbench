@@ -17,6 +17,10 @@ QStringList recentProjects();
 /// and caps it at eight entries. A path that does not exist is ignored.
 void noteRecentProject(const QString& path);
 
+/// Drops `path` from the recent list and deletes its cached preview. The file
+/// on disk is left alone; the start window's "Delete File" removes that first.
+void forgetRecentProject(const QString& path);
+
 /// Preview for the start window's 16:10 card. The cached capture is used when
 /// it is at least as new as the project file; otherwise the project is loaded
 /// and its geometry rendered offscreen, and the result is cached. Returns a

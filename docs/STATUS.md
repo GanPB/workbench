@@ -2,6 +2,91 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 196 — recent project cards can be deleted
+
+Hovering a recent project card now shows a small trash button at the top right of its preview.
+Clicking it opens two choices, each confirmed before anything changes:
+
+- **Delete File…** removes the `.wb` from disk ("This cannot be undone") and then drops the card.
+- **Remove from Recent Projects** forgets the entry and leaves the file alone ("The file stays on disk").
+
+`ProjectCardDelegate` paints the button, and `StartWindow`'s viewport event filter hit-tests the same
+`deleteButtonRect()` helper, so the picture and the click target cannot drift apart. After either
+action `populateRecents()` reflows the grid; if nothing is left the empty page returns.
+`ProjectLibrary::forgetRecentProject` removes the path from `recentProjects` in `QSettings` and
+deletes the cached preview, which is keyed to the entry rather than the file. The new strings have
+Spanish entries.
+
+**Verified:** build clean; `ctest` 8/8. `ui_test` writes a scratch project, checks it joins the
+recent list, `forgetRecentProject` drops it while the file stays, and a file removed from disk is
+pruned as the list is read. It also builds a `StartWindow` (with the preview taken from the cache,
+so still no display), finds the card by its path, paints the window, and paints the card through
+its delegate in both states, requiring the hovered pass to put ink in the preview's top right and
+the quiet pass to put none there.
+
+**Limits:** the control is painted, not a child widget, so it has no keyboard focus or accessible
+role of its own. Deleting a file cannot be undone. The hover state and menu placement were not
+judged on a display.
+
+## Session 195 — the materials look like materials
+
+Session 194 made finishes object-sized; this session refined what every finish draws, since the
+procedural surfaces were smooth colour fields with one noise term.
+
+- **Wood.** More rings per solid (oak 9, walnut 12, pine 7, mahogany 10 per unit), a per-species
+  latewood hardness, an earlywood-to-latewood gradient and a crisp latewood line. Each year's ring
+  carries its own tone; the tones drift slowly along the board. Knots bend the grain before their
+  dark eye and halo are drawn. Fine parallel grain inside each ring, a fiber layer along the board
+  and light ray flecks add tooth. End grain has irregular ring widths, fine growth lines, radial
+  rays and a smaller pith.
+- **Brick.** Courses sit slightly unevenly, edges are bitten by fine noise, each brick has its own
+  clay tone and burn mottling, and the lime joint is lighter and recessed rather than a black gap.
+- **Concrete.** Broad pour stains, the cement's own mottling, aggregate chips at two scales and air
+  pits, plus a little colour temperature so it does not read as fog.
+- **Checker, stripes, herringbone.** Checker is now set in shaded grout with per-tile tone; stripes
+  have a wandering painted edge, per-band tone and a canvas tooth; herringbone boards have their
+  own tone and grain along the board.
+- **Distance filtering.** `fwidth` of the finish point fades fine rings, rays, streaks, aggregate
+  and grain before one pixel covers enough of the surface to shimmer.
+
+**Verified:** build clean; `ctest` 8/8. `render_smoke` gained a finished oak **cube** sample (the
+only check that reaches end grain: 196 350 warm px, luminance 48..133) and samples for **stripes**
+(75 962 teal px, 938 203 cream px) and **herringbone** (149 372 board px, 3 571 seam px), which had
+no render coverage before. Existing wood (48..132), brick (44..139), concrete (99..230), walnut and
+checker checks pass. The frames were inspected: the cube reads as long grain on top and tree rings
+on the cut faces, the brick has varied clay and lighter joints, concrete has visible aggregate, and
+the patterns keep their tones and seams.
+
+**Limits:** detail fades by screen footprint, so a very large object at a distance loses fine grain
+by design. Tones were judged on six rendered samples, not across all species on a display. The
+materials are still single-sample albedo: there is no surface-normal or specular response, so they
+remain somewhat flat under the flat-shaded lighting.
+
+## Session 194 — procedural finishes scale with the object
+
+Reported: a 40x40 cube with a wood finish looked bad. The procedural materials were sampled at a
+fixed world scale (oak rings every 0.2 m, knots every 0.8 m, brick courses 7.5 cm), so a small
+object sat inside a fraction of one ring and a large one got hundreds of rings: either a flat tone
+or moiré. Nothing about the object's size entered the figure.
+
+All finishes are now sampled in the **connected solid's own space**. `triangulate()` unions faces
+joined by a shared edge, takes the solid's bounding box, and emits a per-vertex sample point centred
+on the box and divided by its longest side. `RenderMesh::triangleFinishPoints` carries it (three
+floats per vertex, and empty when no face has a finish, so plain models pay nothing); the solid
+shader samples wood, brick, concrete, the patterns and herringbone from it instead of world
+position. Grain stays continuous across the faces of one solid, because they share the same space.
+
+**Verified:** build clean; `ctest` 8/8, including `render_smoke`'s existing wood (warm, varied),
+walnut, brick, concrete and pattern samples. `kernel_test`'s `testFinishScaleFollowsTheObject`
+triangulates a 40 mm and a 40 m box with oak on every face: both span exactly one finish unit and
+are centred on the solid, and a model with no finish keeps the point buffer empty.
+
+**Limits:** the scale is per connected component of the mesh, not per group/component. Disconnected
+faces in one group therefore scale separately, and a solid that touches another by a shared edge
+treats them as one object. The figures are still procedural; a non-uniform object (say 4 m x 0.1 m)
+normalises by its longest side, so its thin face shows only a slice of the figure. Not judged on a
+display.
+
 ## Session 193 — a line-drawn square on a face becomes a face
 
 Reported: with a cube, drawing a square with the Line tool in the middle of a side face (the same
@@ -667,7 +752,7 @@ by the test's palette change, not by a real OS theme switch.
   the documented headless GL route could not be used. The Windows exit prompt has not yet been
   checked on the machine where the contrast issue was reported.
 
-Last updated: 2026-12-04 (session 193: line-drawn squares on a face become faces)
+Last updated: 2026-12-04 (session 196: recent project cards can be deleted)
 Current milestone: **M1–M6 — done**, feature-complete against the v1 scope in PROJECT_GUIDE §2
 The project is version **1.0.1** and has an install and packaging target. The Linux CI run is
 green (confirmed by the user).

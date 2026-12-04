@@ -6,17 +6,21 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDoubleSpinBox>
+#include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPixmap>
 #include <QPushButton>
 #include <QMetaObject>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPalette>
 #include <QSettings>
 #include <QStatusBar>
+#include <QStyleOptionViewItem>
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <QToolButton>
@@ -32,7 +36,9 @@
 #include "ui/MainWindow.h"
 #include "ui/PreferencesDialog.h"
 #include "ui/FinishPanel.h"
+#include "ui/ProjectLibrary.h"
 #include "ui/PropertiesPanel.h"
+#include "ui/StartWindow.h"
 
 namespace {
 
@@ -545,6 +551,105 @@ int main(int argc, char** argv)
         }
     }
     app.setPalette(originalPalette);
+
+    // The start window's recent cards can drop an entry from the list without
+    // touching the file; a file removed from disk is pruned as the list is read.
+    {
+        const QString projectPath = scratch.path() + QStringLiteral("/recent.wb");
+        {
+            QFile file(projectPath);
+            check(file.open(QIODevice::WriteOnly), "a scratch project can be written");
+            file.write("workbench 1\n");
+        }
+        noteRecentProject(projectPath);
+        check(recentProjects().contains(projectPath), "a project joins the recent list");
+        forgetRecentProject(projectPath);
+        check(!recentProjects().contains(projectPath), "a project leaves the recent list");
+        check(QFileInfo::exists(projectPath), "forgetting a project keeps the file");
+    }
+    {
+        const QString projectPath = scratch.path() + QStringLiteral("/gone.wb");
+        {
+            QFile file(projectPath);
+            check(file.open(QIODevice::WriteOnly), "a project to delete can be written");
+            file.write("workbench 1\n");
+        }
+        noteRecentProject(projectPath);
+        QFile::remove(projectPath);
+        check(!recentProjects().contains(projectPath),
+              "a deleted file leaves the recent list");
+    }
+
+    // The start window builds a card for each recent project, and hovering a card
+    // brings up its delete control in the preview's top right. The preview is
+    // taken from the cache here, so this still needs no display.
+    {
+        const QString projectPath = scratch.filePath(QStringLiteral("scratch project.wb"));
+        {
+            QFile file(projectPath);
+            check(file.open(QIODevice::WriteOnly), "a recent project can be written");
+            file.write("workbench 1\n");
+        }
+        QImage picture(kPreviewWidth, kPreviewHeight, QImage::Format_RGB32);
+        picture.fill(QColor(200, 210, 220));
+        storeProjectPreview(projectPath, picture);
+        noteRecentProject(projectPath);
+
+        StartWindow start;
+        start.resize(980, 620);
+        start.show();
+        QCoreApplication::processEvents();
+
+        auto* recents = start.findChild<QListWidget*>(QStringLiteral("recentProjects"));
+        check(recents != nullptr, "the start window lists recent projects");
+        // Earlier checks opened a project of their own, so the card is found by
+        // its file rather than by being the only one.
+        QListWidgetItem* card = nullptr;
+        for (int row = 0; recents && row < recents->count(); ++row)
+            if (recents->item(row)->data(Qt::UserRole).toString() == projectPath)
+                card = recents->item(row);
+        check(card != nullptr, "the scratch project has a card");
+        if (card) {
+            check(card->text() == QStringLiteral("scratch project.wb"),
+                  "the card carries the file name");
+            check(!start.grab().isNull(), "the start window paints its cards");
+
+            // The control is drawn only under the cursor, so the corner of the
+            // card's preview gains dark ink pixels once the card is hovered. The
+            // card is painted straight through its delegate for both states, which
+            // is the same code the list runs.
+            const QRect cardRect = recents->visualItemRect(card);
+            const QRect corner(cardRect.right() - 58, cardRect.top() + 12, 46, 46);
+            const auto inkInCorner = [&](bool hovered) {
+                QImage shot(cardRect.size() + QSize(4, 4), QImage::Format_ARGB32_Premultiplied);
+                shot.fill(Qt::white);
+                QPainter painter(&shot);
+                QStyleOptionViewItem option;
+                option.rect = QRect(QPoint(2, 2), cardRect.size());
+                option.font = recents->font();
+                option.state = QStyle::State_Enabled;
+                if (hovered) option.state |= QStyle::State_MouseOver;
+                recents->itemDelegate()->paint(
+                    &painter, option,
+                    recents->model()->index(recents->row(card), 0));
+                painter.end();
+
+                int ink = 0;
+                const QRect box = corner.translated(2 - cardRect.left(),
+                                                    2 - cardRect.top());
+                const QImage pixels = shot.convertToFormat(QImage::Format_RGB32);
+                for (int y = box.top(); y <= box.bottom(); ++y)
+                    for (int x = box.left(); x <= box.right(); ++x)
+                        if (qGray(pixels.pixel(x, y)) < 150) ++ink;
+                return ink;
+            };
+            check(inkInCorner(true) > inkInCorner(false),
+                  "hovering a card shows its delete control");
+        }
+
+        forgetRecentProject(projectPath);
+        start.close();
+    }
 
     if (failures == 0) std::printf("ui_test: all checks passed\n");
     return failures == 0 ? 0 : 1;
