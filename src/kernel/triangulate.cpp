@@ -223,11 +223,86 @@ std::vector<std::array<int, 3>> earClip(const std::vector<Point2>& polygon)
     return triangles;
 }
 
+/// The space a procedural finish is sampled in. Faces that share an edge are
+/// one solid, so a material's figure runs unbroken across them. The solid is
+/// centred on its bounding box and scaled so its longest side is one unit, which
+/// makes the figure suit the object instead of the world's metres: a 40 mm cube
+/// and a 40 m cube show the same number of grain rings.
+struct FinishSpace {
+    Vec3 center{0.0};
+    double extent = 1.0;
+};
+
+std::vector<FinishSpace> finishSpaces(const Mesh& mesh, bool* anyFinish)
+{
+    const int faces = mesh.faceCount();
+    std::vector<FinishSpace> spaces(static_cast<std::size_t>(faces));
+
+    *anyFinish = false;
+    for (int face = 0; face < faces; ++face) {
+        if (mesh.faceFinish(face) != FaceFinish::Plain) *anyFinish = true;
+    }
+    if (!*anyFinish) return spaces;
+
+    // Union faces joined by a shared edge into one solid.
+    std::vector<int> parent(static_cast<std::size_t>(faces));
+    std::iota(parent.begin(), parent.end(), 0);
+    const auto root = [&parent](int index) {
+        while (parent[static_cast<std::size_t>(index)] != index) {
+            parent[static_cast<std::size_t>(index)] =
+                parent[static_cast<std::size_t>(parent[static_cast<std::size_t>(index)])];
+            index = parent[static_cast<std::size_t>(index)];
+        }
+        return index;
+    };
+    for (const HalfEdge& edge : mesh.halfEdges()) {
+        if (edge.face < 0 || edge.twin < 0) continue;
+        const int other = mesh.halfEdges()[static_cast<std::size_t>(edge.twin)].face;
+        if (other < 0 || other == edge.face) continue;
+        const int left = root(edge.face);
+        const int right = root(other);
+        if (left != right) parent[static_cast<std::size_t>(left)] = right;
+    }
+
+    const double high = std::numeric_limits<double>::max();
+    const double low = std::numeric_limits<double>::lowest();
+    std::vector<Vec3> minimum(static_cast<std::size_t>(faces), Vec3(high));
+    std::vector<Vec3> maximum(static_cast<std::size_t>(faces), Vec3(low));
+    for (int face = 0; face < faces; ++face) {
+        const int component = root(face);
+        for (int vertex : mesh.faceLoop(face)) {
+            const Vec3& point = mesh.vertices()[static_cast<std::size_t>(vertex)].position;
+            Vec3& minimumCorner = minimum[static_cast<std::size_t>(component)];
+            Vec3& maximumCorner = maximum[static_cast<std::size_t>(component)];
+            minimumCorner = glm::min(minimumCorner, point);
+            maximumCorner = glm::max(maximumCorner, point);
+        }
+    }
+
+    for (int face = 0; face < faces; ++face) {
+        const int component = root(face);
+        const Vec3& minimumCorner = minimum[static_cast<std::size_t>(component)];
+        const Vec3& maximumCorner = maximum[static_cast<std::size_t>(component)];
+        const Vec3 size = maximumCorner - minimumCorner;
+
+        FinishSpace& space = spaces[static_cast<std::size_t>(face)];
+        space.center = 0.5 * (minimumCorner + maximumCorner);
+        space.extent = std::max({size.x, size.y, size.z});
+        // A degenerate solid must not divide by zero; one unit leaves it as it
+        // was before the finish had an object space.
+        if (!std::isfinite(space.extent) || space.extent <= 1e-6) space.extent = 1.0;
+    }
+    return spaces;
+}
+
 }  // namespace
 
 RenderMesh triangulate(const Mesh& mesh)
 {
     RenderMesh out;
+
+    bool anyFinish = false;
+    const std::vector<FinishSpace> spaces = finishSpaces(mesh, &anyFinish);
 
     for (int face = 0; face < mesh.faceCount(); ++face) {
         const std::vector<std::vector<int>> loops = mesh.faceLoops(face);
@@ -239,6 +314,7 @@ RenderMesh triangulate(const Mesh& mesh)
         // The finish enum's value is the code the shader branches on; Plain is
         // zero, so an unfilled face needs no special case.
         const float finish = static_cast<float>(static_cast<int>(mesh.faceFinish(face)));
+        const FinishSpace& space = spaces[static_cast<std::size_t>(face)];
 
         // Orthonormal basis in the face plane with u x v == normal, so a
         // counter-clockwise 2D polygon maps back to the outward winding.
@@ -284,6 +360,14 @@ RenderMesh triangulate(const Mesh& mesh)
                 out.triangleColors.push_back(static_cast<float>(color.z));
                 out.triangleColors.push_back(hasColor ? 1.0f : 0.0f);
                 out.triangleFinishes.push_back(finish);
+                if (anyFinish) {
+                    // Sample the finish in the solid's own space, so its figure
+                    // is in proportion to the object rather than to the metre.
+                    const Vec3 sample = (position - space.center) / space.extent;
+                    out.triangleFinishPoints.push_back(static_cast<float>(sample.x));
+                    out.triangleFinishPoints.push_back(static_cast<float>(sample.y));
+                    out.triangleFinishPoints.push_back(static_cast<float>(sample.z));
+                }
             }
         }
     }

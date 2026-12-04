@@ -18,6 +18,10 @@ struct RenderMesh {
     std::vector<float> triangleNormals;     // 3 floats per vertex, constant per face
     std::vector<float> triangleColors;      // 4 floats per vertex: rgb + has-colour flag
     std::vector<float> triangleFinishes;    // 1 float per vertex: the FaceFinish code
+    /// 3 floats per vertex: the point a procedural finish samples, in the own
+    /// space of the connected solid the face belongs to (its longest side is
+    /// one unit, centred on the solid). Empty when no face carries a finish.
+    std::vector<float> triangleFinishPoints;
     std::vector<int> triangleFaces;         // face index per triangle, for highlighting
     std::vector<double> linePositions;      // 3 doubles per vertex, two vertices per edge
 
@@ -27,7 +31,9 @@ struct RenderMesh {
 };
 
 /// Triangulates every face in its own plane (ear clipping) and collects the
-/// unique edges as line pairs.
+/// unique edges as line pairs. A finished face's sample point is normalised to
+/// the connected solid it belongs to, so a material's figure has the same
+/// proportion whether the object is millimetres or metres across.
 RenderMesh triangulate(const Mesh& mesh);
 
 }  // namespace wb

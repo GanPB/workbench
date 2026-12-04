@@ -1096,9 +1096,10 @@ int main(int argc, char** argv)
     }
 
     // --- A wood finish: warm, and a figure rather than a flat colour --------
-    // The figure is a function of world position, so the faces of one solid
-    // sample one board; this check holds the part a picture would show at a
-    // glance, which is that a finished face is brown and its grain varies.
+    // The figure is a function of the connected solid's own space, so the faces
+    // of one solid sample one board; this check holds the part a picture would
+    // show at a glance, which is that a finished face is brown and its grain
+    // varies.
     {
         wb::Document finished;
         finished.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.2, 0.0, 0.0),
@@ -1141,6 +1142,56 @@ int main(int argc, char** argv)
         }
         if (finest - deepest < 25) {
             std::printf("render_smoke: the wood face has no grain, it is one flat tone\n");
+            ok = false;
+        }
+    }
+
+    // --- A finished cube: end grain and long grain on one solid -------------
+    // The flat sample above only reaches the long-grain branch. A cube shows
+    // end grain on its cut faces (rings closing around the pith) as well as
+    // long grain, and both have to vary rather than render as flat tones.
+    {
+        wb::Document cubeDoc;
+        cubeDoc.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.2, 0.0, 0.0),
+                         wb::Vec3(1.2, 0.9, 0.0), wb::Vec3(0.0, 0.9, 0.0)});
+        cubeDoc.extrudeFace(0, 1.2);
+        std::vector<int> allFaces;
+        for (int face = 0; face < cubeDoc.mesh().faceCount(); ++face) allFaces.push_back(face);
+        cubeDoc.applyMaterial(allFaces, wb::Material::finishOf(wb::FaceFinish::Oak));
+
+        Camera cubeCamera;
+        cubeCamera.setViewport(kWidth, kHeight);
+        cubeCamera.setOrthographic(true);
+        cubeCamera.focus({0.6, 0.45, 0.6}, 1.0);
+
+        meshRenderer.setMesh(&gl, wb::triangulate(cubeDoc.mesh()));
+        meshRenderer.setOverlay(&gl, {});
+        renderFrame(gl, grid, cubeCamera, &meshRenderer);
+        const QImage cubeFrame = fbo.toImage().convertToFormat(QImage::Format_RGB32);
+        cubeFrame.save(QStringLiteral("render_wood_cube.png"));
+
+        int cubePixels = 0;
+        int cubeLightest = 0;
+        int cubeDarkest = 255;
+        for (int y = 0; y < kHeight; ++y) {
+            const auto* line = reinterpret_cast<const QRgb*>(cubeFrame.constScanLine(y));
+            for (int x = 0; x < kWidth; ++x) {
+                const QRgb pixel = line[x];
+                if (qRed(pixel) - qBlue(pixel) < 40) continue;
+                ++cubePixels;
+                const int lum = luminance(pixel);
+                cubeLightest = std::max(cubeLightest, lum);
+                cubeDarkest = std::min(cubeDarkest, lum);
+            }
+        }
+        std::printf("render_smoke: wood cube %d warm px, luminance %d..%d\n", cubePixels,
+                    cubeDarkest, cubeLightest);
+        if (cubePixels < 100000) {
+            std::printf("render_smoke: the wood cube is not on screen or not warm\n");
+            ok = false;
+        }
+        if (cubeLightest - cubeDarkest < 30) {
+            std::printf("render_smoke: the wood cube has no figure, it is one flat tone\n");
             ok = false;
         }
     }
@@ -1307,6 +1358,86 @@ int main(int argc, char** argv)
                     darkPixels);
         if (lightPixels < 5000 || darkPixels < 5000) {
             std::printf("render_smoke: the checker face is missing one of its two tones\n");
+            ok = false;
+        }
+    }
+
+    // --- Stripes: teal bands on cream, with a wandering painted edge --------
+    {
+        wb::Document stripeDoc;
+        stripeDoc.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.2, 0.0, 0.0),
+                           wb::Vec3(1.2, 0.9, 0.0), wb::Vec3(0.0, 0.9, 0.0)});
+        stripeDoc.applyMaterial({0}, wb::Material::finishOf(wb::FaceFinish::Stripes));
+
+        Camera stripeCamera;
+        stripeCamera.setViewport(kWidth, kHeight);
+        stripeCamera.setOrthographic(true);
+        stripeCamera.setTarget({0.6, 0.45, 0.0});
+        stripeCamera.setDistance(2.0);
+
+        meshRenderer.setMesh(&gl, wb::triangulate(stripeDoc.mesh()));
+        meshRenderer.setOverlay(&gl, {});
+        renderFrame(gl, grid, stripeCamera, &meshRenderer);
+        const QImage stripeFrame = fbo.toImage().convertToFormat(QImage::Format_RGB32);
+        stripeFrame.save(QStringLiteral("render_stripes.png"));
+
+        int tealPixels = 0;
+        int creamPixels = 0;
+        for (int y = 0; y < kHeight; ++y) {
+            const auto* line = reinterpret_cast<const QRgb*>(stripeFrame.constScanLine(y));
+            for (int x = 0; x < kWidth; ++x) {
+                const QRgb pixel = line[x];
+                if (qGreen(pixel) > qRed(pixel) + 30 && qBlue(pixel) > qRed(pixel) + 25)
+                    ++tealPixels;
+                else if (qRed(pixel) > 170 && qGreen(pixel) > 150)
+                    ++creamPixels;
+            }
+        }
+        std::printf("render_smoke: stripe face %d teal px, %d cream px\n", tealPixels,
+                    creamPixels);
+        if (tealPixels < 20000 || creamPixels < 20000) {
+            std::printf("render_smoke: the stripe face is missing one of its two tones\n");
+            ok = false;
+        }
+    }
+
+    // --- Herringbone: boards alternating direction, dark seams between ------
+    {
+        wb::Document parquetDoc;
+        parquetDoc.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.2, 0.0, 0.0),
+                            wb::Vec3(1.2, 0.9, 0.0), wb::Vec3(0.0, 0.9, 0.0)});
+        parquetDoc.applyMaterial({0}, wb::Material::finishOf(wb::FaceFinish::Herringbone));
+
+        Camera parquetCamera;
+        parquetCamera.setViewport(kWidth, kHeight);
+        parquetCamera.setOrthographic(true);
+        parquetCamera.setTarget({0.6, 0.45, 0.0});
+        parquetCamera.setDistance(2.0);
+
+        meshRenderer.setMesh(&gl, wb::triangulate(parquetDoc.mesh()));
+        meshRenderer.setOverlay(&gl, {});
+        renderFrame(gl, grid, parquetCamera, &meshRenderer);
+        const QImage parquetFrame = fbo.toImage().convertToFormat(QImage::Format_RGB32);
+        parquetFrame.save(QStringLiteral("render_herringbone.png"));
+
+        int boardPixels = 0;
+        int seamPixels = 0;
+        for (int y = 0; y < kHeight; ++y) {
+            const auto* line = reinterpret_cast<const QRgb*>(parquetFrame.constScanLine(y));
+            for (int x = 0; x < kWidth; ++x) {
+                const QRgb pixel = line[x];
+                if (qRed(pixel) - qBlue(pixel) < 25) continue;
+                const int lum = luminance(pixel);
+                if (lum < 55)
+                    ++seamPixels;
+                else
+                    ++boardPixels;
+            }
+        }
+        std::printf("render_smoke: herringbone face %d board px, %d seam px\n", boardPixels,
+                    seamPixels);
+        if (boardPixels < 30000 || seamPixels < 2000) {
+            std::printf("render_smoke: the herringbone face has no grain or no seams\n");
             ok = false;
         }
     }

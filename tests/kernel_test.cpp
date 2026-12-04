@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -1858,6 +1859,54 @@ void testPushPastTwoWallsAtOnce()
     checkValid(mesh, "after a refused push between two steps");
 }
 
+/// A procedural finish is sampled in its connected solid's own space, scaled so
+/// the solid's longest side is one unit. The same material therefore has the
+/// same proportion on a 40 mm cube and on a 40 m one, instead of being a flat
+/// tone on the small object and a dense moiré on the large one.
+void testFinishScaleFollowsTheObject()
+{
+    const auto finishSpan = [](double size) {
+        wb::Mesh box = wb::makeBox(size);
+        for (int face = 0; face < box.faceCount(); ++face)
+            box.setFaceFinish(face, wb::FaceFinish::Oak);
+
+        const wb::RenderMesh render = wb::triangulate(box);
+        const std::vector<float>& points = render.triangleFinishPoints;
+        check(points.size() == render.trianglePositions.size(),
+              "a finished vertex carries one sample point, got " +
+                  std::to_string(points.size()) + " floats for " +
+                  std::to_string(render.trianglePositions.size()) + " coordinates");
+
+        double longest = 0.0;
+        double offCentre = 0.0;
+        for (int axis = 0; axis < 3; ++axis) {
+            double low = std::numeric_limits<double>::max();
+            double high = std::numeric_limits<double>::lowest();
+            for (std::size_t i = static_cast<std::size_t>(axis); i < points.size(); i += 3) {
+                low = std::min(low, static_cast<double>(points[i]));
+                high = std::max(high, static_cast<double>(points[i]));
+            }
+            longest = std::max(longest, high - low);
+            offCentre = std::max(offCentre, std::abs(high + low));
+        }
+        return std::pair<double, double>{longest, offCentre};
+    };
+
+    for (double size : {0.04, 40.0}) {
+        const auto span = finishSpan(size);
+        check(near(span.first, 1.0, 1e-6),
+              "a " + std::to_string(size) + " m solid spans one finish unit, got " +
+                  std::to_string(span.first));
+        check(span.second <= 1e-6,
+              "the finish space is centred on the solid, off by " +
+                  std::to_string(span.second));
+    }
+
+    // A model with no finish keeps the buffer empty instead of paying for it.
+    check(wb::triangulate(wb::makeBox(1.0)).triangleFinishPoints.empty(),
+          "an unfinished model has no finish points");
+}
+
 int main()
 {
     testBoxTopology();
@@ -1897,6 +1946,7 @@ int main()
     testPushPastAStep();
     testPushPastTheWallsAroundARecess();
     testPushPastTwoWallsAtOnce();
+    testFinishScaleFollowsTheObject();
 
     if (g_failures == 0) {
         std::printf("kernel_test: PASS\n");
