@@ -1780,7 +1780,19 @@ int Document::closeLoops()
             // Keep ground faces pointing up; otherwise keep the walk order.
             if (normal.z < 0.0) std::reverse(polygon.begin(), polygon.end());
 
-            if (mesh_.addFaceWelded(polygon) < 0) continue;
+            // A loop that closes inside a coplanar face splits that face: the
+            // square becomes a face of its own with the plane still covered
+            // once, so it can be picked and pushed. Adding it as a separate
+            // face would stack two faces on the same plane and leave the top
+            // face covering the drawn square.
+            bool added = false;
+            const int container = containingFaceForPolygon(mesh_, polygon);
+            if (container >= 0) {
+                added = mesh_.splitFaceByInnerLoop(container, polygon) >= 0;
+            } else {
+                added = mesh_.addFaceWelded(polygon) >= 0;
+            }
+            if (!added) continue;
 
             std::sort(used.begin(), used.end());
             for (auto it = used.rbegin(); it != used.rend(); ++it)

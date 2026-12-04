@@ -5388,6 +5388,80 @@ void aPushLeavesTheSelectionOnItsOwnFace()
           "and still resolves to the top of the cube");
 }
 
+/// A closed square drawn with the Line tool in the middle of an existing face
+/// must split that face into a ring plus an inner face. Closing the loop used to
+/// add a second face on the same plane, so the square could not be picked or
+/// pushed on its own.
+void closedLinesInsideAFaceSplitIt()
+{
+    wb::Document document;
+    document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                      wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)});
+    check(document.extrudeFace(0, 1.0) >= 0, "the box is built");
+    const double before = area(document);
+
+    const wb::Vec3 a(0.5, 0.5, 1.0);
+    const wb::Vec3 b(1.5, 0.5, 1.0);
+    const wb::Vec3 c(1.5, 1.5, 1.0);
+    const wb::Vec3 d(0.5, 1.5, 1.0);
+    check(document.addEdge(a, b), "the first side is drawn");
+    check(document.addEdge(b, c), "the second side is drawn");
+    check(document.addEdge(c, d), "the third side is drawn");
+    check(document.addEdge(d, a), "the fourth side closes the square");
+
+    check(document.looseEdges().empty(), "the closed square is real geometry, got " +
+                                             std::to_string(document.looseEdges().size()) +
+                                             " loose edges");
+    check(document.mesh().faceCount() == 7,
+          "the top becomes a ring plus the inner face, got " +
+              std::to_string(document.mesh().faceCount()) + " faces");
+    check(near(area(document), before, 1e-6),
+          "the plane stays covered once, got " + std::to_string(area(document)));
+
+    int inner = -1;
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        if (document.mesh().faceNormal(face).z < 0.99) continue;
+        if (document.mesh().faceLoop(face).size() != 4) continue;
+        bool square = true;
+        for (int vertex : document.mesh().faceLoop(face)) {
+            const wb::Vec3& point = document.mesh().vertices()[vertex].position;
+            if (!near(point.z, 1.0, 1e-6)) square = false;
+            if (!((near(point.x, 0.5, 1e-6) || near(point.x, 1.5, 1e-6)) &&
+                  (near(point.y, 0.5, 1e-6) || near(point.y, 1.5, 1e-6))))
+                square = false;
+        }
+        if (square) inner = face;
+    }
+    check(inner >= 0, "the drawn square is a face of its own");
+    bool ring = false;
+    for (int face = 0; face < document.mesh().faceCount() && !ring; ++face)
+        ring = document.mesh().faceHasHoles(face);
+    check(ring, "the surrounding top face carries the square as an opening");
+    checkValid(document, "after closing a square inside a face");
+
+    // The same on a vertical face: nothing about the fix may depend on which
+    // plane the closed loop lies in.
+    wb::Document wall;
+    check(wall.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                        wb::Vec3(2.0, 0.0, 2.0), wb::Vec3(0.0, 0.0, 2.0)}),
+          "the wall is drawn");
+    const double wallBefore = area(wall);
+    check(wall.addEdge(wb::Vec3(0.5, 0.0, 0.5), wb::Vec3(1.5, 0.0, 0.5)),
+          "the first wall line is drawn");
+    check(wall.addEdge(wb::Vec3(1.5, 0.0, 0.5), wb::Vec3(1.5, 0.0, 1.5)),
+          "the second wall line is drawn");
+    check(wall.addEdge(wb::Vec3(1.5, 0.0, 1.5), wb::Vec3(0.5, 0.0, 1.5)),
+          "the third wall line is drawn");
+    check(wall.addEdge(wb::Vec3(0.5, 0.0, 1.5), wb::Vec3(0.5, 0.0, 0.5)),
+          "the fourth wall line closes the square");
+    check(wall.looseEdges().empty(), "the wall square is real geometry");
+    check(wall.mesh().faceCount() == 2,
+          "the wall becomes a ring plus the inner face, got " +
+              std::to_string(wall.mesh().faceCount()) + " faces");
+    check(near(area(wall), wallBefore, 1e-6), "the wall is still covered once");
+    checkValid(wall, "after closing a square inside a vertical face");
+}
+
 
 int main()
 {
@@ -5463,6 +5537,7 @@ int main()
     lineIgnoresAHiddenSeamOnTheFarWall();
     lineIntersectionLandsOnTheCrossing();
     sideFaceLinesCloseTheRectangle();
+    closedLinesInsideAFaceSplitIt();
     linesCutEveryStackedWallBand();
     rectangleFillsAnOpening();
     stableIdsKeepSelectionAndGroups();

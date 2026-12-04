@@ -2,6 +2,29 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 193 — a line-drawn square on a face becomes a face
+
+Reported: with a cube, drawing a square with the Line tool in the middle of a side face (the same
+on the top face) left no usable face there. The four lines were stored as loose edges; the closing
+one made `Document::closeLoops()` call `addFaceWelded`, which laid a second face on the same plane
+on top of the containing face. The plane was covered twice, and picking found the big face behind
+the square, so it could not be selected or pushed on its own.
+
+`closeLoops` now asks `containingFaceForPolygon` first. A loop that closes strictly inside a
+coplanar face goes through `Mesh::splitFaceByInnerLoop`, so the containing face becomes a ring
+with the square as its opening and the square becomes a real face sharing those edges. A loop
+anywhere else still uses `addFaceWelded` as before. The fix is in the model, so both the Line tool
+and `Document::addEdge` get it, on any plane.
+
+**Verified:** build clean; `ctest` 8/8. New `tools_test` case `closedLinesInsideAFaceSplitIt` draws
+a square inside a box top and inside a vertical wall: total surface area stays equal to the
+original (the old code reported 17 m² for a 16 m² box), the wall/top becomes a ring plus the inner
+face, the ring carries a hole, and `validate` passes.
+
+**Limits:** the loop must be strictly inside the face; one that touches or crosses its boundary
+still takes the older path. A loop drawn around an existing face (enclosing it) is unchanged and
+still stacks a coplanar face.
+
 ## Session 192 — prepare version 1.0.2
 
 Bumped `project(Workbench VERSION ...)` to **1.0.2** for the next tagged release. Since 1.0.1 the
@@ -644,7 +667,7 @@ by the test's palette change, not by a real OS theme switch.
   the documented headless GL route could not be used. The Windows exit prompt has not yet been
   checked on the machine where the contrast issue was reported.
 
-Last updated: 2026-12-04 (session 183: the finish gets its own panel)
+Last updated: 2026-12-04 (session 193: line-drawn squares on a face become faces)
 Current milestone: **M1–M6 — done**, feature-complete against the v1 scope in PROJECT_GUIDE §2
 The project is version **1.0.1** and has an install and packaging target. The Linux CI run is
 green (confirmed by the user).
