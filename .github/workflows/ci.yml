@@ -73,6 +73,40 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure -E render_smoke
 
+  # Address and undefined-behaviour sanitizers over the whole suite. The kernel
+  # does its own graph surgery and float comparisons, which is exactly what they
+  # catch, and none of it needs a display. Leak reporting is off because Qt's
+  # test harness leaves its own allocations behind at exit, which would drown
+  # the signal.
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake ninja-build \
+            qt6-base-dev libglm-dev \
+            libgl-dev libgl1-mesa-dri libegl1-mesa-dev xvfb
+
+      - name: Configure
+        run: >
+          cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build
+        run: cmake --build build-asan
+
+      - name: Test
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          ASAN_OPTIONS: "detect_leaks=0"
+          UBSAN_OPTIONS: "print_stacktrace=1"
+        run: xvfb-run -a -s "-screen 0 1280x800x24" ctest --test-dir build-asan --output-on-failure
+
   linux-package:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest

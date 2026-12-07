@@ -214,6 +214,35 @@ std::size_t Mesh::memoryFootprint() const
     return bytes;
 }
 
+Mesh Mesh::copyWithoutIndices() const
+{
+    Mesh copy;
+    copy.vertices_ = vertices_;
+    copy.halfEdges_ = halfEdges_;
+    copy.faces_ = faces_;
+    copy.nextVertexId_ = nextVertexId_;
+    copy.nextEdgeId_ = nextEdgeId_;
+    copy.nextFaceId_ = nextFaceId_;
+    copy.faceColors_ = faceColors_;
+    copy.faceFinishes_ = faceFinishes_;
+    return copy;
+}
+
+void Mesh::rebuildDerivedIndices()
+{
+    edgeSlots_.clear();
+    for (int halfEdge = 0; halfEdge < halfEdgeCount(); ++halfEdge) {
+        const HalfEdge& edge = halfEdges_[halfEdge];
+        if (edge.origin < 0 || edge.next < 0) continue;
+        const int nextOrigin = halfEdges_[edge.next].origin;
+        if (nextOrigin < 0) continue;
+
+        std::array<int, 2>& slot = slotFor(edge.origin, nextOrigin);
+        slot[edge.origin < nextOrigin ? 0 : 1] = halfEdge;
+    }
+    rebuildSpatialHash();
+}
+
 // ---------------------------------------------------------------------------
 // Vertices
 // ---------------------------------------------------------------------------

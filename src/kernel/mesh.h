@@ -311,6 +311,17 @@ public:
     /// each face's openings, and the edge-slot and material maps.
     std::size_t memoryFootprint() const;
 
+    /// A copy that leaves out the derived lookup maps (the edge slots and the
+    /// spatial hash). Undo snapshots use it: they only need the topology, and
+    /// those maps are rebuilt from it on restore, which is cheaper than copying
+    /// them on every edit. The result must go through `rebuildDerivedIndices`
+    /// before anything reads it.
+    Mesh copyWithoutIndices() const;
+
+    /// Rebuilds the edge slots and the spatial hash from the half-edge and
+    /// vertex arrays. The inverse of `copyWithoutIndices`.
+    void rebuildDerivedIndices();
+
     const std::vector<Vertex>& vertices() const { return vertices_; }
     const std::vector<HalfEdge>& halfEdges() const { return halfEdges_; }
     const std::vector<Face>& faces() const { return faces_; }

@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -1907,6 +1908,37 @@ void testFinishScaleFollowsTheObject()
           "an unfinished model has no finish points");
 }
 
+/// A seeded run of pushes, on whatever face the sequence lands on. Every
+/// accepted edit has to leave a valid half-edge structure and a closed surface:
+/// starting from a box, a push may be refused, but a success must not open a
+/// hole or leave a T-junction. This is the property the hand-written cases could
+/// only sample, and it is where a change to the step/meet/past rules would show
+/// up as a regression on a shape nobody wrote down.
+void testRandomPushesKeepTheSurfaceClosed()
+{
+    wb::Mesh mesh = wb::makeBox(1.0);
+    std::mt19937 random(20261207u);
+    std::uniform_real_distribution<double> distance(-0.6, 0.6);
+
+    int accepted = 0;
+    for (int step = 0; step < 40 && mesh.faceCount() > 0; ++step) {
+        const int face =
+            static_cast<int>(random() % static_cast<unsigned>(mesh.faceCount()));
+        const double delta = distance(random);
+        if (mesh.extrudeFace(face, delta) < 0) {
+            checkValid(mesh, "after a refused random push");
+            continue;
+        }
+        ++accepted;
+        const std::string which = " on step " + std::to_string(step);
+        checkValid(mesh, "after a random push");
+        check(freeHalfEdges(mesh) == 0, "a random push left a hole in the solid" + which);
+        check(mesh.faceCount() > 0, "a random push removed every face" + which);
+    }
+
+    check(accepted > 0, "the random push sequence was refused entirely");
+}
+
 int main()
 {
     testBoxTopology();
@@ -1947,6 +1979,7 @@ int main()
     testPushPastTheWallsAroundARecess();
     testPushPastTwoWallsAtOnce();
     testFinishScaleFollowsTheObject();
+    testRandomPushesKeepTheSurfaceClosed();
 
     if (g_failures == 0) {
         std::printf("kernel_test: PASS\n");

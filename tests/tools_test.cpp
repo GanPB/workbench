@@ -5392,6 +5392,42 @@ void aPushLeavesTheSelectionOnItsOwnFace()
 /// must split that face into a ring plus an inner face. Closing the loop used to
 /// add a second face on the same plane, so the square could not be picked or
 /// pushed on its own.
+/// A groove that spans a seam between two coplanar faces. The closing loop used
+/// to be added as a separate coplanar face whenever it was not strictly inside
+/// one face, which covered the seam region twice: the drawn area grew while the
+/// model looked unchanged. It now takes the same construction as a drawn shape.
+void closedLoopAcrossASeamCoversThePlaneOnce()
+{
+    wb::Document document;
+    document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.0, 0.0, 0.0),
+                      wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(0.0, 1.0, 0.0)});
+    check(document.extrudeFace(0, 1.0) >= 0, "the box is built");
+    const double before = area(document);
+
+    // Divide the top into two coplanar faces, then draw a groove straddling the
+    // seam: no single face strictly contains the loop.
+    check(document.addEdge(wb::Vec3(0.5, 0.0, 1.0), wb::Vec3(0.5, 1.0, 1.0)),
+          "the top is divided");
+    check(document.addEdge(wb::Vec3(0.4, 0.3, 1.0), wb::Vec3(0.6, 0.3, 1.0)),
+          "the first groove side is drawn");
+    check(document.addEdge(wb::Vec3(0.6, 0.3, 1.0), wb::Vec3(0.6, 0.7, 1.0)),
+          "the second groove side is drawn");
+    check(document.addEdge(wb::Vec3(0.6, 0.7, 1.0), wb::Vec3(0.4, 0.7, 1.0)),
+          "the third groove side is drawn");
+    check(document.addEdge(wb::Vec3(0.4, 0.7, 1.0), wb::Vec3(0.4, 0.3, 1.0)),
+          "the fourth side closes the groove");
+
+    check(document.looseEdges().empty(),
+          "the closed groove is real geometry, got " +
+              std::to_string(document.looseEdges().size()) + " loose edges");
+    check(near(area(document), before, 1e-6),
+          "the top is still covered once, got " + std::to_string(area(document)));
+    check(document.mesh().faceCount() > 7, "the groove is new geometry, got " +
+                                               std::to_string(document.mesh().faceCount()) +
+                                               " faces");
+    checkValid(document, "after closing a groove across a seam");
+}
+
 void closedLinesInsideAFaceSplitIt()
 {
     wb::Document document;
@@ -5538,6 +5574,7 @@ int main()
     lineIntersectionLandsOnTheCrossing();
     sideFaceLinesCloseTheRectangle();
     closedLinesInsideAFaceSplitIt();
+    closedLoopAcrossASeamCoversThePlaneOnce();
     linesCutEveryStackedWallBand();
     rectangleFillsAnOpening();
     stableIdsKeepSelectionAndGroups();

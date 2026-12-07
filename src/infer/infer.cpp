@@ -47,33 +47,51 @@ bool pointOnSegment(const Vec3& a, const Vec3& b, const Vec3& point)
 /// True when the point is on the face: inside the outer loop or on its
 /// boundary, and outside every opening (a point on a hole edge belongs to the
 /// edge, not to the face surface).
+///
+/// The rings are walked through the half-edge store rather than through
+/// `faceLoops`: this runs once per face for every pick, every hover and every
+/// candidate inference, and building the loop vectors allocated two arrays per
+/// face per call while picking scans every face.
 bool insidePolygon(const Mesh& mesh, int face, const Vec3& normal, const Vec3& point)
 {
-    const std::vector<std::vector<int>> loops = mesh.faceLoops(face);
-    if (loops.empty()) return false;
+    if (face < 0 || face >= mesh.faceCount()) return false;
 
+    const auto& halfEdges = mesh.halfEdges();
+    const auto& vertices = mesh.vertices();
     const int axis = dominantAxis(normal);
     const glm::dvec2 cursor = dropAxis(point, axis);
-    const auto insideLoop = [&](const std::vector<int>& loop) {
+
+    // -1 when the point lies on the ring, 1 when strictly inside, 0 outside.
+    const auto ringTest = [&](int start) {
+        if (start < 0 || start >= static_cast<int>(halfEdges.size())) return 0;
         bool inside = false;
-        const std::size_t count = loop.size();
-        for (std::size_t i = 0, j = count - 1; i < count; j = i++) {
-            const glm::dvec2 a = dropAxis(mesh.vertices()[loop[i]].position, axis);
-            const glm::dvec2 b = dropAxis(mesh.vertices()[loop[j]].position, axis);
-            if (pointOnSegment(mesh.vertices()[loop[i]].position,
-                               mesh.vertices()[loop[j]].position, point))
-                return true;
-            if ((a.y > cursor.y) != (b.y > cursor.y)) {
-                const double x = a.x + (cursor.y - a.y) / (b.y - a.y) * (b.x - a.x);
+        int halfEdge = start;
+        for (std::size_t guard = 0; guard <= halfEdges.size(); ++guard) {
+            const HalfEdge& edge = halfEdges[halfEdge];
+            if (edge.origin < 0 || edge.next < 0) return 0;
+            const int nextOrigin = halfEdges[edge.next].origin;
+            if (nextOrigin < 0) return 0;
+
+            const Vec3& a = vertices[edge.origin].position;
+            const Vec3& b = vertices[nextOrigin].position;
+            if (pointOnSegment(a, b, point)) return -1;
+
+            const glm::dvec2 pa = dropAxis(a, axis);
+            const glm::dvec2 pb = dropAxis(b, axis);
+            if ((pa.y > cursor.y) != (pb.y > cursor.y)) {
+                const double x = pa.x + (cursor.y - pa.y) / (pb.y - pa.y) * (pb.x - pa.x);
                 if (cursor.x < x) inside = !inside;
             }
+
+            halfEdge = edge.next;
+            if (halfEdge == start) break;
         }
-        return inside;
+        return inside ? 1 : 0;
     };
 
-    if (!insideLoop(loops.front())) return false;
-    for (std::size_t i = 1; i < loops.size(); ++i)
-        if (insideLoop(loops[i])) return false;
+    if (ringTest(mesh.faces()[face].halfEdge) == 0) return false;
+    for (int holeStart : mesh.faces()[face].holes)
+        if (ringTest(holeStart) != 0) return false;
     return true;
 }
 
@@ -1084,13 +1102,15 @@ int pickFace(const Mesh& mesh, const Camera& camera, const glm::dvec2& screen)
 
     for (int face = 0; face < mesh.faceCount(); ++face) {
         const Vec3 normal = mesh.faceNormal(face);
-        const std::vector<int> loop = mesh.faceLoop(face);
-        if (loop.size() < 3) continue;
+        const int start = mesh.faces()[face].halfEdge;
+        if (start < 0) continue;
+        const int originVertex = mesh.halfEdges()[start].origin;
+        if (originVertex < 0) continue;
 
         const double denom = glm::dot(ray.dir, normal);
         if (std::abs(denom) < 1e-12) continue;
 
-        const Vec3 origin = mesh.vertices()[loop.front()].position;
+        const Vec3 origin = mesh.vertices()[originVertex].position;
         const double t = glm::dot(origin - ray.origin, normal) / denom;
         if (!(t > 0.0) || t >= closest) continue;
 
@@ -1146,13 +1166,15 @@ bool hiddenBehindFaces(const Mesh& mesh, const Camera& camera, const Vec3& point
 
     for (int face = 0; face < mesh.faceCount(); ++face) {
         const Vec3 normal = mesh.faceNormal(face);
-        const std::vector<int> loop = mesh.faceLoop(face);
-        if (loop.size() < 3) continue;
+        const int start = mesh.faces()[face].halfEdge;
+        if (start < 0) continue;
+        const int originVertex = mesh.halfEdges()[start].origin;
+        if (originVertex < 0) continue;
 
         const double denom = glm::dot(ray.dir, normal);
         if (std::abs(denom) < 1e-12) continue;
 
-        const Vec3 origin = mesh.vertices()[loop.front()].position;
+        const Vec3 origin = mesh.vertices()[originVertex].position;
         const double t = glm::dot(origin - ray.origin, normal) / denom;
         if (!(t > 0.0) || t > depth - epsilon) continue;
 

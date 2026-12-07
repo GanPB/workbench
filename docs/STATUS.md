@@ -2,6 +2,100 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 198 — a closed loop covers the plane once, and a shape starts where you clicked
+
+Reported from woodworking use: lines drawn inside a cube sometimes closed without
+making a face; the rectangle could start in the wrong plane and move the corner off the
+vertex that was clicked; and clicking another object while editing a component did not
+leave the edit.
+
+- **One construction for a closed loop.** `closeLoops` only tried `splitFaceByInnerLoop`
+  and then `addFaceWelded`, skipping the union path `Document::addFace` uses for a shape
+  that touches or crosses a face boundary. The construction moved to
+  `Document::addFaceInternal` (no undo step of its own) and both callers use it. Measured
+  on a groove straddling the seam of a divided top: area was 6.08 for a 6 m² box, now 6.00,
+  and the seam is no longer covered twice.
+- **A shape starts at the point you clicked.** `planeAt` took the plane of the face under
+  the cursor pixel, which is a different question from the face the snapped point is on. At
+  a silhouette, or beside an opening, that pushed the shape's corner onto another plane —
+  the "it picked another endpoint" report. A face whose plane contains the point now wins,
+  the pixel's face only when it actually contains it.
+- **Clicking outside a component leaves it.** The select release path ends the component
+  edit when the click targets a face or silhouette vertex outside its scope, then selects
+  what was clicked instead of passing through it.
+
+**Verified:** build clean; `ctest` 9/9. New `tools_test` case for the seam groove
+(`closedLoopAcrossASeamCoversThePlaneOnce`). The existing rectangle plane cases (opening,
+wall, plate edge) still pass.
+
+**Not reproduced:** the "lines closed but no face was created" report. A harness of nine
+shapes (inside a face, along an edge, across the top, at a corner, on a wall, diagonal,
+after an existing opening, across a seam) creates the face in every case, before and
+after this change, except the seam case above. The remaining refusal is a loop whose
+interior encloses an existing opening, which `splitFaceByPolygon` still declines by design.
+A `.wb` file or the exact click sequence from the report is needed to go further.
+
+**Not verified:** the component exit has no automated check; it needs a real click on a
+laid-out viewport. The rectangle plane change is covered only by the pre-existing plane
+cases, not by a new silhouette case.
+
+## Session 197 — audit, and picking stops allocating per face
+
+An audit of the whole program, then its first items. Debug build clean; `ctest` **9/9** in 3.2 s
+(a new `perf_test` is the ninth), and the same 9/9 under AddressSanitizer and UndefinedBehaviorSanitizer. The program is 1.0.2, about 21k lines under `src/` and 9.5k
+under `tests/`, and does more than the guide's v1 scope.
+
+### What changed
+
+- **Picking no longer allocates per face.** `insidePolygon` (`src/infer`) walked `faceLoops()`, which
+  built two vectors per face per call, and `pickFace`/`hiddenBehindFaces` each built a `faceLoop()`
+  only to read the face's first vertex. All three now walk the half-edge store directly. Measured in
+  Debug, A/B against a detached worktree at HEAD: 200 picks over a 4,000-face grid went from
+  **756 ms to 290 ms** (2.6x). Inference is not timed directly; it makes the same calls.
+- **Adding a face rejects most faces without allocating.** Both scans in `document.cpp` now test a
+  face's projected bounding box (walked straight off the half-edge ring) against the shape's before
+  building any loop or flat copy, and `containingFaceForPolygon` reads its face normal and origin
+  from the cached face and half-edge instead of a `faceLoop()`. 600 coplanar quads drawn one at a
+  time went from **1,548 ms to 378 ms** (4.1x). The same quads into a bare `Mesh` take 10 ms.
+- **Undo snapshots skip the derived maps.** `Mesh::copyWithoutIndices()` copies the topology and
+  leaves out `edgeSlots_` and the spatial hash; `rebuildDerivedIndices()` restores them on undo and
+  redo. That alone took the 600-face run from 1,548 to 1,187 ms, and it is what makes each snapshot
+  proportional to the model rather than to its lookup tables.
+- **`perf_test`** is a new check with loose ceilings and printed measurements, so these costs leave
+  a trace in CI instead of being measured once and forgotten.
+- **A sanitizer job** in `ci.yml`: Debug with `-fsanitize=address,undefined` over the whole suite.
+  Run locally, 9/9 pass under both sanitizers; leak reporting is off because Qt's harness leaves its
+  own allocations behind at exit.
+- **Randomized kernel test.** 40 seeded pushes on a box; every accepted edit is checked with
+  `validate` and with `freeHalfEdges(mesh) == 0`. A refusal is allowed, a hole is not.
+- **Docs.** The scope table now lists arc, rotate, scale, offset and fillet; §10 describes stable
+  ids and groups as built rather than pending; the user guide's tool table gained Arc, Fillet and
+  Paint rows; `AGENTS.md` names the ninth check.
+
+### What the measurements corrected
+
+`addFace` was recorded as quadratic on the coplanar-container search. The first attempt at cheap
+rejections changed nothing (1,518 vs 1,541 ms) and was reverted, and the conclusion drawn at that
+point — that 99% of the cost was the snapshot — was itself wrong: the first rejections had left
+the *overlap* scan allocating a loop for every face, and it was never optimised. With a bounding
+box test in both scans the cost fell to 378 ms; the snapshot work took it down separately. Neither
+number was visible without an A/B; both are now pinned by `perf_test`.
+
+The 378 ms that remain are mostly the per-edit whole-model copy, which is still the design.
+
+### Still open
+
+1. Per-command undo deltas. The copy is now proportional to topology, but it is still one deep copy
+   of the whole model per edit; deltas are the change that removes it.
+2. Picking still scans every face and every vertex/edge; the allocation removal is a constant
+   factor, not an index. A bounding-volume or screen-space broad phase is the next step.
+3. `Viewport.cpp` (2,953 lines) still owns picking, typed-value parsing and tool dispatch. This is a
+   multi-session refactor and was not started rather than half-done.
+4. No format or lint gate (`.clang-format`); CI now has a sanitizer job but no Release build.
+5. Product gaps: flat-only shading, corner fillets that share a face, no component instancing.
+
+Not judged on a display.
+
 ## Session 196 — recent project cards can be deleted
 
 Hovering a recent project card now shows a small trash button at the top right of its preview.

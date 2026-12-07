@@ -1062,6 +1062,28 @@ void Viewport::endComponentEdit()
     update();
 }
 
+bool Viewport::selectTargetOutsideComponent(const QPointF& position) const
+{
+    if (editComponent_ < 0) return false;
+
+    const std::vector<int> scope = document_.componentFaces(editComponent_);
+    const auto inScope = [&scope](int face) {
+        return std::find(scope.begin(), scope.end(), face) != scope.end();
+    };
+
+    const wb::InferQuery query = inferQueryAt(position);
+    const int face = wb::pickFace(document_.mesh(), camera_, query.screen);
+    if (face >= 0) return !inScope(face);
+
+    // A corner of another object at the silhouette has no face under the pixel,
+    // but it is still outside the component being edited.
+    const int vertex = wb::pickVertex(document_.mesh(), camera_, query.screen, 10.0);
+    if (vertex < 0) return false;
+    for (const wb::HalfEdge& edge : document_.mesh().halfEdges())
+        if (edge.origin == vertex && inScope(edge.face)) return false;
+    return true;
+}
+
 bool Viewport::toolHasPendingAction() const
 {
     switch (tool_) {
@@ -2399,6 +2421,10 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
                 updateHighlight();
                 emitToolStatus();
             } else {
+                // Clicking another object leaves the component being edited, so
+                // the click selects what it points at instead of passing through
+                // geometry that only looked selectable.
+                if (selectTargetOutsideComponent(event->position())) endComponentEdit();
                 if (selectTool_.click(inferQueryAt(event->position()), boxAdditive_))
                     emit selectionChanged();
                 updateHighlight();

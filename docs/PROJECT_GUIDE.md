@@ -23,11 +23,11 @@ push a face and the side walls follow; erase an edge and two coplanar faces heal
 | Group | Tools |
 |---|---|
 | Navigation | orbit, pan, zoom-to-cursor, perspective ⇄ parallel |
-| Draw | Line, Rectangle, Circle, Polygon |
-| Modify | Push/Pull (extrude a planar face), Erase, Move/Copy |
+| Draw | Line, Rectangle, Circle, Polygon, Arc |
+| Modify | Push/Pull (extrude a planar face), Erase, Move/Copy, Rotate, Scale, Offset, Fillet |
 | Annotate | Tape Measure (distance + guide line), Text (screen-facing leader) |
 | Core | Inference/snapping, numeric entry (VCB), selection, undo/redo |
-| Document | Groups, save/load own format, flat colors |
+| Document | Groups, named components, save/load own format, flat colours and procedural finishes |
 
 ### Deliberately out of scope for now
 
@@ -344,14 +344,19 @@ Implemented now:
   leaves the model untouched.
 - Tools never touch the mesh directly: they go through `Document::addFace` / `addEdge`.
 
-Not yet implemented (deliberately, with selection):
+Identity and grouping:
 
-- Stable `Entity` ids (never reused) and a `kind` (vertex/edge/face/group). `splitFace` keeps the
-  first half in the old face slot to make ids cheap to add later.
-- `Group` with an `f64` transform; sticky geometry does not cross a group boundary.
-- Undo as command deltas is **not** what was built: `Document` keeps bounded whole-model
-  snapshots, recorded after each successful mutation. Deltas would need an inverse per operation
-  (including splits and merges); snapshots need none, and sketch-scale models are small.
+- `Vertex`, `Face` and every undirected edge carry a **stable id** that is never reused, so a
+  selection, a group's membership or a face's colour and finish follow their geometry through the
+  topology rebuilds a split or a merge performs (`faceIndexById`, `halfEdgeByEdgeId`).
+- `Group` and `Component` are flat named sets of face ids. Faces stay in the shared mesh, so sticky
+  geometry still works across a group boundary; neither carries a transform of its own, and a
+  component is a named selection rather than an instanced definition.
+- Undo as command deltas is **not** what was built: `Document` keeps whole-model snapshots,
+  recorded after each successful mutation, bounded by step count (100) and by heap bytes (256 MB).
+  Deltas would need an inverse per operation (including splits and merges); snapshots need none,
+  and sketch-scale models are small. `record` keeps a running byte total instead of re-measuring
+  the whole history after every edit.
 
 ## 11. Verification strategy
 

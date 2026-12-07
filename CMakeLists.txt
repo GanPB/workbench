@@ -312,6 +312,27 @@ if (BUILD_TESTING)
 
     add_test(NAME units_test COMMAND units_test)
 
+    # The two costs that used to follow the whole document rather than the
+    # screen: adding a face and picking one. Loose ceilings, so a slow machine
+    # passes and a return to scanning everything per call does not.
+    add_executable(perf_test
+        tests/perf_test.cpp
+        src/render/Camera.h
+        src/render/Camera.cpp
+        ${WORKBENCH_MODEL_SOURCES}
+        ${WORKBENCH_KERNEL_SOURCES}
+    )
+    target_include_directories(perf_test PRIVATE src)
+    workbench_warnings(perf_test)
+
+    if (glm_FOUND)
+        target_link_libraries(perf_test PRIVATE glm::glm)
+    else()
+        target_include_directories(perf_test PRIVATE ${GLM_INCLUDE_DIR})
+    endif()
+
+    add_test(NAME perf_test COMMAND perf_test)
+
     # The shell itself: building MainWindow and opening a document. The viewport
     # only makes its GL context when the window is shown, so this needs no
     # display, and it is the one check that runs the window's own wiring — a

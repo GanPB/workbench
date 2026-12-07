@@ -133,6 +133,7 @@ more columns rather than hiding the ones at the bottom. The following shortcuts 
 | Line | L | Draw connected segments; a closed loop becomes a face |
 | Rectangle | R | Draw a rectangle on the ground, a face, or an opening |
 | Circle | C | Draw a 24-segment polygonal circle |
+| Arc | A | Draw a three-point arc: start, end, then the bulge |
 | Polygon | G | Draw a six-sided polygon |
 | Push/Pull | P | Extrude a planar face or move a connected face |
 | Move | M | Move selected faces, edges, vertices, or points |
@@ -140,7 +141,9 @@ more columns rather than hiding the ones at the bottom. The following shortcuts 
 | Scale | S | Scale the selection uniformly about a pivot |
 | Tape Measure | T | Measure between two points and leave a guide line |
 | Offset | F | Shrink or grow a face's boundary, keeping the plane covered |
+| Fillet | I | Round an edge with a radius between the two faces it joins |
 | Text | X | Place a screen-facing text label |
+| Paint | B | Fill faces with the material chosen in the Materials panel |
 
 Most tools use the same interaction pattern: click points, watch the preview, type a measurement
 if needed, then click or press Enter to commit. Tool shortcuts are scoped to the viewport, so

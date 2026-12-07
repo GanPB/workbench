@@ -349,8 +349,14 @@ private:
     void touch() { ++revision_; }
     Snapshot snapshot() const
     {
-        return Snapshot{mesh_,       looseEdges_, guides_,        texts_,          points_,
-                        groups_,     components_, selection_,     nextGroupId_,    nextComponentId_};
+        // The mesh's edge-slot and spatial-hash maps are derived from the
+        // topology, so the snapshot leaves them out and `undo`/`redo` rebuild
+        // them. At 20k faces the maps were most of the copy, and every edit
+        // pays for that copy.
+        return Snapshot{mesh_.copyWithoutIndices(), looseEdges_,     guides_,
+                        texts_,                    points_,         groups_,
+                        components_,               selection_,      nextGroupId_,
+                        nextComponentId_};
     }
     /// Records the state before an edit. Call only once the edit is committed,
     /// so a refused operation never leaves an undo step behind.
@@ -365,6 +371,13 @@ private:
     int boundaryVertexAt(int face, const Vec3& point);
 
     bool pointInFace(int face, const Vec3& point) const;
+
+    /// Adds a closed planar polygon to the mesh using the one construction the
+    /// model has: strictly inside a coplanar face it splits that face around
+    /// the loop, crossing one it carves the union, and otherwise it is welded in
+    /// as a face. Records no undo step, so an enclosing edit (a line whose loop
+    /// just closed) keeps its own single step.
+    bool addFaceInternal(const std::vector<Vec3>& polygon);
 
     /// Cuts `face` with an edge between two points already on its boundary.
     bool cutFace(int face, const Vec3& a, const Vec3& b);

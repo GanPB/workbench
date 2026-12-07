@@ -153,17 +153,73 @@ std::vector<std::pair<double, double>> intervalsInsideFace(const Mesh& mesh, int
     return intervals;
 }
 
+/// Projected bounds of a set of points in one face plane.
+struct FlatBounds {
+    glm::dvec2 min{0.0};
+    glm::dvec2 max{0.0};
+    bool valid = false;
+
+    void add(const glm::dvec2& point)
+    {
+        if (!valid) {
+            min = point;
+            max = point;
+            valid = true;
+            return;
+        }
+        min = glm::min(min, point);
+        max = glm::max(max, point);
+    }
+};
+
+bool boundsOverlap(const FlatBounds& a, const FlatBounds& b)
+{
+    constexpr double kTolerance = 1e-9;
+    return a.valid && b.valid && a.min.x <= b.max.x + kTolerance &&
+           b.min.x <= a.max.x + kTolerance && a.min.y <= b.max.y + kTolerance &&
+           b.min.y <= a.max.y + kTolerance;
+}
+
+/// Projected bounds of one face ring, walked through the half-edge store so the
+/// rejection costs no allocation. A face whose bounds miss the polygon's cannot
+/// contain it or overlap it, which is most faces in a real model.
+FlatBounds ringBounds(const Mesh& mesh, int start, int axis)
+{
+    FlatBounds bounds;
+    if (start < 0 || start >= mesh.halfEdgeCount()) return bounds;
+
+    const auto& halfEdges = mesh.halfEdges();
+    int halfEdge = start;
+    for (std::size_t guard = 0; guard <= halfEdges.size(); ++guard) {
+        const HalfEdge& edge = halfEdges[halfEdge];
+        if (edge.origin < 0 || edge.next < 0) return FlatBounds{};
+        bounds.add(dropAxis(mesh.vertices()[edge.origin].position, axis));
+        halfEdge = edge.next;
+        if (halfEdge == start) break;
+    }
+    return bounds;
+}
+
+FlatBounds polygonBounds(const std::vector<Vec3>& polygon, int axis)
+{
+    FlatBounds bounds;
+    for (const Vec3& point : polygon) bounds.add(dropAxis(point, axis));
+    return bounds;
+}
+
 /// Face that strictly contains `polygon` in its own plane, or -1. "Strictly"
 /// means no boundary contact: a polygon that touches an edge needs a split at
 /// the touch point, which is the line path's job.
 int containingFaceForPolygon(const Mesh& mesh, const std::vector<Vec3>& polygon)
 {
     for (int face = 0; face < mesh.faceCount(); ++face) {
-        const std::vector<int> loop = mesh.faceLoop(face);
-        if (loop.size() < 3) continue;
-
         const Vec3 normal = mesh.faceNormal(face);
-        const Vec3 origin = mesh.vertices()[loop.front()].position;
+        const int start = mesh.faces()[face].halfEdge;
+        if (start < 0) continue;
+        const int originVertex = mesh.halfEdges()[start].origin;
+        if (originVertex < 0) continue;
+
+        const Vec3 origin = mesh.vertices()[originVertex].position;
         bool coplanar = true;
         for (const Vec3& point : polygon) {
             if (std::abs(glm::dot(point - origin, normal)) > 1e-7) {
@@ -173,7 +229,17 @@ int containingFaceForPolygon(const Mesh& mesh, const std::vector<Vec3>& polygon)
         }
         if (!coplanar) continue;
 
+        // A face whose bounds miss the polygon's cannot contain it. The bounds
+        // are taken from the half-edge ring, so a face that fails here costs no
+        // allocation at all; drawing a shape on a plane used to allocate a loop
+        // and a flat copy for every face before the exact test could say no.
         const int axis = dominantAxis(normal);
+        if (!boundsOverlap(ringBounds(mesh, start, axis), polygonBounds(polygon, axis)))
+            continue;
+
+        const std::vector<int> loop = mesh.faceLoop(face);
+        if (loop.size() < 3) continue;
+
         std::vector<glm::dvec2> outer;
         outer.reserve(loop.size());
         for (int vertex : loop) outer.push_back(dropAxis(mesh.vertices()[vertex].position, axis));
@@ -250,11 +316,13 @@ int containingFaceForPolygon(const Mesh& mesh, const std::vector<Vec3>& polygon)
 int overlappingFaceForPolygon(const Mesh& mesh, const std::vector<Vec3>& polygon)
 {
     for (int face = 0; face < mesh.faceCount(); ++face) {
-        const std::vector<std::vector<int>> faceLoops = mesh.faceLoops(face);
-        if (faceLoops.empty() || faceLoops.front().size() < 3) continue;
-
         const Vec3 normal = mesh.faceNormal(face);
-        const Vec3 origin = mesh.vertices()[faceLoops.front().front()].position;
+        const int start = mesh.faces()[face].halfEdge;
+        if (start < 0) continue;
+        const int originVertex = mesh.halfEdges()[start].origin;
+        if (originVertex < 0) continue;
+
+        const Vec3 origin = mesh.vertices()[originVertex].position;
         bool coplanar = true;
         for (const Vec3& point : polygon) {
             if (std::abs(glm::dot(point - origin, normal)) > 1e-7) {
@@ -265,6 +333,12 @@ int overlappingFaceForPolygon(const Mesh& mesh, const std::vector<Vec3>& polygon
         if (!coplanar) continue;
 
         const int axis = dominantAxis(normal);
+        if (!boundsOverlap(ringBounds(mesh, start, axis), polygonBounds(polygon, axis)))
+            continue;
+
+        const std::vector<std::vector<int>> faceLoops = mesh.faceLoops(face);
+        if (faceLoops.empty() || faceLoops.front().size() < 3) continue;
+
         std::vector<glm::dvec2> inner;
         inner.reserve(polygon.size());
         for (const Vec3& point : polygon) inner.push_back(dropAxis(point, axis));
@@ -692,7 +766,7 @@ bool Document::faceIsGrouped(int face) const
     return false;
 }
 
-bool Document::addFace(const std::vector<Vec3>& polygon)
+bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
 {
     std::vector<Vec3> cleaned;
     cleaned.reserve(polygon.size());
@@ -704,25 +778,21 @@ bool Document::addFace(const std::vector<Vec3>& polygon)
         cleaned.pop_back();
     if (cleaned.size() < 3) return false;
 
-    const Snapshot before = snapshot();
-    const SelectionIds selected = selectionIds();
-
     // A shape drawn inside another coplanar face must not stack a second face
     // on the same plane. Split the containing face into a ring around the new
     // face instead; that keeps the plane covered exactly once and gives the
     // inner shape real edges to select and push/pull.
     const int container = containingFaceForPolygon(mesh_, cleaned);
-    if (container >= 0 && mesh_.splitFaceByInnerLoop(container, cleaned) >= 0) {
-        reconcileEntities(selected);
-        record(before);
-        touch();
-        return true;
-    }
+    if (container >= 0 && mesh_.splitFaceByInnerLoop(container, cleaned) >= 0) return true;
 
     // A shape crossing a face boundary is not a stack of two coplanar faces:
     // split the face along the shape so its footprint becomes real edges, and
     // cover only the union. More than one coplanar face can be crossed, so
-    // repeat until no untouched face overlaps the shape.
+    // repeat until no untouched face overlaps the shape. This is also the path
+    // a groove or a half lap needs: its loop shares an edge with the board it
+    // is cut into, so it is neither strictly inside that face nor a face of its
+    // own, and trying only those two used to leave the drawn loop as loose
+    // lines with nothing filled.
     bool split = false;
     for (int pass = 0; pass < 16; ++pass) {
         const int overlapping = overlappingFaceForPolygon(mesh_, cleaned);
@@ -730,14 +800,17 @@ bool Document::addFace(const std::vector<Vec3>& polygon)
         if (mesh_.splitFaceByPolygon(overlapping, cleaned) < 0) break;
         split = true;
     }
-    if (split) {
-        reconcileEntities(selected);
-        record(before);
-        touch();
-        return true;
-    }
+    if (split) return true;
 
-    if (mesh_.addFaceWelded(cleaned) < 0) return false;
+    return mesh_.addFaceWelded(cleaned) >= 0;
+}
+
+bool Document::addFace(const std::vector<Vec3>& polygon)
+{
+    const Snapshot before = snapshot();
+    const SelectionIds selected = selectionIds();
+    if (!addFaceInternal(polygon)) return false;
+
     reconcileEntities(selected);
     record(before);
     touch();
@@ -1780,19 +1853,13 @@ int Document::closeLoops()
             // Keep ground faces pointing up; otherwise keep the walk order.
             if (normal.z < 0.0) std::reverse(polygon.begin(), polygon.end());
 
-            // A loop that closes inside a coplanar face splits that face: the
-            // square becomes a face of its own with the plane still covered
-            // once, so it can be picked and pushed. Adding it as a separate
-            // face would stack two faces on the same plane and leave the top
-            // face covering the drawn square.
-            bool added = false;
-            const int container = containingFaceForPolygon(mesh_, polygon);
-            if (container >= 0) {
-                added = mesh_.splitFaceByInnerLoop(container, polygon) >= 0;
-            } else {
-                added = mesh_.addFaceWelded(polygon) >= 0;
-            }
-            if (!added) continue;
+            // The same construction a drawn shape gets: strictly inside a
+            // coplanar face the loop splits that face around it, and one that
+            // touches or crosses a face boundary is carved into the union with
+            // that face. Trying only "inside" left a closed loop sitting on an
+            // edge as loose lines, because a separate coplanar face is refused
+            // there.
+            if (!addFaceInternal(polygon)) continue;
 
             std::sort(used.begin(), used.end());
             for (auto it = used.rbegin(); it != used.rend(); ++it)
@@ -2091,6 +2158,7 @@ bool Document::undo()
     undo_.pop_back();
 
     mesh_ = std::move(state.mesh);
+    mesh_.rebuildDerivedIndices();
     looseEdges_ = std::move(state.looseEdges);
     guides_ = std::move(state.guides);
     texts_ = std::move(state.texts);
@@ -2113,6 +2181,7 @@ bool Document::redo()
     redo_.pop_back();
 
     mesh_ = std::move(state.mesh);
+    mesh_.rebuildDerivedIndices();
     looseEdges_ = std::move(state.looseEdges);
     guides_ = std::move(state.guides);
     texts_ = std::move(state.texts);

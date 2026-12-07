@@ -121,6 +121,12 @@ public:
     void beginComponentEdit(int componentId);
     void endComponentEdit();
 
+    /// True when the click at `position` targets geometry outside the component
+    /// being edited, so the click should leave the edit and select it. While a
+    /// component is open the rest of the model is drawn for reference, but
+    /// clicking it must do what it looks like rather than pass through.
+    bool selectTargetOutsideComponent(const QPointF& position) const;
+
     /// Document history. Both abandon any half-finished tool action first, so
     /// no tool is left holding an index into geometry that just changed.
     bool undo();

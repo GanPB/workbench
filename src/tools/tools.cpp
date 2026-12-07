@@ -193,7 +193,66 @@ bool rimPlaneAt(const InferQuery& query, const SnapHit& hit, int face, Vec3& nor
     return found;
 }
 
-/// Plane of the face under the cursor, or a horizontal plane through the hit
+/// Face a shape started at `hit` belongs to.
+///
+/// The face under the cursor pixel is not always the face the clicked point is
+/// on: at a silhouette the pixel can be over no face at all, and beside an
+/// opening it can be over the wall behind the hole. Taking the pixel's face
+/// then pushed the shape's corner onto another plane, which is how a rectangle
+/// started at a vertex no longer began at that vertex. The pixel's face still
+/// wins when the point actually lies in its plane, because that is what the
+/// user is looking at; otherwise a face through the point, most facing the eye,
+/// is used.
+bool pointInFacePlane(const Mesh& mesh, int face, const Vec3& point)
+{
+    if (face < 0 || face >= mesh.faceCount()) return false;
+    const int start = mesh.faces()[face].halfEdge;
+    if (start < 0) return false;
+    const int originVertex = mesh.halfEdges()[start].origin;
+    if (originVertex < 0) return false;
+    const Vec3 origin = mesh.vertices()[originVertex].position;
+    return std::abs(glm::dot(point - origin, mesh.faceNormal(face))) <= 1e-6;
+}
+
+int drawingFaceAt(const InferQuery& query, const SnapHit& hit)
+{
+    if (!query.mesh || !query.camera) return -1;
+    const Mesh& mesh = *query.mesh;
+
+    const int picked = pickFace(mesh, *query.camera, query.screen);
+    if (pointInFacePlane(mesh, picked, hit.point)) return picked;
+    if (pointInFacePlane(mesh, hit.face, hit.point)) return hit.face;
+
+    std::vector<int> candidates;
+    const auto consider = [&](int face) {
+        if (face < 0 || face >= mesh.faceCount()) return;
+        if (std::find(candidates.begin(), candidates.end(), face) != candidates.end()) return;
+        if (!pointInFacePlane(mesh, face, hit.point)) return;
+        candidates.push_back(face);
+    };
+    if (hit.vertex >= 0) {
+        for (const HalfEdge& edge : mesh.halfEdges())
+            if (edge.origin == hit.vertex) consider(edge.face);
+    }
+    if (hit.edge >= 0 && hit.edge < mesh.halfEdgeCount()) {
+        const HalfEdge& edge = mesh.halfEdges()[hit.edge];
+        consider(edge.face);
+        if (edge.twin >= 0) consider(mesh.halfEdges()[edge.twin].face);
+    }
+
+    const Vec3 toEye = query.camera->eye() - hit.point;
+    int best = -1;
+    double bestFacing = 0.0;
+    for (int face : candidates) {
+        const double facing = glm::dot(mesh.faceNormal(face), toEye);
+        if (facing <= bestFacing) continue;
+        bestFacing = facing;
+        best = face;
+    }
+    return best;
+}
+
+/// Plane of the face the hit belongs to, or a horizontal plane through the hit
 /// when there is no face. An opening the cursor points into, or whose rim it
 /// touches, uses the plane of the face that is missing there. The basis has
 /// u x v == normal, so a CCW shape in (u, v) is wound outward like the face it
@@ -203,9 +262,7 @@ ShapePlane planeAt(const InferQuery& query, const SnapHit& hit)
     ShapePlane plane;
     if (!hit.valid) return plane;
 
-    int face = -1;
-    if (query.mesh && query.camera)
-        face = pickFace(*query.mesh, *query.camera, query.screen);
+    const int face = drawingFaceAt(query, hit);
 
     plane.origin = hit.point;
     plane.normal = face >= 0 ? query.mesh->faceNormal(face) : Vec3(0.0, 0.0, 1.0);
