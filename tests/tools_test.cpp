@@ -5688,6 +5688,83 @@ void rectangleTakesThePointUnderTheCursor()
           "the first corner stays where it was clicked");
 }
 
+/// A C-shaped recess: bottom, back wall and top, 4 m deep. A rectangle drawn
+/// corner to opposite corner on any of them has to take that face's plane —
+/// including the missing wall, where the two corners are all there is to go on.
+/// Covering a face that is already there is accepted and changes nothing.
+void rectangleFillsTheFacesOfACShapedRecess()
+{
+    struct Case {
+        const char* name;
+        wb::Vec3 first;
+        wb::Vec3 second;
+        wb::Vec3 centre;
+        wb::Vec3 normal;
+    };
+    const Case cases[] = {
+        {"bottom", {0.0, 0.0, 0.0}, {4.0, 2.0, 0.0}, {2.0, 1.0, 0.0}, {0.0, 0.0, 1.0}},
+        {"side", {0.0, 0.0, 0.0}, {0.0, 2.0, 2.0}, {0.0, 1.0, 1.0}, {1.0, 0.0, 0.0}},
+        {"top", {0.0, 0.0, 2.0}, {4.0, 2.0, 2.0}, {2.0, 1.0, 2.0}, {0.0, 0.0, 1.0}},
+    };
+
+    for (const Case& c : cases) {
+        for (int erased = 0; erased < 2; ++erased) {
+            wb::Document document;
+            check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                                    wb::Vec3(4.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)}),
+                  "the recess bottom is built");
+            check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(0.0, 0.0, 2.0),
+                                    wb::Vec3(0.0, 2.0, 2.0), wb::Vec3(0.0, 2.0, 0.0)}),
+                  "the recess back wall is built");
+            check(document.addFace({wb::Vec3(0.0, 0.0, 2.0), wb::Vec3(0.0, 2.0, 2.0),
+                                    wb::Vec3(4.0, 2.0, 2.0), wb::Vec3(4.0, 0.0, 2.0)}),
+                  "the recess top is built");
+
+            const std::string label = std::string(c.name) + (erased ? " opening" : " covered");
+            if (erased) {
+                int target = -1;
+                for (int face = 0; face < document.mesh().faceCount(); ++face)
+                    if (glm::distance(document.mesh().faceCenter(face), c.centre) < 0.01)
+                        target = face;
+                check(target >= 0, label + ": the face to remove is found");
+                check(document.eraseFace(target), label + ": the face is removed");
+            }
+
+            Camera camera = testCamera();
+            wb::RectangleTool tool(document);
+            tool.activate();
+            const std::size_t before = document.mesh().faceCount();
+
+            check(!tool.click(queryAt(camera, document, c.first)),
+                  label + ": the first corner is placed");
+            tool.hover(queryAt(camera, document, c.second));
+            check(std::abs(glm::dot(tool.snap().point - c.centre, glm::normalize(c.normal))) <
+                      1e-6,
+                  label + ": the opposite corner is snapped on that face's plane");
+            check(tool.click(queryAt(camera, document, c.second)), label + ": the rectangle lands");
+            check(!tool.refused(), label + ": it is not refused");
+
+            if (erased) {
+                check(static_cast<std::size_t>(document.mesh().faceCount()) == before + 1,
+                      label + ": the missing face is created, got " +
+                          std::to_string(document.mesh().faceCount()));
+                bool onPlane = false;
+                const wb::Vec3 normal = glm::normalize(c.normal);
+                for (int face = 0; face < document.mesh().faceCount(); ++face)
+                    if (glm::distance(document.mesh().faceCenter(face), c.centre) < 1e-6 &&
+                        std::abs(glm::dot(document.mesh().faceNormal(face), normal)) > 0.99)
+                        onPlane = true;
+                check(onPlane, label + ": the new face has the recess face's plane and place");
+            } else {
+                check(static_cast<std::size_t>(document.mesh().faceCount()) == before,
+                      label + ": covering the face that is already there adds nothing, got " +
+                          std::to_string(document.mesh().faceCount()));
+            }
+            checkValid(document, (label + ": after the rectangle").c_str());
+        }
+    }
+}
+
 /// A rectangle started on a shared corner stays on the surface it is drawn on.
 /// All three faces meet at that one pixel, and the wall can be the face pointing
 /// at the camera hardest, which used to put the shape up the wall: the opposite
@@ -6166,6 +6243,7 @@ int main()
     rectangleKeepsSnappingToItsOwnFace();
     aFaceWoundAgainstItsNeighboursIsTurnedRound();
     rectangleTakesThePointUnderTheCursor();
+    rectangleFillsTheFacesOfACShapedRecess();
     rectangleFromASharedCornerStaysOnTheFace();
     rectangleStartedFromAHoveredFaceStaysOnIt();
     addFaceReportsOnlyWhatItAdds();

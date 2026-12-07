@@ -980,6 +980,40 @@ SnapHit RectangleTool::secondCornerSnap(const InferQuery& query)
                                          hit.kind == SnapKind::Midpoint ||
                                          hit.kind == SnapKind::OnEdge ||
                                          hit.kind == SnapKind::Intersection);
+
+    // Nothing but the two corners to go on: an opening has no face, and a
+    // missing wall of a C-shaped recess is exactly that case. When both points
+    // agree on one coordinate, the world plane through it is the surface the
+    // rectangle belongs in — the wall that is not there. Tilting cannot find
+    // it, because it keeps the old normal's side and slides off sideways.
+    if (pointSnap) {
+        const Vec3 delta = hit.point - corner_;
+        int shared = -1;
+        for (int axis = 0; axis < 3 && shared < 0; ++axis)
+            if (std::abs(delta[axis]) <= kWeldTolerance) shared = axis;
+        if (shared >= 0) {
+            Vec3 normal(0.0);
+            normal[shared] = 1.0;
+            if (query.camera && glm::dot(normal, query.camera->eye() - hit.point) < 0.0)
+                normal = -normal;
+
+            // World axes in that plane, wound so u x v is the normal.
+            const int a = (shared + 1) % 3;
+            const int b = (shared + 2) % 3;
+            Vec3 u(0.0);
+            Vec3 v(0.0);
+            u[a] = 1.0;
+            v[b] = 1.0;
+            if (glm::dot(glm::cross(u, v), normal) < 0.0) v = -v;
+
+            plane_.normal = normal;
+            plane_.u = u;
+            plane_.v = v;
+            plane_.origin = corner_;
+            flattenLatchedAxis();
+            return hit;
+        }
+    }
     if (pointSnap) {
         const ShapePlane before = plane_;
         if (tiltToContain(hit.point)) {
@@ -1141,6 +1175,7 @@ bool RectangleTool::click(const InferQuery& query)
         return false;
     }
 
+    const std::uint64_t revision = document_.revision();
     if (!document_.addFace(corners(width, depth))) {
         // Dropping the corner here used to be silently indistinguishable from
         // the rectangle tool not working at all: no face, no message, and the
@@ -1153,6 +1188,12 @@ bool RectangleTool::click(const InferQuery& query)
     hasAxisDirection_ = false;
     axisDirection_ = Vec3(0.0);
     preview_.clear();
+    // A rectangle over an existing face adds nothing, so there is no shape for a
+    // typed size to retarget and no step for it to undo.
+    if (document_.revision() == revision) {
+        hasLast_ = false;
+        return true;
+    }
     hasLast_ = true;
     lastPlane_ = plane_;
     lastCorner_ = corner_;
@@ -1180,6 +1221,7 @@ bool RectangleTool::place(double width, double depth)
 {
     if (!hasCorner_ || !plane_.valid) return false;
     refused_ = false;
+    const std::uint64_t revision = document_.revision();
     if (!document_.addFace(corners(width, depth))) {
         refused_ = true;
         return false;
@@ -1188,6 +1230,10 @@ bool RectangleTool::place(double width, double depth)
     hasAxisDirection_ = false;
     axisDirection_ = Vec3(0.0);
     preview_.clear();
+    if (document_.revision() == revision) {
+        hasLast_ = false;
+        return true;
+    }
     hasLast_ = true;
     lastPlane_ = plane_;
     lastCorner_ = corner_;

@@ -766,6 +766,23 @@ bool Document::faceIsGrouped(int face) const
     return false;
 }
 
+namespace {
+
+/// Area of a closed planar loop, by Newell. Used only to tell a shape that
+/// covers a face exactly from one that merely runs along its boundary.
+double loopArea(const std::vector<Vec3>& points)
+{
+    Vec3 sum(0.0);
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const Vec3& a = points[i];
+        const Vec3& b = points[(i + 1) % points.size()];
+        sum += glm::cross(a, b);
+    }
+    return 0.5 * glm::length(sum);
+}
+
+}  // namespace
+
 bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
 {
     std::vector<Vec3> cleaned;
@@ -783,7 +800,19 @@ bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
     // face instead; that keeps the plane covered exactly once and gives the
     // inner shape real edges to select and push/pull.
     const int container = containingFaceForPolygon(mesh_, cleaned);
-    if (container >= 0 && mesh_.splitFaceByInnerLoop(container, cleaned) >= 0) return true;
+    if (container >= 0) {
+        if (mesh_.splitFaceByInnerLoop(container, cleaned) >= 0) return true;
+        // The shape is the face's own boundary: drawing a rectangle over a face
+        // asks for what is already there. That is not a failure and needs no
+        // edit, so it is reported as done with the mesh untouched.
+        std::vector<Vec3> loopPoints;
+        for (int vertex : mesh_.faceLoop(container))
+            loopPoints.push_back(mesh_.vertices()[vertex].position);
+        const double faceArea = loopArea(loopPoints);
+        if (faceArea > 0.0 &&
+            std::abs(loopArea(cleaned) - faceArea) <= 1e-6 * std::max(1.0, faceArea))
+            return true;
+    }
 
     // A shape crossing a face boundary is not a stack of two coplanar faces:
     // split the face along the shape so its footprint becomes real edges, and
@@ -796,11 +825,24 @@ bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
     const std::size_t facesBefore = mesh_.faceCount();
     const std::size_t verticesBefore = mesh_.vertexCount();
     bool split = false;
+    int untouched = -1;
     for (int pass = 0; pass < 16; ++pass) {
         const int overlapping = overlappingFaceForPolygon(mesh_, cleaned);
         if (overlapping < 0) break;
+        untouched = overlapping;
         if (mesh_.splitFaceByPolygon(overlapping, cleaned) < 0) break;
         split = true;
+    }
+    // An overlapping face the split left alone, with the shape's own area, is the
+    // shape: a rectangle drawn over a face asks for what is already there.
+    if (untouched >= 0 && !split) {
+        std::vector<Vec3> loopPoints;
+        for (int vertex : mesh_.faceLoop(untouched))
+            loopPoints.push_back(mesh_.vertices()[vertex].position);
+        const double faceArea = loopArea(loopPoints);
+        if (faceArea > 0.0 &&
+            std::abs(loopArea(cleaned) - faceArea) <= 1e-6 * std::max(1.0, faceArea))
+            return true;
     }
     // A shape beside a face shares an edge with it, which the overlap test reads
     // as an overlap, but splitting that face adds nothing. Reporting success
@@ -820,14 +862,50 @@ bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
     // the user asked for is the same either way, so the opposite winding is
     // tried before refusing.
     std::vector<Vec3> reversed(cleaned.rbegin(), cleaned.rend());
-    return mesh_.addFaceWelded(reversed) >= 0;
+    if (mesh_.addFaceWelded(reversed) >= 0) return true;
+
+    // Last, when every way of adding the shape has failed: a shape that is
+    // exactly an existing face asks for what is already there. Same corner
+    // count, same area, every corner on that face. Checked here rather than
+    // first so a normal edit never pays for the scan, which is a whole-mesh
+    // pass and cost `perf_test` 5%.
+    const double polygonArea = loopArea(cleaned);
+    if (polygonArea > 0.0) {
+        for (int face = 0; face < mesh_.faceCount(); ++face) {
+            const std::vector<int> loop = mesh_.faceLoop(face);
+            if (loop.size() != cleaned.size()) continue;
+            std::vector<Vec3> loopPoints;
+            loopPoints.reserve(loop.size());
+            for (int vertex : loop) loopPoints.push_back(mesh_.vertices()[vertex].position);
+            const double faceArea = loopArea(loopPoints);
+            if (std::abs(faceArea - polygonArea) > 1e-6 * std::max(1.0, faceArea)) continue;
+            // Equal area and equal corner count is not enough: two faces side by
+            // side in one plane have both. Every corner of the shape has to lie
+            // on this face as well, which with the same area means it is this
+            // face.
+            bool covers = true;
+            for (const Vec3& point : cleaned)
+                if (!pointInFace(face, point)) covers = false;
+            if (covers) return true;
+        }
+    }
+    return false;
 }
 
 bool Document::addFace(const std::vector<Vec3>& polygon)
 {
     const Snapshot before = snapshot();
     const SelectionIds selected = selectionIds();
+    const std::size_t facesBefore = static_cast<std::size_t>(mesh_.faceCount());
+    const std::size_t verticesBefore = static_cast<std::size_t>(mesh_.vertexCount());
     if (!addFaceInternal(polygon)) return false;
+
+    // A shape that only covered face it was drawn on changed nothing: there is
+    // no undo step to record, and the tool reads the unchanged revision as
+    // "no new shape to resize".
+    if (static_cast<std::size_t>(mesh_.faceCount()) == facesBefore &&
+        static_cast<std::size_t>(mesh_.vertexCount()) == verticesBefore)
+        return true;
 
     reconcileEntities(selected);
     record(before);

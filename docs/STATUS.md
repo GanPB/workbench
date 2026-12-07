@@ -2,6 +2,35 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 214 — the rectangle takes the face it is drawn across
+
+**Reported:** in a C-shaped recess — bottom, back wall and top — a rectangle drawn corner to
+opposite corner should take that face's shape. It did not: covering an existing face was refused,
+and the missing wall was never found, so the shape collapsed onto the ground.
+
+Reproduced headlessly with a 4 x 2 x 2 recess, both with each face present and with it erased:
+
+- **A covered face was refused.** Drawing exactly over a face produced "no face could be added
+there" and left the corner pending. `addFace` now recognises a shape that covers an existing face
+(same corner count, same area, every corner on the face) as already satisfied: true, no edit, no
+undo step. `RectangleTool` reads the unchanged revision and does not treat the shape as something
+to resize, so a typed size cannot undo an unrelated step.
+- **A missing wall had no plane.** With the back wall erased there is no face to take a normal
+from, and `tiltToContain` cannot invent one — it keeps the old normal's side and slides the plane
+sideways, which degraded to the ground fallback (`w=3.06 d=5.56` on the ground plane instead of
+2 x 2 on the wall). When the two corners share a world coordinate, that world plane is the wall
+that is missing: `secondCornerSnap` now takes it before tilting, wound so `u x v` is its normal.
+
+**Verified:** build clean, no warnings; `ctest` **9/9**. New
+`tools_test::rectangleFillsTheFacesOfACShapedRecess` covers all six cases (each of the three faces
+present and erased). The "already covered" scan runs only after every way of adding the shape has
+failed: attempting it first cost every edit a whole-mesh pass and pushed `perf_test` from 3.5 s to
+4.2 s, over its ceiling; it is back to 865 ms. Against the previous sources eight assertions fail: all three covered faces
+refused, and the erased back wall snapped off its plane.
+
+**Limits:** the world-plane rule only helps a missing face that is axis aligned; an opening in a
+tilted plane still has nothing to take a plane from. Nothing was reviewed on a display.
+
 ## Session 213 — the diagonal rectangle, and a face that was never added
 
 **Reported:** after the corner fix, a rectangle drawn towards a diagonal point still sometimes
