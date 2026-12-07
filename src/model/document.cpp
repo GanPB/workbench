@@ -1984,7 +1984,10 @@ int Document::fillLoosePaths()
             int face = -1;
             for (int candidate = 0; candidate < mesh_.faceCount() && face < 0; ++candidate) {
                 if (!onBoundary(candidate, a) || !onBoundary(candidate, b)) continue;
-                if (mesh_.faceHasHoles(candidate)) continue;
+                // A face with an opening is no longer refused outright: the
+                // split carries each hole to the half that contains it. The
+                // chain still has to stay clear of the openings, which the
+                // point tests below enforce.
 
                 const std::vector<int> loop = mesh_.faceLoop(candidate);
                 if (loop.size() < 4) continue;

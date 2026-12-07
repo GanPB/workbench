@@ -291,18 +291,43 @@ ShapePlane planeAt(const InferQuery& query, const SnapHit& hit)
         }
     }
 
-    // Keep the familiar world axes on the ground (u = X, v = Y), and use the
-    // other two world axes on a vertical face. u x v is always the face normal.
-    const glm::dvec3 magnitude = glm::abs(plane.normal);
-    if (magnitude.z >= magnitude.x && magnitude.z >= magnitude.y) {
-        plane.u = Vec3(1.0, 0.0, 0.0);
-        plane.v = plane.normal.z >= 0.0 ? Vec3(0.0, 1.0, 0.0) : Vec3(0.0, -1.0, 0.0);
-    } else if (magnitude.x >= magnitude.y) {
-        plane.u = Vec3(0.0, 1.0, 0.0);
-        plane.v = plane.normal.x >= 0.0 ? Vec3(0.0, 0.0, 1.0) : Vec3(0.0, 0.0, -1.0);
-    } else {
-        plane.u = Vec3(0.0, 0.0, 1.0);
-        plane.v = plane.normal.y >= 0.0 ? Vec3(1.0, 0.0, 0.0) : Vec3(-1.0, 0.0, 0.0);
+    // A shape on a face follows that face's own directions: its first outer
+    // boundary edge is one of them, and the other is perpendicular to it in the
+    // plane. World axes made a rectangle on a rotated or tilted face ignore the
+    // edges it sits between, which is not the shape the user is drawing in.
+    bool aligned = false;
+    if (face >= 0) {
+        const std::vector<int> loop = query.mesh->faceLoop(face);
+        if (loop.size() >= 2) {
+            const Vec3 edge = query.mesh->vertices()[loop[1]].position -
+                              query.mesh->vertices()[loop[0]].position;
+            if (glm::length(edge) > kGeometryEpsilon) {
+                const Vec3 u = glm::normalize(edge);
+                const Vec3 v = glm::cross(plane.normal, u);
+                if (glm::length(v) > kGeometryEpsilon) {
+                    plane.u = u;
+                    plane.v = glm::normalize(v);
+                    aligned = true;
+                }
+            }
+        }
+    }
+
+    // Otherwise keep the familiar world axes (u = X, v = Y on the ground), and
+    // use the other two world axes on a vertical face. u x v is always the
+    // face normal either way.
+    if (!aligned) {
+        const glm::dvec3 magnitude = glm::abs(plane.normal);
+        if (magnitude.z >= magnitude.x && magnitude.z >= magnitude.y) {
+            plane.u = Vec3(1.0, 0.0, 0.0);
+            plane.v = plane.normal.z >= 0.0 ? Vec3(0.0, 1.0, 0.0) : Vec3(0.0, -1.0, 0.0);
+        } else if (magnitude.x >= magnitude.y) {
+            plane.u = Vec3(0.0, 1.0, 0.0);
+            plane.v = plane.normal.x >= 0.0 ? Vec3(0.0, 0.0, 1.0) : Vec3(0.0, 0.0, -1.0);
+        } else {
+            plane.u = Vec3(0.0, 0.0, 1.0);
+            plane.v = plane.normal.y >= 0.0 ? Vec3(1.0, 0.0, 0.0) : Vec3(-1.0, 0.0, 0.0);
+        }
     }
     plane.valid = true;
     return plane;
@@ -790,9 +815,98 @@ void RectangleTool::activate()
 {
     hasCorner_ = false;
     hasLast_ = false;
+    hasAxisDirection_ = false;
+    axisDirection_ = Vec3(0.0);
     snap_ = SnapHit{};
     plane_ = ShapePlane{};
     preview_.clear();
+}
+
+void RectangleTool::alignToHoveredGeometry(const InferQuery& query)
+{
+    if (!plane_.valid || !query.camera) return;
+    const Mesh& mesh = document_.mesh();
+
+    const auto onPlane = [this](const Vec3& point) {
+        return std::abs(glm::dot(point - plane_.origin, plane_.normal)) <= 1e-6;
+    };
+
+    // A mesh edge or a drawn line under the cursor is the strongest statement of
+    // "these are the directions here", so it is latched and outranks the face.
+    Vec3 hovered(0.0);
+    if (snap_.edge >= 0 && snap_.edge < mesh.halfEdgeCount()) {
+        const HalfEdge& edge = mesh.halfEdges()[snap_.edge];
+        if (edge.origin >= 0 && edge.next >= 0) {
+            const Vec3 from = mesh.vertices()[edge.origin].position;
+            const Vec3 to = mesh.vertices()[mesh.halfEdges()[edge.next].origin].position;
+            if (onPlane(from) && onPlane(to)) hovered = to - from;
+        }
+    }
+    if (glm::length(hovered) <= kGeometryEpsilon && snap_.segment >= 0 &&
+        snap_.segment < static_cast<int>(document_.looseEdges().size())) {
+        const Segment& segment = document_.looseEdges()[snap_.segment];
+        if (onPlane(segment.a) && onPlane(segment.b)) hovered = segment.b - segment.a;
+    }
+    // A vertex snap carries no edge of its own, so every corner of a face used to
+    // fall back to the same face basis and nothing changed as the cursor moved
+    // between them. The edges meeting the vertex are the directions there; take
+    // the one that runs the way the cursor is heading from the first corner.
+    if (glm::length(hovered) <= kGeometryEpsilon && hasCorner_ && snap_.vertex >= 0 &&
+        snap_.vertex < mesh.vertexCount()) {
+        const Vec3 vertexPoint = mesh.vertices()[snap_.vertex].position;
+        const Vec3 fromCorner = vertexPoint - corner_;
+        const Vec3 headingDirection =
+            fromCorner - plane_.normal * glm::dot(fromCorner, plane_.normal);
+        if (glm::length(headingDirection) > kGeometryEpsilon) {
+            const Vec3 heading = glm::normalize(headingDirection);
+            double bestScore = -1.0;
+            for (int h = 0; h < mesh.halfEdgeCount(); ++h) {
+                const HalfEdge& edge = mesh.halfEdges()[h];
+                if (edge.origin < 0 || edge.next < 0) continue;
+                const int nextOrigin = mesh.halfEdges()[edge.next].origin;
+                if (nextOrigin < 0) continue;
+                const Vec3& from = mesh.vertices()[edge.origin].position;
+                const Vec3& to = mesh.vertices()[nextOrigin].position;
+                Vec3 candidate(0.0);
+                if (edge.origin == snap_.vertex) candidate = to - from;
+                else if (nextOrigin == snap_.vertex) candidate = from - to;
+                else continue;
+                const double length = glm::length(candidate);
+                if (length <= kGeometryEpsilon) continue;
+                if (!onPlane(from) || !onPlane(to)) continue;
+                const double score = std::abs(glm::dot(candidate / length, heading));
+                if (score <= bestScore) continue;
+                bestScore = score;
+                hovered = candidate;
+            }
+        }
+    }
+
+    if (glm::length(hovered) > kGeometryEpsilon) {
+        axisDirection_ = hovered;
+        hasAxisDirection_ = true;
+    }
+
+    Vec3 direction = hasAxisDirection_ ? axisDirection_ : Vec3(0.0);
+    if (glm::length(direction) <= kGeometryEpsilon) {
+        // Nothing latched: the face under the cursor supplies the directions.
+        const int face = pickFace(mesh, *query.camera, query.screen);
+        if (face >= 0 && face < mesh.faceCount()) {
+            const std::vector<int> loop = mesh.faceLoop(face);
+            if (loop.size() >= 2) {
+                const Vec3 from = mesh.vertices()[loop[0]].position;
+                const Vec3 to = mesh.vertices()[loop[1]].position;
+                if (onPlane(from) && onPlane(to)) direction = to - from;
+            }
+        }
+    }
+    if (glm::length(direction) <= kGeometryEpsilon) return;
+
+    const Vec3 u = glm::normalize(direction);
+    const Vec3 v = glm::cross(plane_.normal, u);
+    if (glm::length(v) <= kGeometryEpsilon) return;
+    plane_.u = u;
+    plane_.v = glm::normalize(v);
 }
 
 void RectangleTool::cancel() { activate(); }
@@ -809,6 +923,10 @@ void RectangleTool::hover(const InferQuery& query)
 
     snap_ = hasCorner_ ? planeSnap(query, plane_, &corner_) : infer(query);
     cursor_ = snap_.point;
+    // The axes follow what is under the cursor, not only the first click: point
+    // at a board's edge or a line drawn on the face and the rectangle turns to
+    // run along it.
+    alignToHoveredGeometry(query);
     updatePreview();
 }
 
@@ -827,6 +945,7 @@ bool RectangleTool::click(const InferQuery& query)
         corner_ = plane_.origin;
         hasCorner_ = true;
         cursor_ = corner_;
+        alignToHoveredGeometry(query);
         updatePreview();
         return false;
     }
@@ -837,6 +956,8 @@ bool RectangleTool::click(const InferQuery& query)
 
     const bool changed = document_.addFace(corners(width, depth));
     hasCorner_ = false;
+    hasAxisDirection_ = false;
+    axisDirection_ = Vec3(0.0);
     preview_.clear();
     if (changed) {
         hasLast_ = true;
@@ -868,6 +989,8 @@ bool RectangleTool::place(double width, double depth)
     if (!hasCorner_ || !plane_.valid) return false;
     const bool changed = document_.addFace(corners(width, depth));
     hasCorner_ = false;
+    hasAxisDirection_ = false;
+    axisDirection_ = Vec3(0.0);
     preview_.clear();
     if (changed) {
         hasLast_ = true;

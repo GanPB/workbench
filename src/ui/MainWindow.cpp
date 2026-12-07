@@ -396,6 +396,15 @@ QString materialName(const wb::Material& material)
 
 }  // namespace
 
+QSize MainWindow::firstWindowSize(const QSize& available)
+{
+    constexpr int kPreferredWidth = 1280;
+    constexpr int kPreferredHeight = 800;
+    if (!available.isValid()) return QSize(kPreferredWidth, kPreferredHeight);
+    return QSize(qMin(kPreferredWidth, available.width()),
+                 qMin(kPreferredHeight, available.height()));
+}
+
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
 {

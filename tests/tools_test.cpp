@@ -5392,6 +5392,156 @@ void aPushLeavesTheSelectionOnItsOwnFace()
 /// must split that face into a ring plus an inner face. Closing the loop used to
 /// add a second face on the same plane, so the square could not be picked or
 /// pushed on its own.
+/// The rectangle's axes follow the geometry under the cursor. Hovering a line
+/// drawn across the face turns the rectangle to run along that line, and the
+/// direction stays latched once the cursor moves off it, which is the only way
+/// to pull a rectangle off a line and give it width.
+void rectangleAxisFollowsTheHoveredLine()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                            wb::Vec3(4.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)}),
+          "the plate is built");
+    // Neither end reaches the boundary, so the line stays a drawn line.
+    check(document.addEdge({1.0, 1.0, 0.0}, {3.0, 3.0, 0.0}),
+          "the diagonal line is drawn");
+    check(document.looseEdges().size() == 1, "the diagonal is a drawn line");
+
+    Camera camera = testCamera();
+    wb::RectangleTool tool(document);
+    tool.activate();
+    tool.click(queryAt(camera, document, wb::Vec3(0.0, 0.0, 0.0)));
+
+    const auto edgesRunAlong = [&tool](const wb::Vec3& direction) {
+        for (std::size_t i = 0; i + 1 < tool.previewLines().size(); i += 2) {
+            const wb::Vec3 edge = tool.previewLines()[i + 1] - tool.previewLines()[i];
+            const double length = glm::length(edge);
+            if (length <= 1e-9) continue;
+            const double scale = length * glm::length(direction);
+            const double across = glm::length(glm::cross(edge, direction)) / scale;
+            const double perpendicular =
+                glm::length(glm::cross(edge, wb::Vec3(-direction.y, direction.x, direction.z))) /
+                scale;
+            if (across > 1e-6 && perpendicular > 1e-6) return false;
+        }
+        return true;
+    };
+
+    // Pointing at the line turns the rectangle onto it.
+    tool.hover(queryAt(camera, document, wb::Vec3(2.0, 2.0, 0.0)));
+    check(tool.previewLines().size() == 8, "the preview is a rectangle outline");
+    check(edgesRunAlong(wb::Vec3(1.0, 1.0, 0.0)),
+          "hovering the line turns the rectangle onto it");
+
+    // Moving away from the line keeps the direction, so the rectangle can be
+    // given a width without losing the alignment.
+    tool.hover(queryAt(camera, document, wb::Vec3(1.0, 3.0, 0.0)));
+    check(edgesRunAlong(wb::Vec3(1.0, 1.0, 0.0)),
+          "the direction stays after the cursor leaves the line");
+}
+
+/// Hovering a vertex turns the rectangle onto the edge that leads to it. An
+/// endpoint snap has no edge of its own, so before this every corner of a face
+/// gave the same face basis and the axes never changed as the cursor moved.
+void rectangleAxisFollowsTheHoveredVertex()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                            wb::Vec3(5.0, 3.0, 0.0)}),
+          "the triangular plate is built");
+
+    Camera camera = testCamera();
+    wb::RectangleTool tool(document);
+    tool.activate();
+    tool.click(queryAt(camera, document, wb::Vec3(0.0, 0.0, 0.0)));
+    // The far corner is reached along (5, 3), the face's slanted edge.
+    tool.hover(queryAt(camera, document, wb::Vec3(5.0, 3.0, 0.0)));
+    check(tool.previewLines().size() == 8, "the preview is a rectangle outline");
+
+    bool alongSlant = tool.previewLines().size() == 8;
+    for (std::size_t i = 0; i + 1 < tool.previewLines().size(); i += 2) {
+        const wb::Vec3 edge = tool.previewLines()[i + 1] - tool.previewLines()[i];
+        const double length = glm::length(edge);
+        if (length <= 1e-9) continue;
+        const double along =
+            glm::length(glm::cross(edge, wb::Vec3(5.0, 3.0, 0.0))) / (length * 5.8309519);
+        const double across =
+            glm::length(glm::cross(edge, wb::Vec3(-3.0, 5.0, 0.0))) / (length * 5.8309519);
+        if (along > 1e-6 && across > 1e-6) alongSlant = false;
+    }
+    check(alongSlant, "hovering the corner turns the rectangle onto its edge");
+}
+
+/// A groove drawn after the face already has an opening. The face is a ring by
+/// then, and the path split used to refuse every face with an opening, so the
+/// second groove stayed as loose lines: "sometimes the face is not created".
+void secondGrooveOnAFaceWithAnOpeningCloses()
+{
+    wb::Document document;
+    document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.0, 0.0, 0.0),
+                      wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(0.0, 1.0, 0.0)});
+    check(document.extrudeFace(0, 1.0) >= 0, "the box is built");
+    const double before = area(document);
+
+    // First groove: inside the top, which leaves a ring around the opening.
+    check(document.addEdge({0.1, 0.1, 1.0}, {0.3, 0.1, 1.0}), "groove one, side 1");
+    check(document.addEdge({0.3, 0.1, 1.0}, {0.3, 0.3, 1.0}), "groove one, side 2");
+    check(document.addEdge({0.3, 0.3, 1.0}, {0.1, 0.3, 1.0}), "groove one, side 3");
+    check(document.addEdge({0.1, 0.3, 1.0}, {0.1, 0.1, 1.0}), "groove one closes");
+    check(document.looseEdges().empty(), "the first groove is real geometry");
+    bool ring = false;
+    for (int face = 0; face < document.mesh().faceCount(); ++face)
+        ring = ring || document.mesh().faceHasHoles(face);
+    check(ring, "the top face is a ring now");
+
+    // Second groove, hanging off the top's outer boundary.
+    check(document.addEdge({0.6, 0.0, 1.0}, {0.6, 0.3, 1.0}), "groove two, side 1");
+    check(document.addEdge({0.6, 0.3, 1.0}, {0.9, 0.3, 1.0}), "groove two, side 2");
+    check(document.addEdge({0.9, 0.3, 1.0}, {0.9, 0.0, 1.0}), "groove two, side 3");
+
+    check(document.looseEdges().empty(),
+          "the second groove is real geometry, got " +
+              std::to_string(document.looseEdges().size()) + " loose edges");
+    check(near(area(document), before, 1e-6),
+          "the top is still covered once, got " + std::to_string(area(document)));
+    checkValid(document, "after a groove on a face that already had an opening");
+}
+
+/// A rectangle drawn on a face follows that face's own edges, not the world
+/// axes: on a rotated or tilted part the two are different, and a world-aligned
+/// rectangle ignored the geometry it was drawn in.
+void rectangleFollowsTheFaceItIsDrawnOn()
+{
+    wb::Document document;
+    // A square rotated 45 degrees in the ground plane.
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.0, 1.0, 0.0),
+                            wb::Vec3(0.0, 2.0, 0.0), wb::Vec3(-1.0, 1.0, 0.0)}),
+          "the rotated face is built");
+    Camera camera = testCamera();
+
+    wb::RectangleTool tool(document);
+    tool.activate();
+    tool.click(queryAt(camera, document, wb::Vec3(0.0, 0.0, 0.0)));
+    check(tool.hasCorner(), "the first corner is placed on the rotated face");
+    tool.hover(queryAt(camera, document, wb::Vec3(0.2, 0.4, 0.0)));
+    check(tool.previewLines().size() == 8, "the preview is a rectangle outline");
+
+    // Each preview edge has to run along one of the face's own edge
+    // directions, (1,1,0) or (-1,1,0).
+    bool alongFace = true;
+    for (std::size_t i = 0; i + 1 < tool.previewLines().size(); i += 2) {
+        const wb::Vec3 direction = tool.previewLines()[i + 1] - tool.previewLines()[i];
+        const double length = glm::length(direction);
+        if (length <= 1e-9) continue;
+        const double crossFirst =
+            glm::length(glm::cross(direction, wb::Vec3(1.0, 1.0, 0.0))) / (length * 1.41421356);
+        const double crossSecond =
+            glm::length(glm::cross(direction, wb::Vec3(-1.0, 1.0, 0.0))) / (length * 1.41421356);
+        if (crossFirst > 1e-6 && crossSecond > 1e-6) alongFace = false;
+    }
+    check(alongFace, "the rectangle runs along the face's edges");
+}
+
 /// A groove that spans a seam between two coplanar faces. The closing loop used
 /// to be added as a separate coplanar face whenever it was not strictly inside
 /// one face, which covered the seam region twice: the drawn area grew while the
@@ -5575,6 +5725,10 @@ int main()
     sideFaceLinesCloseTheRectangle();
     closedLinesInsideAFaceSplitIt();
     closedLoopAcrossASeamCoversThePlaneOnce();
+    secondGrooveOnAFaceWithAnOpeningCloses();
+    rectangleFollowsTheFaceItIsDrawnOn();
+    rectangleAxisFollowsTheHoveredLine();
+    rectangleAxisFollowsTheHoveredVertex();
     linesCutEveryStackedWallBand();
     rectangleFillsAnOpening();
     stableIdsKeepSelectionAndGroups();

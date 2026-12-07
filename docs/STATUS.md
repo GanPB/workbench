@@ -2,6 +2,89 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 201 — the rectangle's axes follow the cursor
+
+Follow-up to session 200: the rectangle followed the face it was drawn on, but its axes were
+still frozen at the first click, so hovering an edge or a line inside the face did not turn it.
+`RectangleTool` now re-reads the geometry under the cursor on every hover:
+
+- A mesh edge or a drawn line (a loose segment) under the cursor sends u along it; v is in-plane
+  perpendicular. That direction is **latched**, because a rectangle aligned to a line only while
+the cursor was on the line could never be pulled off it to be given a width.
+- With nothing latched, the face under the cursor supplies u from its first outer boundary edge,
+  as in session 200. The ground, openings and deleted rims keep the world axes.
+- The latch is cleared by `activate()`, by a successful commit, and by `place()`, so the next
+  rectangle starts fresh.
+
+- A **vertex** snap carries no edge, so every corner of a face used to fall back to the same face
+  basis — which is why the axes looked stuck once a rectangle was under way. A hovered vertex now
+  adopts the edge meeting it that best matches the direction from the first corner, so moving
+  between two corners of a slanted shape turns the rectangle.
+
+**Verified:** build clean; `ctest` 9/9. Three new `tools_test` cases, all run against a detached
+worktree at the previous commit where they fail and pass here:
+`rectangleAxisFollowsTheHoveredLine` (“hovering the line turns the rectangle onto it”, “the
+direction stays after the cursor leaves the line”, on a 4 x 4 plate with a drawn diagonal line) and
+`rectangleAxisFollowsTheHoveredVertex` (“hovering the corner turns the rectangle onto its edge”, on
+a triangular plate whose far edge runs (5, 3)).
+
+**Still open:** the axes were not judged on a display. When a vertex has several in-plane edges the
+one nearest the drag direction wins, which is a guess rather than a user choice; there is no way to
+cycle candidates.
+
+## Session 200 — the reason a closed figure sometimes made no face
+
+Reported again from woodworking use: closing a figure sometimes did not create the face, and
+a rectangle did not follow the geometry it was drawn in. Both now reproduce as tests that
+fail on the previous commit:
+
+- **A face with an opening refused every later split.** `splitFaceByPath` returned early
+  whenever `faceHasHoles(face)`, and `fillLoosePaths` skipped such faces outright. So the
+  first groove was fine; the second one, drawn on the ring the first one left, left three
+  loose lines and no face. The split now carries each opening to the half that contains it:
+  holes wholly inside one side go there, a path that cuts a hole is still refused, and a
+  hole straddling the new edge is still refused. Nothing is guessed.
+- **A rectangle now follows the face's own directions.** `planeAt` built its basis from the
+  world axes, so on a rotated or tilted face a rectangle ignored the edges it sat between.
+  When the first click is on a face, u is now that face's first outer boundary edge and v is
+  perpendicular to it in the plane. Openings, the ground and deleted-wall rims keep the world
+  axes, because they have no face of their own to follow.
+
+**Verified:** build clean; `ctest` 9/9. Two new `tools_test` cases, both checked against a
+detached worktree at the previous commit: `secondGrooveOnAFaceWithAnOpeningCloses` failed with
+"got 3 loose edges" before and passes now (area unchanged, `validate` clean), and
+`rectangleFollowsTheFaceItIsDrawnOn` failed before and passes now on a face rotated 45 degrees.
+
+**Still open:** a loop whose interior encloses an existing opening is still refused by
+`splitFaceByPolygon`; a path split that would cut through an opening is refused by design. The
+rectangles were not judged on a display, and only these two shapes are covered.
+
+## Session 199 — the window opens inside the screen
+
+## Session 199 — the window opens inside the screen
+
+Reported: on Linux the program opened showing only the top half, and the window had to
+be dragged around to see the rest. The cause was in the window size, not the renderer:
+`main.cpp` opened the main window at a hard 1280 x 800 with no reference to the screen,
+and `StartWindow` fixed itself at 980 x 620. On a 1366 x 768 laptop panel, or a 1080p
+desktop at 150%, the available area is shorter, so the bottom of the window sat below
+the screen edge.
+
+- `MainWindow::firstWindowSize(available)` returns 1280 x 800 as a ceiling and the
+  available screen when it is smaller; `main.cpp` sizes to it and centres the window in
+  the available area. Unknown screen keeps the intended size.
+- `StartWindow` clamps its opening size and `fitHeightToCards` clamps the fitted height to
+  the available screen, so a card grid cannot grow past the bottom edge.
+
+**Verified:** build clean; `ctest` 9/9. `ui_test` checks the size for a large screen
+(1920 x 1040 -> 1280 x 800), a short one (1366 x 728 -> 1280 x 728) and an unknown one.
+
+**Not verified:** the fix on a display under X11 or Wayland at a real scale factor. If the
+symptom was a compositor repaint rather than an oversized window, this does not address
+it; the window now fits, so a remaining half-drawn frame would be a different bug.
+
+## Session 198 — a closed loop covers the plane once, and a shape starts where you clicked
+
 ## Session 198 — a closed loop covers the plane once, and a shape starts where you clicked
 
 Reported from woodworking use: lines drawn inside a cube sometimes closed without

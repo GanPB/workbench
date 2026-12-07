@@ -76,6 +76,15 @@ int main(int argc, char** argv)
     check(window.viewport() != nullptr, "the shell builds with a viewport");
     check(window.statusBar() != nullptr, "the window has a status bar");
 
+    // A window opened taller than the screen put its lower half out of reach on
+    // a laptop panel or a scaled desktop; the intended size is now a ceiling.
+    check(MainWindow::firstWindowSize(QSize(1920, 1040)) == QSize(1280, 800),
+          "a large screen gets the intended window size");
+    check(MainWindow::firstWindowSize(QSize(1366, 728)) == QSize(1280, 728),
+          "a short screen shrinks the window to fit");
+    check(MainWindow::firstWindowSize(QSize()) == QSize(1280, 800),
+          "an unknown screen keeps the intended size");
+
     QToolBar* bar = window.findChild<QToolBar*>(QStringLiteral("mainToolBar"));
     check(bar != nullptr, "the command bar is there");
     if (bar) {

@@ -1100,9 +1100,6 @@ bool Mesh::splitFaceByPath(int face, int vertexA, int vertexB,
 {
     if (path.empty()) return splitFace(face, vertexA, vertexB);
     if (face < 0 || face >= faceCount()) return false;
-    // The loops below have no place to put an opening yet; refusing is better
-    // than silently dropping the hole or assigning it to the wrong side.
-    if (faceHasHoles(face)) return false;
 
     std::vector<int> loop = faceLoop(face);
     const int count = static_cast<int>(loop.size());
@@ -1178,10 +1175,90 @@ bool Mesh::splitFaceByPath(int face, int vertexA, int vertexB,
         holes.push_back(std::move(all));
     }
 
+    // Openings stay with the half that contains them. Refusing a face with an
+    // opening was the cheap answer, and it meant that once one groove had left
+    // an opening in a surface, every later chain hanging from that surface was
+    // refused: the drawn figures closed but no face appeared. A hole is carried
+    // to a side only when it lies wholly inside it and the path does not cut
+    // through it; anything ambiguous is still refused rather than guessed at.
+    const std::vector<std::vector<int>> existingLoops = faceLoops(face);
+    std::vector<std::vector<int>> firstHoles;
+    std::vector<std::vector<int>> secondHoles;
+    if (existingLoops.size() > 1) {
+        const Vec3 faceNormal = faces_[face].normal;
+        const Vec3 faceOrigin = vertices_[loop[0]].position;
+        const Vec3 helper =
+            std::abs(faceNormal.x) < 0.9 ? Vec3(1.0, 0.0, 0.0) : Vec3(0.0, 1.0, 0.0);
+        const Vec3 axisU = glm::normalize(glm::cross(helper, faceNormal));
+        const Vec3 axisV = glm::cross(faceNormal, axisU);
+        const auto flatPoint = [&](int vertex) {
+            const Vec3 relative = vertices_[vertex].position - faceOrigin;
+            return glm::dvec2(glm::dot(relative, axisU), glm::dot(relative, axisV));
+        };
+        const auto flatLoop = [&](const std::vector<int>& indices) {
+            std::vector<glm::dvec2> flat;
+            flat.reserve(indices.size());
+            for (int vertex : indices) flat.push_back(flatPoint(vertex));
+            return flat;
+        };
+        const auto orient = [](const glm::dvec2& p, const glm::dvec2& q,
+                               const glm::dvec2& r) {
+            return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+        };
+        const auto crosses = [&](const glm::dvec2& a, const glm::dvec2& b,
+                                 const glm::dvec2& c, const glm::dvec2& d) {
+            const double d1 = orient(c, d, a);
+            const double d2 = orient(c, d, b);
+            const double d3 = orient(a, b, c);
+            const double d4 = orient(a, b, d);
+            return ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0));
+        };
+
+        std::vector<glm::dvec2> path2d;
+        path2d.push_back(flatPoint(vertexA));
+        for (int vertex : pathVertices) path2d.push_back(flatPoint(vertex));
+        path2d.push_back(flatPoint(vertexB));
+        const std::vector<glm::dvec2> firstFlat = flatLoop(first);
+        const std::vector<glm::dvec2> secondFlat = flatLoop(second);
+
+        for (std::size_t hi = 1; hi < existingLoops.size(); ++hi) {
+            const std::vector<int>& hole = existingLoops[hi];
+            const std::vector<glm::dvec2> flat = flatLoop(hole);
+
+            bool cutByPath = false;
+            for (std::size_t i = 0; i < flat.size() && !cutByPath; ++i) {
+                for (std::size_t j = 0; j + 1 < path2d.size() && !cutByPath; ++j) {
+                    if (crosses(flat[i], flat[(i + 1) % flat.size()], path2d[j],
+                                path2d[j + 1]))
+                        cutByPath = true;
+                }
+            }
+            if (cutByPath) return fail();
+
+            int side = -1;
+            for (const glm::dvec2& point : flat) {
+                const bool inFirst = pointInPolygon2(firstFlat, point);
+                const bool inSecond = pointInPolygon2(secondFlat, point);
+                if (inFirst == inSecond) return fail();  // on the new edge
+                const int here = inFirst ? 1 : 2;
+                if (side < 0)
+                    side = here;
+                else if (side != here)
+                    return fail();
+            }
+            if (side == 1)
+                firstHoles.push_back(hole);
+            else if (side == 2)
+                secondHoles.push_back(hole);
+            else
+                return fail();
+        }
+    }
+
     loops[face] = std::move(first);
-    holes[face] = {};
+    holes[face] = std::move(firstHoles);
     loops.push_back(std::move(second));
-    holes.push_back({});
+    holes.push_back(std::move(secondHoles));
 
     std::vector<int> faceIds;
     faceIds.reserve(loops.size());

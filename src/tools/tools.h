@@ -167,6 +167,11 @@ public:
 private:
     double planeU(const Vec3& point) const;
     double planeV(const Vec3& point) const;
+    /// Points the rectangle's axes at the geometry under the cursor: the edge or
+    /// drawn line being hovered, latched so the axes stay once the cursor moves
+    /// off it (otherwise a line could only ever give a zero-width rectangle).
+    /// With nothing under the cursor, a face keeps its own directions.
+    void alignToHoveredGeometry(const InferQuery& query);
     void updatePreview();
     /// The four corners of a width x depth rectangle leaving `corner_` towards
     /// the cursor, always wound counter-clockwise seen from above.
@@ -180,6 +185,11 @@ private:
     Vec3 corner_{0.0};
     Vec3 cursor_{0.0};
     bool hasCorner_ = false;
+    /// Direction the cursor last hovered an edge or drawn line in. Latched: a
+    /// rectangle that stayed aligned to a line only while the cursor was on it
+    /// could never be pulled off that line to give it width.
+    Vec3 axisDirection_{0.0};
+    bool hasAxisDirection_ = false;
     /// The just-finished rectangle, kept until the next click or tool change, so
     /// typed dimensions retarget the shape they followed. Moving the cursor
     /// does not clear it.

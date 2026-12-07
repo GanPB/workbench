@@ -1,6 +1,10 @@
 #include <QApplication>
 #include <QDialog>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QPoint>
+#include <QRect>
+#include <QScreen>
 #include <QSettings>
 #include <QStringList>
 #include <QSurfaceFormat>
@@ -92,7 +96,16 @@ int main(int argc, char** argv)
     }
 
     MainWindow window;
-    window.resize(1280, 800);
+    // Fit the screen. The window used to open at a hard 1280 x 800, which is
+    // taller than a 1366 x 768 laptop panel and taller than a 1080p desktop at
+    // 150%, so its lower half sat below the screen and could only be seen by
+    // dragging the window up. The intended size is the ceiling, not a demand.
+    const QScreen* screen = QGuiApplication::primaryScreen();
+    const QRect available = screen ? screen->availableGeometry() : QRect();
+    const QSize size = MainWindow::firstWindowSize(available.size());
+    window.resize(size);
+    if (available.isValid())
+        window.move(available.center() - QPoint(size.width() / 2, size.height() / 2));
     if (creatingProject)
         window.createProject(project);
     else if (!project.isEmpty())

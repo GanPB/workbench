@@ -59,6 +59,12 @@ public:
     /// again rather than leaving the window claiming a file that is not there.
     bool createProject(const QString& path);
 
+    /// The window's size when it first opens: 1280 x 800 where the screen has
+    /// room, otherwise the available screen area. A fixed size opened taller
+    /// than a laptop panel or a scaled desktop, so the lower half of the window
+    /// sat off the screen and had to be dragged up to be seen.
+    static QSize firstWindowSize(const QSize& available);
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;

@@ -12,7 +12,9 @@
 #include <QFontMetrics>
 #include <QFormLayout>
 #include <QFrame>
+#include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QScreen>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -403,7 +405,19 @@ StartWindow::StartWindow(QWidget* parent)
     setWindowTitle(tr("Workbench"));
     setObjectName(QStringLiteral("startWindow"));
     setMinimumSize(720, 480);
-    resize(980, 620);
+    // The same reason as the main window: a fixed 620-tall dialog does not fit a
+    // scaled laptop panel, and its buttons would sit below the screen.
+    const QSize preferred(980, 620);
+    if (const QScreen* screen = QGuiApplication::primaryScreen()) {
+        const QRect available = screen->availableGeometry();
+        if (available.isValid())
+            resize(qMin(preferred.width(), available.width()),
+                   qMin(preferred.height(), available.height()));
+        else
+            resize(preferred);
+    } else {
+        resize(preferred);
+    }
     setStyleSheet(themedStyleSheet(QStringLiteral(
         "#startWindow { background: @window; color: @ink; }"
         "#startWindow QLabel { color: @ink; }"
@@ -599,6 +613,10 @@ void StartWindow::fitHeightToCards(int columns)
         desired = kChromeHeight + rows * recentList_->gridSize().height();
     }
     desired = std::clamp(desired, kMinWindowHeight, kMaxWindowHeight);
+    // Cards may want more rows than the screen can show; the window itself must
+    // still fit, or its bottom row is unreachable behind the screen edge.
+    if (const QScreen* screen = QGuiApplication::primaryScreen())
+        desired = std::min(desired, screen->availableGeometry().height());
 
     if (std::abs(desired - height()) <= 4) return;
     fittingHeight_ = true;
