@@ -2,6 +2,31 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 209 — a selection box takes what it touches
+
+**Reported:** a drag had to cover most of a face before it selected. The box test asked whether
+`faceCenter(face)` projected inside the rectangle, so a box over a corner, or one drawn entirely
+inside a large face, caught nothing, and a thin or long face needed its centre covered. Drawn lines
+were caught by their midpoint for the same reason.
+
+`SelectTool::boxSelect` now decides by overlap. Each face's loop is projected and clipped to the box
+(Sutherland-Hodgman against the four sides); anything left counts, so a corner touch, a box inside
+the face, and a face inside the box all select. Loose lines use a segment-versus-box test (an end
+inside, or a crossing of one of the four sides). A face or line whose ends fall behind the camera
+keeps the old centre rule, since it cannot be projected whole. Points were already positional and
+are unchanged; group and component propagation still runs through `addHit`.
+
+**Verified:** build clean, no warnings; `ctest` **9/9**. New
+`tools_test::boxSelectTakesWhatItTouches` covers a box over one corner, a box wholly inside the
+face, a box over one end of a loose line, and a box in empty space (which clears). Against the
+previous `boxSelect` the corner and line cases fail, both with nothing selected.
+
+**Limits:** the test is screen-space only, so a box drawn over a face selects it whether or not a
+nearer solid hides it — that was already true of the centre rule and was not changed here. Dragging
+now projects every vertex of every face instead of one centre per face, which costs more per mouse
+move on very large models; `perf_test` still passes. A face's openings are not subtracted, so a box
+drawn inside a hole still takes the ring face — as it could before.
+
 ## Session 208 — the wheel works after a close-up, ported from main
 
 Main's last commit held one fix `dev` never received: session 194's anchored-depth zoom. `dev`'s

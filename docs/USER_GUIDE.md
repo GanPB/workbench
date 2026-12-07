@@ -277,7 +277,8 @@ that is itself part of an opening's boundary is still refused.
 - Only what you can see is pickable: a face in front of an edge or a corner hides it, so clicking a
   solid's front face cannot take an edge of its back. Turn X-ray on to pick through surfaces.
 - Shift-click adds or removes an entity.
-- Dragging a selection box selects face centres inside the box.
+- Dragging a selection box takes every face and drawn line it touches, as soon as any part of it
+  falls inside the box.
 - The Properties panel on the right has two halves. **Selection** names what you hold — how many
   faces, edges, vertices and points — and measures it: area and perimeter for a face (with its
   side count, any openings, its normal and the group or component it belongs to), length and both

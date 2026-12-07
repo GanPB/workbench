@@ -1293,6 +1293,79 @@ double inFaceReach(const Mesh& mesh, int face, const Camera& camera, const glm::
                       kSelectOnEdgePixels);
 }
 
+/// Whether any part of the screen-space `polygon` lies inside the box. Clipping
+/// the polygon to the four sides leaves exactly the overlap, so a box that
+/// catches a corner of a face counts: the old rule asked whether the face's
+/// centre was inside, which made a drag feel as if it had to cover the face.
+bool polygonMeetsBox(const std::vector<glm::dvec2>& polygon, const glm::dvec2& low,
+                     const glm::dvec2& high)
+{
+    if (polygon.size() < 3) return false;
+
+    std::vector<glm::dvec2> clipped = polygon;
+    const auto clip = [&clipped](int axis, double limit, bool keepAbove) {
+        const auto along = [axis](const glm::dvec2& point) {
+            return axis == 0 ? point.x : point.y;
+        };
+        std::vector<glm::dvec2> kept;
+        kept.reserve(clipped.size() + 4);
+        for (std::size_t i = 0; i < clipped.size(); ++i) {
+            const glm::dvec2& from = clipped[i];
+            const glm::dvec2& to = clipped[(i + 1) % clipped.size()];
+            const bool fromInside = keepAbove ? along(from) >= limit : along(from) <= limit;
+            const bool toInside = keepAbove ? along(to) >= limit : along(to) <= limit;
+            if (fromInside) kept.push_back(from);
+            if (fromInside == toInside) continue;
+            const double span = along(to) - along(from);
+            if (std::abs(span) <= 1e-12) continue;
+            const double t = (limit - along(from)) / span;
+            glm::dvec2 crossing = from + (to - from) * t;
+            if (axis == 0)
+                crossing.x = limit;
+            else
+                crossing.y = limit;
+            kept.push_back(crossing);
+        }
+        clipped = std::move(kept);
+    };
+
+    clip(0, low.x, true);
+    clip(0, high.x, false);
+    clip(1, low.y, true);
+    clip(1, high.y, false);
+    return clipped.size() >= 3;
+}
+
+/// Whether any part of the screen-space segment lies inside the box.
+bool segmentMeetsBox(const glm::dvec2& a, const glm::dvec2& b, const glm::dvec2& low,
+                     const glm::dvec2& high)
+{
+    const auto inside = [&low, &high](const glm::dvec2& point) {
+        return point.x >= low.x && point.x <= high.x && point.y >= low.y &&
+               point.y <= high.y;
+    };
+    if (inside(a) || inside(b)) return true;
+
+    // Both ends outside: a segment reaches the box only across one of its sides.
+    const auto side = [](const glm::dvec2& origin, const glm::dvec2& first,
+                         const glm::dvec2& second) {
+        return (first.x - origin.x) * (second.y - origin.y) -
+               (first.y - origin.y) * (second.x - origin.x);
+    };
+    const auto crosses = [&side](const glm::dvec2& p, const glm::dvec2& q,
+                                 const glm::dvec2& r, const glm::dvec2& s) {
+        const double pSide = side(r, s, p);
+        const double qSide = side(r, s, q);
+        const double rSide = side(p, q, r);
+        const double sSide = side(p, q, s);
+        return ((pSide > 0.0) != (qSide > 0.0)) && ((rSide > 0.0) != (sSide > 0.0));
+    };
+    return crosses(a, b, {low.x, low.y}, {high.x, low.y}) ||
+           crosses(a, b, {high.x, low.y}, {high.x, high.y}) ||
+           crosses(a, b, {high.x, high.y}, {low.x, high.y}) ||
+           crosses(a, b, {low.x, high.y}, {low.x, low.y});
+}
+
 }  // namespace
 
 void SelectTool::activate()
@@ -1625,11 +1698,31 @@ bool SelectTool::boxSelect(const InferQuery& query, const glm::dvec2& other, boo
 
     for (int face = 0; face < query.mesh->faceCount(); ++face) {
         if (!inScope(face)) continue;
-        glm::dvec2 centre;
-        if (!query.camera->project(query.mesh->faceCenter(face), centre)) continue;
-        if (centre.x < low.x || centre.x > high.x) continue;
-        if (centre.y < low.y || centre.y > high.y) continue;
-        addHit(face);
+
+        // Any part of the face inside the box takes it, not just its centre.
+        std::vector<glm::dvec2> loop;
+        bool whole = true;
+        for (int vertex : query.mesh->faceLoop(face)) {
+            glm::dvec2 point{0.0};
+            if (!query.camera->project(query.mesh->vertices()[vertex].position, point)) {
+                whole = false;
+                break;
+            }
+            loop.push_back(point);
+        }
+
+        bool hit = false;
+        if (whole && loop.size() >= 3) {
+            hit = polygonMeetsBox(loop, low, high);
+        } else {
+            // A face with a corner behind the camera cannot be projected whole;
+            // fall back to its centre rather than guess at the rest.
+            glm::dvec2 centre;
+            if (query.camera->project(query.mesh->faceCenter(face), centre))
+                hit = centre.x >= low.x && centre.x <= high.x && centre.y >= low.y &&
+                      centre.y <= high.y;
+        }
+        if (hit) addHit(face);
     }
 
     // Points sit on their own, so a box catches one whose dot is inside it.
@@ -1644,15 +1737,24 @@ bool SelectTool::boxSelect(const InferQuery& query, const glm::dvec2& other, boo
         }
     }
 
-    // A drawn line is caught by its middle, like a face by its centre.
+    // A drawn line is caught by any part of it inside the box, for the same
+    // reason a face is: dragging across one end has to take the line.
     std::vector<int> segmentHits;
     if (!scoped() && query.segments) {
         for (std::size_t i = 0; i < query.segments->size(); ++i) {
             const Segment& segment = (*query.segments)[i];
-            glm::dvec2 centre;
-            if (!query.camera->project(0.5 * (segment.a + segment.b), centre)) continue;
-            if (centre.x < low.x || centre.x > high.x) continue;
-            if (centre.y < low.y || centre.y > high.y) continue;
+            glm::dvec2 a{0.0};
+            glm::dvec2 b{0.0};
+            const bool whole = query.camera->project(segment.a, a) &&
+                               query.camera->project(segment.b, b);
+            if (whole) {
+                if (!segmentMeetsBox(a, b, low, high)) continue;
+            } else {
+                glm::dvec2 centre;
+                if (!query.camera->project(0.5 * (segment.a + segment.b), centre)) continue;
+                if (centre.x < low.x || centre.x > high.x) continue;
+                if (centre.y < low.y || centre.y > high.y) continue;
+            }
             segmentHits.push_back(static_cast<int>(i));
         }
     }

@@ -973,6 +973,78 @@ void selectionPicksAndBoxes()
     checkValid(document, "after selecting");
 }
 
+/// A drag that covers only part of a face or a line takes it. The old box test
+/// asked whether the object's centre was inside, so a box over a corner
+/// selected nothing and the drag had to cover the whole thing first.
+void boxSelectTakesWhatItTouches()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+
+    document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                      wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)});
+    document.addFace({wb::Vec3(4.0, 0.0, 0.0), wb::Vec3(6.0, 0.0, 0.0),
+                      wb::Vec3(6.0, 2.0, 0.0), wb::Vec3(4.0, 2.0, 0.0)});
+    document.addEdge(wb::Vec3(0.0, 3.0, 0.0), wb::Vec3(4.0, 3.0, 0.0));
+
+    wb::InferQuery query;
+    query.mesh = &document.mesh();
+    query.camera = &camera;
+    query.segments = &document.looseEdges();
+    query.tolerancePixels = 4.0;
+
+    glm::dvec2 nearCorner{0.0};
+    glm::dvec2 farCorner{0.0};
+    check(camera.project(wb::Vec3(0.0, 0.0, 0.0), nearCorner), "the near corner projects");
+    check(camera.project(wb::Vec3(2.0, 2.0, 0.0), farCorner), "the far corner projects");
+    const glm::dvec2 step = farCorner - nearCorner;
+
+    wb::SelectTool tool(document);
+    tool.activate();
+
+    // A box over one corner only, well clear of the face's centre.
+    const glm::dvec2 touchA = nearCorner - step * 0.02;
+    const glm::dvec2 touchB = nearCorner + step * 0.1;
+    query.screen = glm::min(touchA, touchB);
+    check(tool.boxSelect(query, glm::max(touchA, touchB), false),
+          "a box touching a face's corner selects it");
+    check(tool.selection().size() == 1 && tool.selection().front() == 0,
+          "the touched face is the one selected, got " +
+              std::to_string(tool.selection().size()));
+
+    // A box wholly inside the face counts as well; none of the face's corners
+    // is in the box in that case.
+    const glm::dvec2 centre = nearCorner + step * 0.5;
+    tool.clearSelection();
+    query.screen = centre - glm::dvec2(4.0);
+    check(tool.boxSelect(query, centre + glm::dvec2(4.0), false),
+          "a box inside a face selects it");
+
+    // A box over one end of a loose line takes the line, not just a box over
+    // its middle.
+    glm::dvec2 lineStart{0.0};
+    glm::dvec2 lineEnd{0.0};
+    check(camera.project(wb::Vec3(0.0, 3.0, 0.0), lineStart), "the line's start projects");
+    check(camera.project(wb::Vec3(4.0, 3.0, 0.0), lineEnd), "the line's end projects");
+    const glm::dvec2 along = lineEnd - lineStart;
+    const glm::dvec2 endA = lineStart - along * 0.02;
+    const glm::dvec2 endB = lineStart + along * 0.1;
+    query.screen = glm::min(endA, endB);
+    tool.clearSelection();
+    check(tool.boxSelect(query, glm::max(endA, endB), false),
+          "a box over one end of a line selects it");
+    check(document.selection().segments.size() == 1 &&
+              document.selection().segments.front() == 0,
+          "the touched line is the one selected, got " +
+              std::to_string(document.selection().segments.size()));
+
+    // A box in empty space still clears rather than selecting something.
+    query.screen = glm::dvec2(-500.0, -500.0);
+    check(tool.boxSelect(query, glm::dvec2(-400.0, -400.0), false),
+          "a box in empty space clears the selection");
+    check(tool.selection().empty(), "nothing is selected after an empty box");
+}
+
 /// Edges and vertices can be selected independently and moved through the same
 /// kernel planarity guard as face moves.
 void selectionPicksEdgesAndVertices()
@@ -5718,7 +5790,7 @@ void aFaceWoundAgainstItsNeighboursIsTurnedRound()
     check(document.addFace({wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(3.0, 1.0, 0.0),
                             wb::Vec3(3.0, 1.0, 4.0), wb::Vec3(1.0, 1.0, 4.0)}),
           "the gap is filled whatever the winding");
-    check(document.mesh().faceCount() == were + 1,
+    check(static_cast<std::size_t>(document.mesh().faceCount()) == were + 1,
           "the gap becomes one face, got " +
               std::to_string(document.mesh().faceCount()) + " faces");
     checkValid(document, "after filling a rim that asked for the other winding");
@@ -5928,6 +6000,7 @@ int main()
     typedLengthDrawsLooseEdge();
     typedValuesPreviewFirst();
     selectionPicksAndBoxes();
+    boxSelectTakesWhatItTouches();
     selectionPicksEdgesAndVertices();
     moveTranslatesFaces();
     moveFollowsThePointerInHeight();
