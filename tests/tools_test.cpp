@@ -5688,6 +5688,114 @@ void rectangleTakesThePointUnderTheCursor()
           "the first corner stays where it was clicked");
 }
 
+/// A rectangle started on a shared corner stays on the surface it is drawn on.
+/// All three faces meet at that one pixel, and the wall can be the face pointing
+/// at the camera hardest, which used to put the shape up the wall: the opposite
+/// corner then stood far off the face and the face never appeared.
+void rectangleFromASharedCornerStaysOnTheFace()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                            wb::Vec3(4.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)}),
+          "the plate is built");
+    check(document.extrudeFace(0, 2.0) >= 0, "the box is built");
+
+    Camera camera = testCamera();
+    wb::RectangleTool tool(document);
+    tool.activate();
+
+    // The top corner, shared by the top face and two walls.
+    check(!tool.click(queryAt(camera, document, wb::Vec3(0.0, 0.0, 2.0))),
+          "the first corner is placed on the shared corner");
+    tool.hover(queryAt(camera, document, wb::Vec3(4.0, 2.0, 2.0)));
+
+    check(tool.snap().kind == wb::SnapKind::Midpoint,
+          std::string("the opposite edge point is snapped, got ") +
+              wb::snapLabel(tool.snap().kind));
+    check(std::abs(tool.snap().point.z - 2.0) < 1e-9,
+          "the snap stays on the top face, not on a wall or the ground");
+
+    // The face's own edge supplies one direction, so the two numbers can come
+    // back either way round; what matters is that they are the face's 4 and 2
+    // and not a wall-plane 6 x 2.
+    const bool sized = (near(tool.width(), 4.0, 1e-6) && near(tool.depth(), 2.0, 1e-6)) ||
+                       (near(tool.width(), 2.0, 1e-6) && near(tool.depth(), 4.0, 1e-6));
+    check(sized, "the rectangle runs 4 by 2 on the top face, got " +
+                     std::to_string(tool.width()) + " by " + std::to_string(tool.depth()));
+    bool previewOnTop = true;
+    for (const wb::Vec3& point : tool.previewLines())
+        if (std::abs(point.z - 2.0) > 1e-6) previewOnTop = false;
+    check(previewOnTop, "the preview lies on the top face");
+
+    const std::size_t facesBefore = document.mesh().faceCount();
+    check(tool.click(queryAt(camera, document, wb::Vec3(4.0, 2.0, 2.0))),
+          "the rectangle is committed");
+    check(static_cast<std::size_t>(document.mesh().faceCount()) == facesBefore + 1,
+          "the rectangle adds a face on the top, got " +
+              std::to_string(document.mesh().faceCount()));
+    checkValid(document, "after a rectangle from a shared corner");
+}
+
+/// The pointer is moved across a face before its corner is clicked, which is how
+/// a rectangle is started in the editor. The face under the pointer decides the
+/// plane, even though the click itself lands on the shared corner.
+void rectangleStartedFromAHoveredFaceStaysOnIt()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                            wb::Vec3(4.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)}),
+          "the plate is built");
+    check(document.extrudeFace(0, 2.0) >= 0, "the box is built");
+
+    Camera camera = testCamera();
+    wb::RectangleTool tool(document);
+    tool.activate();
+
+    tool.hover(queryAt(camera, document, wb::Vec3(2.0, 2.0, 2.0)));
+    check(tool.snap().kind == wb::SnapKind::OnFace,
+          std::string("the pointer is on the top face, got ") +
+              wb::snapLabel(tool.snap().kind));
+
+    check(!tool.click(queryAt(camera, document, wb::Vec3(0.0, 0.0, 2.0))),
+          "the corner is placed where the faces meet");
+    tool.hover(queryAt(camera, document, wb::Vec3(4.0, 2.0, 2.0)));
+    check(std::abs(tool.snap().point.z - 2.0) < 1e-9,
+          "the opposite corner stays on the face that was hovered");
+
+    const std::size_t facesBefore = document.mesh().faceCount();
+    check(tool.click(queryAt(camera, document, wb::Vec3(4.0, 2.0, 2.0))),
+          "the rectangle is committed on that face");
+    check(static_cast<std::size_t>(document.mesh().faceCount()) == facesBefore + 1,
+          "the rectangle adds a face, got " +
+              std::to_string(document.mesh().faceCount()));
+    checkValid(document, "after a rectangle started from a hovered face");
+}
+
+/// A shape that shares an edge with a face used to be reported as added while
+/// nothing changed: the split path accepted the face without adding anything, so
+/// the tool believed the rectangle existed and the user saw nothing.
+void addFaceReportsOnlyWhatItAdds()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                            wb::Vec3(4.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)}),
+          "the plate is built");
+    check(document.extrudeFace(0, 2.0) >= 0, "the box is built");
+
+    const std::size_t facesBefore = document.mesh().faceCount();
+    const double areaBefore = area(document);
+
+    // In the wall's plane and above the box: it shares the box's top edge with
+    // the wall but covers none of it.
+    const bool added = document.addFace({wb::Vec3(0.0, 0.0, 2.0), wb::Vec3(6.0, 0.0, 2.0),
+                                         wb::Vec3(6.0, 0.0, 4.0), wb::Vec3(0.0, 0.0, 4.0)});
+    const bool changed =
+        static_cast<std::size_t>(document.mesh().faceCount()) != facesBefore ||
+        std::abs(area(document) - areaBefore) > 1e-9;
+    check(added == changed, "addFace reports exactly what it changed");
+    checkValid(document, "after adding a shape beside a face");
+}
+
 /// A small face is picked by its middle. Its own corners and edges used to take
 /// every click within the snap budget, and ten pixels is most of a small face,
 /// so the face could only be selected by covering it exactly.
@@ -6058,6 +6166,9 @@ int main()
     rectangleKeepsSnappingToItsOwnFace();
     aFaceWoundAgainstItsNeighboursIsTurnedRound();
     rectangleTakesThePointUnderTheCursor();
+    rectangleFromASharedCornerStaysOnTheFace();
+    rectangleStartedFromAHoveredFaceStaysOnIt();
+    addFaceReportsOnlyWhatItAdds();
     aSmallFaceIsPickedByItsMiddle();
     aThinFaceIsPickedByItsMiddle();
     linesCutEveryStackedWallBand();

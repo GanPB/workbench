@@ -200,6 +200,9 @@ private:
     Document& document_;
     SnapHit snap_;
     ShapePlane plane_;
+    /// Stable id of the face last hovered before the first click. A corner is
+    /// shared by several faces, and this is the surface the pointer was on.
+    int hoverFaceId_ = -1;
     Vec3 corner_{0.0};
     /// The first click itself. `corner_` equals it: the first point is the fixed
     /// reference the user placed, and changing the plane turns the rectangle

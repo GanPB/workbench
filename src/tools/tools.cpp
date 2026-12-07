@@ -214,6 +214,30 @@ bool pointInFacePlane(const Mesh& mesh, int face, const Vec3& point)
     return std::abs(glm::dot(point - origin, mesh.faceNormal(face))) <= 1e-6;
 }
 
+/// Faces that meet `hit`: the one it reports, both sides of an edge, and every
+/// face around a vertex. A corner belongs to three faces, so which one a
+/// rectangle should be drawn in is not settled by the point alone.
+std::vector<int> facesMeetingHit(const Mesh& mesh, const SnapHit& hit)
+{
+    std::vector<int> faces;
+    const auto consider = [&faces, &mesh](int face) {
+        if (face < 0 || face >= mesh.faceCount()) return;
+        if (std::find(faces.begin(), faces.end(), face) != faces.end()) return;
+        faces.push_back(face);
+    };
+    consider(hit.face);
+    if (hit.edge >= 0 && hit.edge < mesh.halfEdgeCount()) {
+        const HalfEdge& edge = mesh.halfEdges()[hit.edge];
+        consider(edge.face);
+        if (edge.twin >= 0) consider(mesh.halfEdges()[edge.twin].face);
+    }
+    if (hit.vertex >= 0) {
+        for (const HalfEdge& edge : mesh.halfEdges())
+            if (edge.origin == hit.vertex) consider(edge.face);
+    }
+    return faces;
+}
+
 int drawingFaceAt(const InferQuery& query, const SnapHit& hit)
 {
     if (!query.mesh || !query.camera) return -1;
@@ -223,27 +247,11 @@ int drawingFaceAt(const InferQuery& query, const SnapHit& hit)
     if (pointInFacePlane(mesh, picked, hit.point)) return picked;
     if (pointInFacePlane(mesh, hit.face, hit.point)) return hit.face;
 
-    std::vector<int> candidates;
-    const auto consider = [&](int face) {
-        if (face < 0 || face >= mesh.faceCount()) return;
-        if (std::find(candidates.begin(), candidates.end(), face) != candidates.end()) return;
-        if (!pointInFacePlane(mesh, face, hit.point)) return;
-        candidates.push_back(face);
-    };
-    if (hit.vertex >= 0) {
-        for (const HalfEdge& edge : mesh.halfEdges())
-            if (edge.origin == hit.vertex) consider(edge.face);
-    }
-    if (hit.edge >= 0 && hit.edge < mesh.halfEdgeCount()) {
-        const HalfEdge& edge = mesh.halfEdges()[hit.edge];
-        consider(edge.face);
-        if (edge.twin >= 0) consider(mesh.halfEdges()[edge.twin].face);
-    }
-
     const Vec3 toEye = query.camera->eye() - hit.point;
     int best = -1;
     double bestFacing = 0.0;
-    for (int face : candidates) {
+    for (int face : facesMeetingHit(mesh, hit)) {
+        if (!pointInFacePlane(mesh, face, hit.point)) continue;
         const double facing = glm::dot(mesh.faceNormal(face), toEye);
         if (facing <= bestFacing) continue;
         bestFacing = facing;
@@ -257,12 +265,21 @@ int drawingFaceAt(const InferQuery& query, const SnapHit& hit)
 /// touches, uses the plane of the face that is missing there. The basis has
 /// u x v == normal, so a CCW shape in (u, v) is wound outward like the face it
 /// is drawn on.
-ShapePlane planeAt(const InferQuery& query, const SnapHit& hit)
+ShapePlane planeAt(const InferQuery& query, const SnapHit& hit, int preferredFaceId = -1)
 {
     ShapePlane plane;
     if (!hit.valid) return plane;
 
-    const int face = drawingFaceAt(query, hit);
+    // The face the cursor was last over wins when it holds the clicked point.
+    // On a shared corner three faces meet at one pixel and the wall faces the
+    // eye hardest, so the wall used to be taken even though the pointer had
+    // just been moved across the top face the user meant to draw on.
+    int face = -1;
+    if (query.mesh && preferredFaceId >= 0) {
+        const int preferred = query.mesh->faceIndexById(preferredFaceId);
+        if (pointInFacePlane(*query.mesh, preferred, hit.point)) face = preferred;
+    }
+    if (face < 0) face = drawingFaceAt(query, hit);
 
     plane.origin = hit.point;
     plane.normal = face >= 0 ? query.mesh->faceNormal(face) : Vec3(0.0, 0.0, 1.0);
@@ -821,6 +838,7 @@ void RectangleTool::activate()
     refused_ = false;
     snap_ = SnapHit{};
     plane_ = ShapePlane{};
+    hoverFaceId_ = -1;
     preview_.clear();
 }
 
@@ -915,6 +933,43 @@ SnapHit RectangleTool::secondCornerSnap(const InferQuery& query)
     local.anchor = &corner_;
     const SnapHit hit = infer(local);
     if (hit.valid && onPlane(hit.point)) return hit;
+
+    // A first click on a shared corner can take a wall's plane, because all
+    // three faces meet at that one pixel and the wall faces the eye hardest.
+    // The opposite corner settles which surface is meant: a face that meets the
+    // snapped point and whose plane also holds the first corner is a plane both
+    // corners lie in, which is the rectangle being drawn. Without this the
+    // shape turned up a wall and stood on end, or missed the face entirely.
+    if (hit.valid && query.camera) {
+        const Mesh& mesh = document_.mesh();
+        int best = -1;
+        double bestFacing = 0.0;
+        const Vec3 toEye = query.camera->eye() - hit.point;
+        for (int face : facesMeetingHit(mesh, hit)) {
+            if (!pointInFacePlane(mesh, face, corner_)) continue;
+            if (!pointInFacePlane(mesh, face, hit.point)) continue;
+            const double facing = glm::dot(mesh.faceNormal(face), toEye);
+            if (facing <= bestFacing) continue;
+            bestFacing = facing;
+            best = face;
+        }
+        if (best >= 0) {
+            plane_.normal = glm::normalize(mesh.faceNormal(best));
+            const std::vector<int> loop = mesh.faceLoop(best);
+            if (loop.size() >= 2) {
+                const Vec3 edge = mesh.vertices()[loop[1]].position -
+                                  mesh.vertices()[loop[0]].position;
+                if (glm::length(edge) > kGeometryEpsilon) {
+                    plane_.u = glm::normalize(edge);
+                    const Vec3 v = glm::cross(plane_.normal, plane_.u);
+                    if (glm::length(v) > kGeometryEpsilon) plane_.v = glm::normalize(v);
+                }
+            }
+            plane_.origin = corner_;
+            flattenLatchedAxis();
+            return hit;
+        }
+    }
 
     // A corner, an edge point or a placed point is what the user aimed at. Every
     // other tool takes it; the rectangle used to drop it because it was not in
@@ -1043,6 +1098,10 @@ void RectangleTool::hover(const InferQuery& query)
     // another surface takes the rectangle with it.
     if (hasCorner_) retargetPlane(query);
     snap_ = hasCorner_ ? secondCornerSnap(query) : infer(query);
+    // Remember the face under the pointer before the first click: at a shared
+    // corner the click itself lands on a vertex, which names no face.
+    if (!hasCorner_ && snap_.valid && snap_.kind == SnapKind::OnFace && snap_.face >= 0)
+        hoverFaceId_ = document_.mesh().faceId(snap_.face);
     cursor_ = snap_.point;
     // The axes follow what is under the cursor, not only the first click: point
     // at a board's edge or a line drawn on the face and the rectangle turns to
@@ -1060,7 +1119,7 @@ bool RectangleTool::click(const InferQuery& query)
     if (!hasCorner_) {
         // Starting the next shape closes the window for a typed correction.
         hasLast_ = false;
-        plane_ = planeAt(query, snap_);
+        plane_ = planeAt(query, snap_, hoverFaceId_);
         if (!plane_.valid) return false;
         // The plane may be an opening's rather than the one the inferred point
         // sits on, so the corner is the inferred point put on that plane.

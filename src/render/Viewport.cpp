@@ -398,9 +398,13 @@ void Viewport::paintGL()
                                snap.kind == wb::SnapKind::Perpendicular);
 
     // One label style for both readouts: the line's length and the push/pull's
-    // distance are the same dark box with a coloured edge at the cursor.
-    const auto drawCursorLabel = [this](const QPointF& point, const QString& text,
-                                        const QColor& ink) {
+    // distance are the same dark box with a coloured edge at the cursor. Labels
+    // stack instead of overlapping: a snapped point's name and a rectangle's
+    // size both want the same corner of the cursor, and one used to hide the
+    // other whenever the corner snapped.
+    std::vector<QRectF> placedLabels;
+    const auto drawCursorLabel = [this, &placedLabels](const QPointF& point,
+                                                       const QString& text, const QColor& ink) {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
         const QFontMetrics metrics(painter.font());
@@ -410,6 +414,22 @@ void Viewport::paintGL()
         // edge, while preserving its usual position just to the cursor's right.
         box.moveLeft(std::clamp(box.left(), 4.0, std::max(4.0, width() - box.width() - 4.0)));
         box.moveTop(std::clamp(box.top(), 4.0, std::max(4.0, height() - box.height() - 4.0)));
+        // A label that would cover one already on screen drops below it.
+        for (int guard = 0; guard < 8; ++guard) {
+            const QRectF padded = box.adjusted(-2.0, -2.0, 2.0, 2.0);
+            const auto clash = std::find_if(placedLabels.begin(), placedLabels.end(),
+                                            [&padded](const QRectF& other) {
+                                                return other.intersects(padded);
+                                            });
+            if (clash == placedLabels.end()) break;
+            const double below = clash->bottom() + 4.0;
+            // Near the bottom edge there is no room under it, so go above.
+            if (below + box.height() > height() - 4.0)
+                box.moveTop(std::max(4.0, clash->top() - box.height() - 4.0));
+            else
+                box.moveTop(below);
+        }
+        placedLabels.push_back(box);
         painter.setPen(QPen(ink, 1.0));
         painter.setBrush(QColor(24, 29, 38, 220));
         painter.drawRoundedRect(box, 3.0, 3.0);

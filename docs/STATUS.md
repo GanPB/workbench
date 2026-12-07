@@ -2,6 +2,108 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 213 — the diagonal rectangle, and a face that was never added
+
+**Reported:** after the corner fix, a rectangle drawn towards a diagonal point still sometimes
+appeared as a diagonal line instead of a square.
+
+A headless sweep of second-corner positions over a box's top face showed two causes:
+
+- **The first click's plane can still be a wall.** Session 212 only rescued corners whose opposite
+  point lay in another face's plane. Hovering an edge parallel to the wall latches an axis snap in
+  that wall's plane, so width came back 0 or depth 0 and the shape was a line, refused on click.
+  The face the pointer crossed before the click is the surface the user meant: `RectangleTool` now
+  keeps its stable id (`hoverFaceId_`) while no corner is placed, and `planeAt` prefers that face
+  whenever its plane holds the clicked point.
+- **`addFace` reported shapes it never added.** A rectangle partly outside a face shares an edge
+  with it, which the overlap test reads as an overlap; splitting that face changed nothing and the
+  call still returned true. The tool then cleared its corner and the user saw nothing. `addFace`
+  now counts a split as success only when the face or vertex count changed, and falls through to
+  adding the shape on its own; if that fails the call returns false and the tool says it was
+  refused.
+
+**Verified:** build clean, no warnings; `ctest` **9/9**. Three new checks
+(`rectangleFromASharedCornerStaysOnTheFace`, `rectangleStartedFromAHoveredFaceStaysOnIt`,
+`addFaceReportsOnlyWhatItAdds`) fail eight assertions together against the previous sources — wall
+plane snap, 5.16 x 1.12 size, preview off the face, no face added, and `addFace` claiming a change it
+did not make.
+
+**Still open:** a rectangle that reaches past the face it is drawn on is now refused honestly but
+still not created; making it split the face and add the outside part is kernel work in
+`Mesh::splitFaceByPolygon`. Nothing here was seen on a display.
+
+## Session 212 — a rectangle started on a corner stays on its face
+
+**Reported:** rectangles that used to work could no longer cover a face and make one: the shape
+came out angled or as a line, and nothing appeared.
+
+**Cause:** the first click on a shared corner. Three faces meet at that one pixel, `pickFace`
+returns the wall, and its plane holds the clicked point, so `drawingFaceAt` accepted the wall. The
+rectangle was then drawn in a vertical plane: the opposite corner snapped onto that wall's plane
+far above the box (0, 0, 2 to 6.03, 0, 3.97), so the preview stood on end or collapsed, and the
+commit added nothing. Reproduced headlessly on a 4 x 4 x 2 box: starting at the top corner and
+hovering the opposite edge gave a 5.16 x 1.12 rectangle and `faces 6 -> 6`.
+
+**Fix:** the opposite corner settles the plane. In `secondCornerSnap`, when the snapped point is off
+the current plane, a face that meets the snapped point **and** whose plane also holds the first
+corner wins, most facing the eye first; the plane takes that face's normal and edge directions.
+The candidate scan moved into `facesMeetingHit`, shared with `drawingFaceAt`. A rectangle drawn
+from a corner now runs 4 x 2 on the top face and adds its face.
+
+**Verified:** build clean, no warnings; `ctest` **9/9**. New
+`tools_test::rectangleFromASharedCornerStaysOnTheFace` checks the snap, the size, that the whole
+preview is on the top face, and that committing adds a face. Against the previous `tools.cpp` it
+fails all five (snap `Ground Plane`, size 5.16 x 1.12, preview off the face, faces 6).
+
+**Still open:** `Document::addFace` can return true without adding anything. A rectangle lying in a
+wall's plane above the box (`y = 0`, `z` 2 to 3.97) is reported as added, while the face count and
+the total area stay the same; the split path accepts a face it only touches along an edge. That was
+what hid the missing face from the tool, and it is worth its own fix.
+
+**Limits:** not seen on a display; the reproduction is the headless tool, which is the same
+geometry path the viewport drives.
+
+## Session 211 — what a mouse/touchpad option would take (no code)
+
+Asked how hard a SketchUp-style pointer-device choice would be. No code changed.
+
+**What exists:** orbit and pan are middle-drag only (`Viewport::mousePressEvent`, middle = orbit,
+Shift + middle = pan), so a machine without a middle button cannot navigate. Zoom is
+`wheelEvent`'s `angleDelta().y() / 120` and nothing else: `pixelDelta()` is ignored and a wheel event
+with no angle delta is dropped, which is exactly what a macOS trackpad sends. Preferences already
+has a Navigation page with orbit, pan and zoom speeds (`camera/*` settings), so there is a home for
+the choice and a pattern to follow for storing it.
+
+**Cost:** the plumbing is small — one `input/pointer` key, a combo beside the camera speeds, Spanish
+strings and a `language_test` entry. The work is in the input mapping: accept pixel deltas and
+fractional wheel steps, decide what two-finger scroll does (pan, with the wheel's zoom on pinch or
+Shift), add pinch through a `QNativeGestureEvent` handler, and give trackpad users an orbit that is
+not the middle button. That is a focused session for a usable first version; gesture parity is a
+second one. The open risk is verification, not code: none of it can be judged here, because there
+is no trackpad, macOS or Windows in this environment.
+
+**Recommended first slice:** a Pointer choice that scales wheel input (pixel and fractional deltas
+included) and adds pinch-to-zoom, leaving the mouse mapping untouched.
+
+## Session 210 — a rectangle's size no longer covers the snap name
+
+**Reported:** while placing a rectangle, the size readout sat on top of the snap name
+(Endpoint, Midpoint and so on) whenever the second corner snapped to a point.
+
+Both are painted by the same `drawCursorLabel` at the same place: the snap label at the
+projected snap point and the size at the cursor, 14 px right of it and vertically centred. When
+the corner snapped, the two boxes landed on each other and the later one (the size) covered the
+name. `drawCursorLabel` now keeps every label it has drawn in this frame and moves a new one that
+would overlap below the one already there, four pixels apart, or above it when the cursor is near
+the bottom edge. That also separates any future pair of cursor readouts that share a corner, such
+as push/pull and a snap name.
+
+**Verified:** build clean, no warnings; `ctest` **9/9**.
+
+**Limits:** not seen on a display. The change is in `paintGL`, which no check samples: `ui_test`
+builds the window without an active rectangle tool, so the stacking itself was reasoned from the
+geometry of the two label boxes, not observed.
+
 ## Session 209 — a selection box takes what it touches
 
 **Reported:** a drag had to cover most of a face before it selected. The box test asked whether

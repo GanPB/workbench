@@ -793,6 +793,8 @@ bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
     // is cut into, so it is neither strictly inside that face nor a face of its
     // own, and trying only those two used to leave the drawn loop as loose
     // lines with nothing filled.
+    const std::size_t facesBefore = mesh_.faceCount();
+    const std::size_t verticesBefore = mesh_.vertexCount();
     bool split = false;
     for (int pass = 0; pass < 16; ++pass) {
         const int overlapping = overlappingFaceForPolygon(mesh_, cleaned);
@@ -800,7 +802,14 @@ bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
         if (mesh_.splitFaceByPolygon(overlapping, cleaned) < 0) break;
         split = true;
     }
-    if (split) return true;
+    // A shape beside a face shares an edge with it, which the overlap test reads
+    // as an overlap, but splitting that face adds nothing. Reporting success
+    // there lost the shape silently: the rectangle tool saw a face added, the
+    // document did not change, and nothing appeared. Only a split that changed
+    // the mesh counts; otherwise the shape is added as its own face below.
+    if (split && (static_cast<std::size_t>(mesh_.faceCount()) != facesBefore ||
+                  static_cast<std::size_t>(mesh_.vertexCount()) != verticesBefore))
+        return true;
 
     if (mesh_.addFaceWelded(cleaned) >= 0) return true;
 
