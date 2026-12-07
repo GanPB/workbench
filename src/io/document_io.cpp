@@ -15,7 +15,9 @@ namespace wb {
 namespace {
 
 // 6 adds the leader line's start as a second point on a text entry; 7 adds the
-// per-face finish, written as `facefinish <face> wood` (or brick/concrete).
+// per-face finish, written as `facefinish <face> wood` (or brick/concrete);
+// 8 adds the brick and concrete surfaces; 9 names the wood species; 10 adds the
+// pattern finishes.
 constexpr int kFormatVersion = 10;
 
 /// The path handed in is UTF-8, which is what QString::toStdString() produces.

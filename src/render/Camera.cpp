@@ -99,9 +99,6 @@ void Camera::zoom(double steps, const glm::dvec2& cursorPixels,
         return;
     }
 
-    const double newDistance = std::clamp(distance_ * factor, kMinDistance, kMaxDistance);
-    if (newDistance == distance_) return;
-
     // Dolly the eye along the cursor ray instead of translating it parallel to
     // the view plane. Every world point on that ray keeps the same pixel, so
     // geometry at any depth stays under the cursor while zooming. Translating
@@ -112,18 +109,42 @@ void Camera::zoom(double steps, const glm::dvec2& cursorPixels,
     // point and only a fraction of the way, so it never reaches or passes
     // through the face being zoomed: the object grows until the view is close,
     // then the zoom stops.
+    //
+    // The fraction is measured on the anchor's depth, not on the target's. The
+    // target follows whatever was zoomed last, and measuring the notch against
+    // it made the wheel dead after a close-up: with the target at the 8 mm
+    // floor, a face 300 mm away could not be reached at all (the clamped notch
+    // never changed the target distance), which read as the view locking up.
+    // Measuring the anchor instead means every notch shrinks the thing under
+    // the cursor by the same fraction at any depth, and the floor is the
+    // standoff from that surface.
     glm::dvec3 anchor = viewPlanePoint(cursorPixels);
+    double anchorDepth = distance_;
     if (surfaceAnchor) {
         const glm::dvec3 toSurface = *surfaceAnchor - eye();
-        if (glm::dot(toSurface, forward()) > kMinAnchorDepth &&
-            glm::length(toSurface) > kMinAnchorDepth)
+        const double depth = glm::dot(toSurface, forward());
+        if (depth > kMinAnchorDepth && glm::length(toSurface) > kMinAnchorDepth) {
             anchor = *surfaceAnchor;
+            anchorDepth = depth;
+        }
     }
 
-    const double scale = newDistance / distance_;
+    double newDepth = std::clamp(anchorDepth * factor, kMinDistance, kMaxDistance);
+    // A notch never reverses direction, even when the anchor is already inside
+    // the standoff: zooming in must not back the eye away from the surface.
+    newDepth = factor < 1.0 ? std::min(newDepth, anchorDepth)
+                            : std::max(newDepth, anchorDepth);
+    if (newDepth == anchorDepth) return;
+
+    const double scale = newDepth / anchorDepth;
     const glm::dvec3 newEye = anchor + (eye() - anchor) * scale;
 
-    distance_ = newDistance;
+    // Put the target on the anchor's new depth. That does not change the
+    // picture - the eye and the view direction stay where the anchored eye put
+    // them - but it keeps the view height, pan speed and orbit pivot scaled to
+    // the surface under the cursor instead of to a point millimetres from the
+    // eye with the model a hand's width away.
+    distance_ = newDepth;
     target_ = newEye - offsetDirection() * distance_;
 }
 

@@ -229,6 +229,48 @@ void testZoomDoesNotDiscardAVeryCloseSurfaceAnchor()
           "a very close surface anchor stays in front of the camera");
 }
 
+/// A close-up on a near surface pulls the target to the zoom floor. Moving the
+/// cursor to something further away and rolling the wheel must still dolly
+/// toward it: the notch is measured on the anchor's depth, not the target's.
+void testZoomReachesPastACloseFloorTarget()
+{
+    Camera camera;
+    camera.setViewport(kWidth, kHeight);
+
+    // Something close under the cursor, like the ground just in front of the
+    // model, takes the target to the floor.
+    const glm::dvec2 nearCursor{kWidth * 0.5, kHeight - 60.0};
+    const Ray nearRay = camera.rayThrough(nearCursor);
+    const glm::dvec3 nearSurface = nearRay.origin + nearRay.dir * 0.05;
+    for (int i = 0; i < 100; ++i) camera.zoom(1.0, nearCursor, &nearSurface);
+    check(near(camera.distance(), 0.008, 1e-12),
+          "a close surface takes the target to the zoom floor");
+
+    // Now the cursor is on a face 0.3 m away. One notch has to move the eye.
+    const glm::dvec2 farCursor{kWidth * 0.5 + 120.0, kHeight * 0.5};
+    const Ray farRay = camera.rayThrough(farCursor);
+    const glm::dvec3 farSurface = farRay.origin + farRay.dir * 0.3;
+    const glm::dvec3 eyeBefore = camera.eye();
+    camera.zoom(1.0, farCursor, &farSurface);
+    check(glm::length(camera.eye() - eyeBefore) > 0.01,
+          "the wheel still dollies toward a surface beyond a close floor target");
+
+    // Rolling on reaches the surface itself: the floor is the standoff from the
+    // face being zoomed, not a distance measured to the old target.
+    for (int i = 0; i < 200; ++i) camera.zoom(1.0, farCursor, &farSurface);
+    check(glm::length(farSurface - camera.eye()) < 0.02,
+          "the surface under the cursor can be reached from a close floor target");
+    const double surfaceDepth = glm::dot(farSurface - camera.eye(),
+                                         glm::normalize(camera.target() - camera.eye()));
+    check(surfaceDepth > 0.0 && surfaceDepth < 0.02,
+          "the zoom floor is the standoff from the anchored surface");
+    check(near(camera.distance(), surfaceDepth, 1e-9),
+          "the target sits at the anchored surface's depth");
+    const glm::dvec2 pixel = projectToPixels(camera, farSurface, kWidth, kHeight);
+    check(std::abs(pixel.x - farCursor.x) <= 1.0 && std::abs(pixel.y - farCursor.y) <= 1.0,
+          "the far surface stays under the cursor through the floor");
+}
+
 void testZoomRepeatsAndRespectsLimits()
 {
     Camera camera;
@@ -471,6 +513,7 @@ int main()
     testZoomReachesFineDetail();
     testZoomPivotsOnTheSurfaceUnderTheCursor();
     testZoomDoesNotDiscardAVeryCloseSurfaceAnchor();
+    testZoomReachesPastACloseFloorTarget();
     testZoomRepeatsAndRespectsLimits();
     testProjectionSwitchKeepsTheCentre();
     testFinePerspectiveProjectionKeepsMillimetresDistinct();

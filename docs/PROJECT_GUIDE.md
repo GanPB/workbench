@@ -281,7 +281,7 @@ on import/export, later.
 
 ### 7.11 The saved file carries the mesh's vertex table
 
-The `.wb` format (version 6) writes every referenced vertex once and each face lists vertex indices,
+The `.wb` format (version 10) writes every referenced vertex once and each face lists vertex indices,
 instead of writing face corners as bare coordinates. Loading therefore restores the topology the
 model actually has; nothing is welded by position. That matters because coincident-but-separate
 corners are deliberate geometry: a Ctrl push stands a volume on the face it was pulled from, and the
@@ -292,6 +292,12 @@ positional welding path; they just cannot express such a distinction.
 Version 5 adds `point x y z` lines for the points drawn on their own. A point has no topology — no
 vertex, edge or face refers to it — so it is stored as a bare position and rebuilt through
 `Document::addPoint`, which refuses a duplicate at the same place.
+
+Later versions add optional per-face data, all written by name so an unknown one is refused rather
+than silently dropped: version 6 puts the leader line's start on a text entry, version 7 adds a
+per-face finish (`facefinish <face> oak`), version 8 the brick and concrete surfaces, version 9 the
+wood species, and version 10 the pattern finishes (checker, stripes, herringbone). A file without a
+line simply has a plain face there, so every older version still loads.
 
 ## 8. Rendering plan
 

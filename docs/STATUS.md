@@ -2,6 +2,30 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 208 — the wheel works after a close-up, ported from main
+
+Main's last commit held one fix `dev` never received: session 194's anchored-depth zoom. `dev`'s
+`Camera::zoom` still measured the notch against the target and returned early when the clamped
+target distance did not change, so after a close-up had pulled the target to the 8 mm floor the
+wheel did nothing on anything further away. The body is ported unchanged: the fraction is measured
+on the anchor's depth, the floor is the standoff from that surface, and a notch never reverses
+direction. `Camera.h` is identical on both branches, so nothing else moved.
+
+`camera_test::testZoomReachesPastACloseFloorTarget` came with it. Against `dev`'s previous
+`Camera.cpp` it reports four failures (the eye does not move, the 0.3 m surface is never reached,
+the standoff is not the floor, the target is not at the anchored depth); with the port it passes.
+
+Also corrected the file-format documentation, which had drifted on both branches: `§7.11` said
+version 6 and named 5 as the latest, while the writer has been at version 10 since the pattern
+finishes. It now lists 6–10, and the comment above `kFormatVersion` matches.
+
+Nothing else from main was taken: its loop filling, plane snapping and `addFace` split are
+superseded here by sessions 198 and 201–205, and its component probe has the same occlusion and
+loose-geometry gaps as `selectTargetOutsideComponent`, so porting it would trade one set of gaps
+for another.
+
+**Verified:** configure and build clean, no warnings; `ctest` **9/9** in 8.4 s, `perf_test` included.
+
 ## Session 207 — a thin face is picked by its middle too
 
 Follow-up: the select tool still felt as if most of a face had to be covered before it selected.
