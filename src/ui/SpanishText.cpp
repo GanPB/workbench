@@ -541,6 +541,8 @@ const Entry kSpanish[] = {
      "Rectángulo: escribe un nuevo ancho,profundidad para cambiar el tamaño del último",
      nullptr},
     {"Rectangle: click the first corner", "Rectángulo: haz clic en la primera esquina", nullptr},
+    {"Rectangle: refused - no face could be added there",
+     "Rectángulo: rechazado - no se pudo añadir ninguna cara ahí", nullptr},
     {"Rectangle: click the opposite corner, or type width,depth",
      "Rectángulo: haz clic en la esquina opuesta o escribe ancho,profundidad", nullptr},
     {"Rectangle: %1 x %2 - click the opposite corner, or type width,depth",

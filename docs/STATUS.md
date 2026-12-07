@@ -2,6 +2,127 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 205 — the rectangle takes the corner the pointer is on
+
+Reported: while finishing a rectangle the second point was hard to hit — the tool struggled to
+recognise the corner under the pointer, unlike every other tool.
+
+- The cause was `planeSnap`: it accepts inference only within 1e-6 of the rectangle's plane and
+  otherwise drops the hit and intersects the cursor ray with that plane. Any corner outside the
+  plane — every corner of every other face — was therefore never taken, and the pointer looked as
+  if it could not find what it was on.
+- `RectangleTool::secondCornerSnap` replaces it for the opposite corner. Inference runs first: a hit
+  already in the plane is returned as before, and a real point snap (endpoint, placed point,
+  midpoint, on edge, intersection) outside the plane now **tilts the rectangle to contain it**
+  (`tiltToContain`). Only the part of the normal perpendicular to the line between the two points
+  survives, so the rectangle tilts as little as it can and keeps the side it was drawn from; u and v
+  are projected into the new plane, and a latched axis direction is flattened with them.
+- A point that would leave the rectangle a line — in line with an axis, so zero width or depth — is
+  still projected, and the previous plane is restored rather than the shape collapsing. The first
+  corner is never moved by any of this.
+
+**Verified:** build clean; `ctest` 9/9. New `tools_test` case `rectangleTakesThePointUnderTheCursor`
+(box 4 x 4 x 2, rectangle started on the x = 4 wall, pointer on the far top corner (0, 0, 2)) — the
+corner snaps as `Endpoint`, the snap point is the corner itself, the preview reaches it, the first
+corner stays at (4, 2, 1). A temporary harness hovering (4, 0, 2), (4, 4, 2), (0, 0, 2) and
+(0, 4, 2) printed `Endpoint`, `at the point=1`, `preview reaches it=1` for all four, with the first
+corner unchanged throughout.
+
+**Still open:** a corner hidden behind a face still snaps to the face in front of it, as it does in
+every tool. The tilt means the preview can swing out of the starting plane whenever the pointer is
+on a corner of another face — that is the behaviour asked for, but it is livelier than a fixed
+plane.
+
+## Session 204 — a refused face is turned round, and a point is not hidden by its own plane
+
+Reported: inside a hollow pillar with three inner walls missing only the first rectangle could be
+drawn — the next was refused (“no face could be added there”) — while two lines filled the same
+gap. And rectangles still sometimes did not recognise the vertex under the cursor.
+
+- **A face wound against its neighbours was refused.** `Mesh::addFace` rejects a loop whose
+  directed edge is already used that way round. A deleted face leaves a rim that hands the new face
+  its edges the other way, so a rectangle drawn into the gap failed while the loop two drawn lines
+  close ran the other way and filled it. `Document::addFaceInternal` now retries the reversed
+  polygon before refusing: the face the user asked for is the same either way.
+- **A face cannot hide a point that lies in its own plane.** `hiddenBehindFaces` counted a face as
+  covering a point when its depth was ahead by more than `max(1e-6, depth * 1e-6)`. A rounded
+  projection can put a face a hair in front of a corner that lies in that face's plane, and a hidden
+  corner's snap is discarded unless the cursor is over nothing at all — so the pointer “did not
+  find” a point that was right under it. Faces whose plane contains the point (within
+  `kWeldTolerance`) are now skipped.
+
+**Verified:** build clean; `ctest` 9/9. New `tools_test` case
+`aFaceWoundAgainstItsNeighboursIsTurnedRound`: a hollow 4 x 4 x 4 pillar, its y = 1 inner wall
+deleted, the gap filled by a rectangle wound against the walls it meets. A temporary harness showed
+that winding refused before the change (`ok=0`, the opposite winding `ok=1`) and filling now, with
+`validate` clean.
+
+**Still open:** the reported geometry was a pillar with *three* inner walls missing; that harness
+fills all three through the rectangle tool, so the exact shape was not reproduced. The snapping
+change is a tolerance correction, not a reproduction of the specific miss the user still sees.
+
+## Session 203 — a rectangle stopped losing the point it pointed at
+
+Reported while drawing rectangles: most of the time the tool could not find the vertex under the
+cursor. The corner was in fact inferred — `infer` returned the endpoint at 0 px — and then thrown
+away: `planeSnap` only accepts inference that lies in the rectangle's plane, and `retargetPlane`
+re-oriented that plane from *any* snap, a vertex included. One stray hover near other geometry tilted
+the rectangle, after which none of the corners of the face being drawn on lay in its plane, so every
+one of them came back as a bare ray-plane point (shown as “Ground Plane”).
+
+- `retargetPlane` now turns the rectangle only when the cursor is over a **surface**: a face it is
+  over, or the ground when it is over nothing at all. A vertex, edge, midpoint, intersection, guide
+  or axis is a point, not a plane, and no longer re-orients the shape.
+- The repro came first: `rectangleKeepsSnappingToItsOwnFace` (box 4 x 4 x 2, rectangle started on the
+  x = 4 wall, the cursor straying over a corner of the top face, then onto the wall's own corner)
+  failed on the session 202 code with “the wall's corner is snapped, got Ground Plane”, “the snap is
+  the corner itself” and “the rectangle stays in the wall's plane”. It passes now.
+
+**Verified:** build clean; `ctest` 9/9. A temporary harness aimed at every vertex and edge midpoint
+of a box confirmed that with a rectangle under way the corners of the face it is drawn on now come
+back as `Endpoint`/`Midpoint` at 0 px instead of being replaced by the plane projection.
+
+**Still open:** pointing at another *surface* still turns the rectangle, so a rectangle begun on a
+wall lies horizontally as soon as the cursor is over the ground or the box top, and that face's
+corners stop snapping until the cursor is back on it. A snapped point that lies outside the
+rectangle's plane is still projected onto it rather than honoured.
+
+## Session 202 — the rectangle follows the surface, not just the axis
+
+Reported: a rectangle started on a side face could not be finished on the ground. It stuck to
+the first click's plane, so the only way to draw the other shape was to cancel and start over.
+
+- `RectangleTool::retargetPlane` runs on every hover while a corner is pending. When the cursor's
+  inferred point is more than 1e-6 off the current plane, and it belongs to a face (or the ground,
+  when the cursor is over nothing at all), the rectangle moves onto that plane. A point on the
+  edge where two faces meet is in both planes, so it never triggers a change and the plane cannot
+  flicker along a shared edge.
+- The plane keeps passing through the **first click**. That corner is the user's reference point
+  and never moves: the surface under the cursor supplies only the plane's *orientation*, and the
+  rectangle turns about the corner already placed (`anchor_`). An earlier cut of this dropped the
+  corner onto each new surface, which moved the reference point out from under the pointer and
+  made the shape impossible to aim.
+- A click the shape cannot honour now says so. When the rectangle cannot be added — or the second
+  corner is on the first, so it has no area — `RectangleTool` keeps the corner pending and
+  `prompt()` returns an alert, “Rectangle: refused - no face could be added there”. It used to
+  clear the corner and return quietly, which was indistinguishable from the tool not working.
+- A latched axis direction was read off the old plane and is projected into the new one, or
+  dropped when it has nothing left in that plane.
+- Snaps that are not surfaces (guides, axes, point markers, loose segments with no face) do not
+  turn the rectangle; the plane they would imply is arbitrary.
+
+**Verified:** build clean; `ctest` 9/9. `rectangleMovesToTheSurfaceUnderTheCursor` (a 4 x 4 x 2 box,
+rectangle started on the x = 4 wall at (4, 2, 1), hovered on the wall, then on the ground, then
+back) was run against a detached worktree at the previous commit, where it fails with “pointing at
+the ground turns the rectangle horizontal”, and passes here. A temporary harness also confirmed
+that a rectangle still commits with a valid mesh in five sequences: on a box top, on a wall, a box
+top with the second click over the ground, a wall with the second click over the ground, and a wall
+rectangle swung to the ground and back.
+
+**Still open:** not judged on a display. A rectangle swung from a wall to the ground now lies in a
+horizontal plane through the first click, so it is parallel to the floor rather than on it: the
+first corner cannot be both fixed and on the floor unless it was clicked there.
+
 ## Session 201 — the rectangle's axes follow the cursor
 
 Follow-up to session 200: the rectangle followed the face it was drawn on, but its axes were

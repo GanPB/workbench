@@ -1178,6 +1178,14 @@ bool hiddenBehindFaces(const Mesh& mesh, const Camera& camera, const Vec3& point
         const double t = glm::dot(origin - ray.origin, normal) / denom;
         if (!(t > 0.0) || t > depth - epsilon) continue;
 
+        // A face cannot hide a point that lies in its own plane: the two are
+        // side by side, and a rounded projection can make the face look a hair
+        // in front of the point. Counting that as cover marked visible corners
+        // as hidden, and a hidden corner's snap is then thrown away unless the
+        // cursor is over nothing at all — which reads as the pointer failing to
+        // find the point it is on.
+        if (std::abs(glm::dot(point - origin, normal)) <= kWeldTolerance) continue;
+
         const Vec3 hit = ray.origin + ray.dir * t;
         if (!insidePolygon(mesh, face, normal, hit)) continue;
         return true;

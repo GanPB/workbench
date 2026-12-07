@@ -802,7 +802,16 @@ bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
     }
     if (split) return true;
 
-    return mesh_.addFaceWelded(cleaned) >= 0;
+    if (mesh_.addFaceWelded(cleaned) >= 0) return true;
+
+    // The loop can be wound against the geometry it meets. The rim of a deleted
+    // face hands the new face its edges the other way round, so a rectangle
+    // drawn into the gap was refused while the same figure traced with two
+    // lines filled it — the loop the lines close runs the other way. The face
+    // the user asked for is the same either way, so the opposite winding is
+    // tried before refusing.
+    std::vector<Vec3> reversed(cleaned.rbegin(), cleaned.rend());
+    return mesh_.addFaceWelded(reversed) >= 0;
 }
 
 bool Document::addFace(const std::vector<Vec3>& polygon)

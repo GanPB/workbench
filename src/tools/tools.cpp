@@ -817,9 +817,127 @@ void RectangleTool::activate()
     hasLast_ = false;
     hasAxisDirection_ = false;
     axisDirection_ = Vec3(0.0);
+    anchor_ = Vec3(0.0);
+    refused_ = false;
     snap_ = SnapHit{};
     plane_ = ShapePlane{};
     preview_.clear();
+}
+
+void RectangleTool::retargetPlane(const InferQuery& query)
+{
+    if (!hasCorner_ || !plane_.valid) return;
+
+    const SnapHit under = infer(query);
+    if (!under.valid) return;
+
+    // Only a point demonstrably off the current plane can ask for another one. A
+    // point on the edge where two faces meet belongs to both, so it keeps the
+    // rectangle as it is and the plane cannot flicker along a shared edge.
+    if (std::abs(glm::dot(under.point - plane_.origin, plane_.normal)) <= 1e-6) return;
+
+    // Only a surface under the cursor says which plane the rectangle belongs in:
+    // the ground, or a face the cursor is over. A vertex, an edge, a guide or an
+    // axis is a point, not a plane, and letting one re-orient the rectangle made
+    // it tumble whenever the cursor passed near other geometry. Every corner of
+    // the face being drawn on then lay outside the rectangle's plane and the
+    // pointer stopped snapping to them, which reads as "it cannot find the
+    // points" while the corner was in fact found and thrown away.
+    if (under.kind != SnapKind::None && under.kind != SnapKind::OnFace) return;
+    if (under.kind == SnapKind::OnFace && drawingFaceAt(query, under) < 0) return;
+
+    const ShapePlane next = planeAt(query, under);
+    if (!next.valid) return;
+
+    // The plane takes the new surface's orientation but keeps passing through the
+    // first click: that point is the user's fixed reference and only the opposite
+    // corner follows the cursor. Dropping the first point onto each new surface
+    // instead moved the rectangle's own corner with the surface under the
+    // pointer, which made a shape impossible to aim.
+    plane_ = next;
+    plane_.origin = anchor_;
+    corner_ = anchor_;
+
+    // A latched direction was read off the old plane and means nothing in the
+    // new one.
+    flattenLatchedAxis();
+}
+
+void RectangleTool::flattenLatchedAxis()
+{
+    if (!hasAxisDirection_) return;
+    axisDirection_ -= plane_.normal * glm::dot(axisDirection_, plane_.normal);
+    if (glm::length(axisDirection_) <= kGeometryEpsilon) {
+        axisDirection_ = Vec3(0.0);
+        hasAxisDirection_ = false;
+    }
+}
+
+bool RectangleTool::tiltToContain(const Vec3& point)
+{
+    const Vec3 along = point - corner_;
+    const double span = glm::length(along);
+    if (span <= kGeometryEpsilon) return false;
+
+    // Only the part of the normal perpendicular to the line between the two
+    // points survives, so the rectangle tilts as little as it can while still
+    // holding the point, and keeps the side it was being drawn from.
+    Vec3 normal = plane_.normal - along * (glm::dot(plane_.normal, along) / (span * span));
+    const double length = glm::length(normal);
+    if (!(length > 1e-6)) return false;  // the point is straight above or below the corner
+    normal /= length;
+
+    if (glm::dot(normal, plane_.normal) > 1.0 - 1e-9) return true;  // already in the plane
+
+    // The axes have to lie in the new plane; keeping the old u as far as it can
+    // is what leaves the rectangle with the directions it had.
+    Vec3 u = plane_.u - normal * glm::dot(plane_.u, normal);
+    if (glm::length(u) <= 1e-6) u = Vec3(1.0, 0.0, 0.0) - normal * normal.x;
+    if (glm::length(u) <= 1e-6) u = Vec3(0.0, 1.0, 0.0) - normal * normal.y;
+    if (glm::length(u) <= 1e-6) return false;
+    u = glm::normalize(u);
+
+    plane_.normal = normal;
+    plane_.u = u;
+    plane_.v = glm::normalize(glm::cross(normal, u));
+    plane_.origin = corner_;
+    flattenLatchedAxis();
+    return true;
+}
+
+SnapHit RectangleTool::secondCornerSnap(const InferQuery& query)
+{
+    const auto onPlane = [this](const Vec3& point) {
+        return std::abs(glm::dot(point - plane_.origin, plane_.normal)) <= 1e-6;
+    };
+
+    InferQuery local = query;
+    local.anchor = &corner_;
+    const SnapHit hit = infer(local);
+    if (hit.valid && onPlane(hit.point)) return hit;
+
+    // A corner, an edge point or a placed point is what the user aimed at. Every
+    // other tool takes it; the rectangle used to drop it because it was not in
+    // the plane, and put a ray-plane point near it instead, which is what made
+    // the pointer look as if it could not find the point it was on.
+    const bool pointSnap = hit.valid && (hit.kind == SnapKind::Endpoint ||
+                                         hit.kind == SnapKind::Point ||
+                                         hit.kind == SnapKind::Midpoint ||
+                                         hit.kind == SnapKind::OnEdge ||
+                                         hit.kind == SnapKind::Intersection);
+    if (pointSnap) {
+        const ShapePlane before = plane_;
+        if (tiltToContain(hit.point)) {
+            // A point in line with one of the axes would make the rectangle a
+            // line: keep the plane the user was drawing in and project there.
+            const double width = std::abs(glm::dot(hit.point - corner_, plane_.u));
+            const double depth = std::abs(glm::dot(hit.point - corner_, plane_.v));
+            if (width > kWeldTolerance && depth > kWeldTolerance) return hit;
+        }
+        plane_ = before;
+    }
+
+    return rayPlaneHit(query, plane_);
 }
 
 void RectangleTool::alignToHoveredGeometry(const InferQuery& query)
@@ -921,7 +1039,10 @@ void RectangleTool::hover(const InferQuery& query)
         return;
     }
 
-    snap_ = hasCorner_ ? planeSnap(query, plane_, &corner_) : infer(query);
+    // The plane is not frozen by the first click: a cursor that moves onto
+    // another surface takes the rectangle with it.
+    if (hasCorner_) retargetPlane(query);
+    snap_ = hasCorner_ ? secondCornerSnap(query) : infer(query);
     cursor_ = snap_.point;
     // The axes follow what is under the cursor, not only the first click: point
     // at a board's edge or a line drawn on the face and the rectangle turns to
@@ -933,6 +1054,7 @@ void RectangleTool::hover(const InferQuery& query)
 bool RectangleTool::click(const InferQuery& query)
 {
     hover(query);
+    refused_ = false;
     if (!snap_.valid) return false;
 
     if (!hasCorner_) {
@@ -943,6 +1065,7 @@ bool RectangleTool::click(const InferQuery& query)
         // The plane may be an opening's rather than the one the inferred point
         // sits on, so the corner is the inferred point put on that plane.
         corner_ = plane_.origin;
+        anchor_ = corner_;
         hasCorner_ = true;
         cursor_ = corner_;
         alignToHoveredGeometry(query);
@@ -952,21 +1075,31 @@ bool RectangleTool::click(const InferQuery& query)
 
     const double width = this->width();
     const double depth = this->depth();
-    if (width <= kWeldTolerance || depth <= kWeldTolerance) return false;
+    // A second click on the first corner asks for nothing; keep the corner so
+    // the opposite one can simply be moved further out.
+    if (width <= kWeldTolerance || depth <= kWeldTolerance) {
+        refused_ = true;
+        return false;
+    }
 
-    const bool changed = document_.addFace(corners(width, depth));
+    if (!document_.addFace(corners(width, depth))) {
+        // Dropping the corner here used to be silently indistinguishable from
+        // the rectangle tool not working at all: no face, no message, and the
+        // shape gone. Keep it and let the prompt say the face was refused.
+        refused_ = true;
+        return false;
+    }
+
     hasCorner_ = false;
     hasAxisDirection_ = false;
     axisDirection_ = Vec3(0.0);
     preview_.clear();
-    if (changed) {
-        hasLast_ = true;
-        lastPlane_ = plane_;
-        lastCorner_ = corner_;
-        lastCursor_ = cursor_;
-        lastRevision_ = document_.revision();
-    }
-    return changed;
+    hasLast_ = true;
+    lastPlane_ = plane_;
+    lastCorner_ = corner_;
+    lastCursor_ = cursor_;
+    lastRevision_ = document_.revision();
+    return true;
 }
 
 double RectangleTool::planeU(const Vec3& point) const
@@ -987,19 +1120,21 @@ std::vector<Vec3> RectangleTool::corners(double width, double depth) const
 bool RectangleTool::place(double width, double depth)
 {
     if (!hasCorner_ || !plane_.valid) return false;
-    const bool changed = document_.addFace(corners(width, depth));
+    refused_ = false;
+    if (!document_.addFace(corners(width, depth))) {
+        refused_ = true;
+        return false;
+    }
     hasCorner_ = false;
     hasAxisDirection_ = false;
     axisDirection_ = Vec3(0.0);
     preview_.clear();
-    if (changed) {
-        hasLast_ = true;
-        lastPlane_ = plane_;
-        lastCorner_ = corner_;
-        lastCursor_ = cursor_;
-        lastRevision_ = document_.revision();
-    }
-    return changed;
+    hasLast_ = true;
+    lastPlane_ = plane_;
+    lastCorner_ = corner_;
+    lastCursor_ = cursor_;
+    lastRevision_ = document_.revision();
+    return true;
 }
 
 bool RectangleTool::applySize(double width, double depth)
@@ -1064,6 +1199,12 @@ void RectangleTool::updatePreview()
 
 Prompt RectangleTool::prompt(Unit unit) const
 {
+    if (refused_) {
+        Prompt refusal;
+        refusal.text = "Rectangle: refused - no face could be added there";
+        refusal.alert = true;
+        return refusal;
+    }
     if (!hasCorner_)
         return hasLast_ ? Prompt{"Rectangle: type a new width,depth to resize the last one"}
                         : Prompt{"Rectangle: click the first corner"};

@@ -159,6 +159,9 @@ public:
     const SnapHit& snap() const { return snap_; }
     const std::vector<Vec3>& previewLines() const { return preview_; }
     Prompt prompt(Unit unit) const;
+    /// True when the last click could not add the face. The prompt says so
+    /// instead of the rectangle disappearing without a trace.
+    bool refused() const { return refused_; }
 
     /// Size of the pending rectangle, zero when nothing is pending.
     double width() const { return hasCorner_ ? std::abs(planeU(cursor_) - planeU(corner_)) : 0.0; }
@@ -172,6 +175,21 @@ private:
     /// off it (otherwise a line could only ever give a zero-width rectangle).
     /// With nothing under the cursor, a face keeps its own directions.
     void alignToHoveredGeometry(const InferQuery& query);
+    /// Turns the rectangle towards the surface under the cursor when that
+    /// surface is not parallel to the one it started in, so a shape begun on a
+    /// wall can be finished horizontally. The plane keeps passing through the
+    /// first click, which never moves.
+    void retargetPlane(const InferQuery& query);
+    /// Drops the part of a latched axis direction that no longer lies in the
+    /// plane, and forgets the direction when nothing of it is left.
+    void flattenLatchedAxis();
+    /// Turns the plane so that it holds `point` as well as the first corner,
+    /// keeping the side the normal had. False when no such plane exists.
+    bool tiltToContain(const Vec3& point);
+    /// Inference for the opposite corner: a point the cursor snaps to is taken
+    /// as it is and the rectangle tilts to hold it, instead of the point being
+    /// thrown away and replaced by its projection onto the rectangle's plane.
+    SnapHit secondCornerSnap(const InferQuery& query);
     void updatePreview();
     /// The four corners of a width x depth rectangle leaving `corner_` towards
     /// the cursor, always wound counter-clockwise seen from above.
@@ -183,8 +201,15 @@ private:
     SnapHit snap_;
     ShapePlane plane_;
     Vec3 corner_{0.0};
+    /// The first click itself. `corner_` equals it: the first point is the fixed
+    /// reference the user placed, and changing the plane turns the rectangle
+    /// around that point rather than moving it.
+    Vec3 anchor_{0.0};
     Vec3 cursor_{0.0};
     bool hasCorner_ = false;
+    /// The last click was turned down: the corner is still pending so the
+    /// second point can be moved somewhere the face can be made.
+    bool refused_ = false;
     /// Direction the cursor last hovered an edge or drawn line in. Latched: a
     /// rectangle that stayed aligned to a line only while the cursor was on it
     /// could never be pulled off that line to give it width.

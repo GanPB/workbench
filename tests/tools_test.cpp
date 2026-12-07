@@ -5472,6 +5472,194 @@ void rectangleAxisFollowsTheHoveredVertex()
     check(alongSlant, "hovering the corner turns the rectangle onto its edge");
 }
 
+/// A rectangle started on a wall and then pointed at the ground finishes there.
+/// The plane used to be fixed by the first click, so the shape stayed in the
+/// wall's plane however far the cursor moved; a wall rectangle could never be
+/// turned into a ground one without cancelling it.
+void rectangleMovesToTheSurfaceUnderTheCursor()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                            wb::Vec3(4.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)}),
+          "the plate is built");
+    check(document.extrudeFace(0, 2.0) >= 0, "the box is built");
+
+    Camera camera = testCamera();
+    wb::RectangleTool tool(document);
+    tool.activate();
+    check(!tool.click(queryAt(camera, document, wb::Vec3(4.0, 2.0, 1.0))),
+          "the first corner is placed on the wall");
+    check(tool.hasCorner(), "the rectangle is under way");
+
+    // Every preview point on one plane: `axis` is constant at `value`.
+    const auto inPlane = [&tool](int axis, double value) {
+        const std::vector<wb::Vec3>& lines = tool.previewLines();
+        if (lines.size() != 8) return false;
+        for (const wb::Vec3& point : lines)
+            if (std::abs(point[axis] - value) > 1e-6) return false;
+        return true;
+    };
+    // The first click is the user's reference point: it must not move.
+    const auto cornerIsWhereItWasClicked = [&tool]() {
+        return near(tool.corner().x, 4.0) && near(tool.corner().y, 2.0) &&
+               near(tool.corner().z, 1.0);
+    };
+
+    // Still on the wall: the rectangle stays in the wall's plane, x = 4.
+    tool.hover(queryAt(camera, document, wb::Vec3(4.0, 3.0, 1.0)));
+    check(inPlane(0, 4.0), "the rectangle stays in the wall's plane");
+    check(cornerIsWhereItWasClicked(), "the first corner stays where it was clicked");
+
+    // Clear of the box on the ground: the rectangle turns horizontal. It turns
+    // about the corner that was clicked, which is what makes it drawable: a
+    // corner dropped onto the ground moved out from under the pointer.
+    const wb::InferQuery ground = queryAt(camera, document, wb::Vec3(6.0, -3.0, 0.0));
+    tool.hover(ground);
+    check(inPlane(2, 1.0), "pointing at the ground turns the rectangle horizontal");
+    check(cornerIsWhereItWasClicked(), "turning the rectangle does not move the first corner");
+    // The cursor is the ray through that pixel met by the horizontal plane
+    // through the first corner, so the size is measured from the corner in that
+    // plane, not across the floor.
+    const Ray ray = camera.rayThrough(ground.screen);
+    const wb::Vec3 onPlane = ray.origin + ray.dir * ((1.0 - ray.origin.z) / ray.dir.z);
+    check(near(tool.width(), std::abs(onPlane.x - 4.0), 1e-6) &&
+              near(tool.depth(), std::abs(onPlane.y - 2.0), 1e-6),
+          "the horizontal rectangle measures from the first corner, got " +
+              std::to_string(tool.width()) + " x " + std::to_string(tool.depth()));
+
+    // Back onto the wall it is the wall rectangle again: 1 m along, 0.5 m up.
+    tool.hover(queryAt(camera, document, wb::Vec3(4.0, 3.0, 1.5)));
+    check(inPlane(0, 4.0), "pointing back at the wall brings the rectangle back");
+    check(near(tool.width(), 1.0, 1e-6) && near(tool.depth(), 0.5, 1e-6),
+          "the wall rectangle measures 1 x 0.5 from the first corner");
+
+    // Turning the rectangle must not cost the face: the second click commits.
+    check(tool.click(queryAt(camera, document, wb::Vec3(4.0, 3.0, 1.5))),
+          "the rectangle commits after being turned");
+    check(document.mesh().faceCount() == 7,
+          "the wall is split by the rectangle, got " +
+              std::to_string(document.mesh().faceCount()) + " faces");
+    checkValid(document, "after a rectangle that turned while being drawn");
+}
+
+/// A rectangle keeps recognising the corners of the face it is drawn on after
+/// the cursor has strayed over other geometry. A vertex snap used to re-orient
+/// the rectangle's plane, and every corner of the face it was drawing on then
+/// lay outside that plane, so the pointer stopped snapping to the very points
+/// the user was aiming at.
+void rectangleKeepsSnappingToItsOwnFace()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                            wb::Vec3(4.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)}),
+          "the plate is built");
+    check(document.extrudeFace(0, 2.0) >= 0, "the box is built");
+
+    Camera camera = testCamera();
+    wb::RectangleTool tool(document);
+    tool.activate();
+    check(!tool.click(queryAt(camera, document, wb::Vec3(4.0, 2.0, 1.0))),
+          "the first corner is placed on the wall");
+
+    // On the way to the target the cursor passes over a corner of another face.
+    tool.hover(queryAt(camera, document, wb::Vec3(0.0, 0.0, 2.0)));
+
+    tool.hover(queryAt(camera, document, wb::Vec3(4.0, 0.0, 2.0)));
+    check(tool.snap().kind == wb::SnapKind::Endpoint,
+          std::string("the wall's corner is snapped, got ") + wb::snapLabel(tool.snap().kind));
+    check(glm::distance(tool.snap().point, wb::Vec3(4.0, 0.0, 2.0)) < 1e-9,
+          "the snap is the corner itself");
+
+    bool onTheWall = tool.previewLines().size() == 8;
+    for (const wb::Vec3& point : tool.previewLines())
+        if (!near(point.x, 4.0)) onTheWall = false;
+    check(onTheWall, "the rectangle stays in the wall's plane");
+
+    check(tool.click(queryAt(camera, document, wb::Vec3(4.0, 0.0, 2.0))),
+          "the rectangle commits to the snapped corner");
+    checkValid(document, "after a rectangle snapped to a wall corner");
+}
+
+/// The rectangle takes the point the cursor is on, even when it lies outside the
+/// plane the shape started in, by tilting to hold it. Every other tool snaps to
+/// whatever is under the pointer; the rectangle used to drop the hit and put a
+/// ray-plane point near it, which is what made the pointer look as if it could
+/// not find the corner it was on.
+void rectangleTakesThePointUnderTheCursor()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                            wb::Vec3(4.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)}),
+          "the plate is built");
+    check(document.extrudeFace(0, 2.0) >= 0, "the box is built");
+
+    Camera camera = testCamera();
+    wb::RectangleTool tool(document);
+    tool.activate();
+    check(!tool.click(queryAt(camera, document, wb::Vec3(4.0, 2.0, 1.0))),
+          "the first corner is placed on the wall");
+
+    // A corner of the top face: in front of the eye, outside the wall's plane.
+    tool.hover(queryAt(camera, document, wb::Vec3(0.0, 0.0, 2.0)));
+    check(tool.snap().kind == wb::SnapKind::Endpoint,
+          std::string("the corner is snapped even though it is off the plane, got ") +
+              wb::snapLabel(tool.snap().kind));
+    check(glm::distance(tool.snap().point, wb::Vec3(0.0, 0.0, 2.0)) < 1e-9,
+          "the snap is the corner itself");
+
+    bool reachesTheCorner = false;
+    for (const wb::Vec3& point : tool.previewLines())
+        if (glm::distance(point, wb::Vec3(0.0, 0.0, 2.0)) < 1e-6) reachesTheCorner = true;
+    check(tool.previewLines().size() == 8, "the preview is still a rectangle outline");
+    check(reachesTheCorner, "the rectangle reaches the corner it snapped to");
+    check(glm::distance(tool.corner(), wb::Vec3(4.0, 2.0, 1.0)) < 1e-9,
+          "the first corner stays where it was clicked");
+}
+
+/// A face wound against the geometry it meets is turned round instead of being
+/// refused. The rim of a deleted face hands the new face its edges the other
+/// way, so a rectangle drawn into a gap in a hollow pillar was refused while the
+/// same figure traced with two lines filled it: the loop the lines close runs
+/// the other way round.
+void aFaceWoundAgainstItsNeighboursIsTurnedRound()
+{
+    wb::Document document;
+    check(document.addFaceWithHoles({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                                     wb::Vec3(4.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)},
+                                    {{{wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(3.0, 1.0, 0.0),
+                                       wb::Vec3(3.0, 3.0, 0.0), wb::Vec3(1.0, 3.0, 0.0)}}}),
+          "the ring plate is built");
+    check(document.extrudeFace(0, 4.0) >= 0, "the hollow pillar is extruded");
+
+    // The inner wall on y = 1: its centre is (2, 1, 2) and it faces into the tube.
+    int innerWall = -1;
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        const wb::Vec3 normal = document.mesh().faceNormal(face);
+        const std::vector<int> loop = document.mesh().faceLoop(face);
+        if (loop.empty()) continue;
+        wb::Vec3 centre(0.0);
+        for (int vertex : loop) centre += document.mesh().vertices()[vertex].position;
+        centre /= static_cast<double>(loop.size());
+        if (glm::distance(normal, wb::Vec3(0.0, 1.0, 0.0)) < 0.01 &&
+            glm::distance(centre, wb::Vec3(2.0, 1.0, 2.0)) < 0.01) {
+            innerWall = face;
+            break;
+        }
+    }
+    check(innerWall >= 0, "the inner wall is found");
+    check(document.eraseFace(innerWall), "the inner wall is deleted, leaving its rim");
+    const std::size_t were = document.mesh().faceCount();
+
+    // Wound the other way from the walls this face meets.
+    check(document.addFace({wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(3.0, 1.0, 0.0),
+                            wb::Vec3(3.0, 1.0, 4.0), wb::Vec3(1.0, 1.0, 4.0)}),
+          "the gap is filled whatever the winding");
+    check(document.mesh().faceCount() == were + 1,
+          "the gap becomes one face, got " +
+              std::to_string(document.mesh().faceCount()) + " faces");
+    checkValid(document, "after filling a rim that asked for the other winding");
+}
+
 /// A groove drawn after the face already has an opening. The face is a ring by
 /// then, and the path split used to refuse every face with an opening, so the
 /// second groove stayed as loose lines: "sometimes the face is not created".
@@ -5729,6 +5917,10 @@ int main()
     rectangleFollowsTheFaceItIsDrawnOn();
     rectangleAxisFollowsTheHoveredLine();
     rectangleAxisFollowsTheHoveredVertex();
+    rectangleMovesToTheSurfaceUnderTheCursor();
+    rectangleKeepsSnappingToItsOwnFace();
+    aFaceWoundAgainstItsNeighboursIsTurnedRound();
+    rectangleTakesThePointUnderTheCursor();
     linesCutEveryStackedWallBand();
     rectangleFillsAnOpening();
     stableIdsKeepSelectionAndGroups();

@@ -656,7 +656,10 @@ ground instead of letting it drop out around the model.
 - Rectangles, circles, polygons, and arcs draw on the plane they start on: the face under the
   first click, the plane of an opening the cursor points into (or whose rim it touches), and the
   ground when there is neither. A face between the eye and the opening wins, since that is the
-  surface being looked at. A shape drawn entirely inside a face becomes an inner face with a real
+  surface being looked at. A rectangle can also be **turned while it is being drawn**: pointing at
+  another surface gives it that surface's direction while the corner already clicked stays where it
+  is, so only the opposite corner moves. A vertex, edge, midpoint or guide is a point rather than a
+  surface and does not turn it, so the corners of the face being drawn on keep snapping. A shape drawn entirely inside a face becomes an inner face with a real
   opening around it. A shape that crosses the face boundary is cut into the face, so the plane is
   covered by the union instead of two stacked coplanar faces.
 - A line across the seam between two coplanar walls cuts every wall it crosses, including the
