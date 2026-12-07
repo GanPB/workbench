@@ -526,6 +526,76 @@ constexpr double kRotateSnapDegrees = 90.0;
 /// rotation to take it.
 constexpr double kRotateSnapDegreesTolerance = 4.0;
 
+bool findRightAngleCorner(const Document& document, const Vec3& a, const Vec3& b,
+                          Vec3* cornerOut)
+{
+    if (!cornerOut) return false;
+
+    const auto addUnique = [](std::vector<Vec3>& list, const Vec3& point) {
+        for (const Vec3& existing : list) {
+            if (glm::distance(existing, point) <= kWeldTolerance) return;
+        }
+        list.push_back(point);
+    };
+    const auto collectNeighbors = [&](const Vec3& origin, std::vector<Vec3>& out) {
+        const Mesh& mesh = document.mesh();
+        for (const HalfEdge& edge : mesh.halfEdges()) {
+            if (edge.origin < 0 || edge.next < 0) continue;
+            const int dest = mesh.halfEdges()[edge.next].origin;
+            if (dest < 0) continue;
+            const Vec3& p0 = mesh.vertices()[edge.origin].position;
+            const Vec3& p1 = mesh.vertices()[dest].position;
+            if (glm::distance(p0, origin) <= kWeldTolerance &&
+                glm::distance(p1, origin) > kWeldTolerance) {
+                addUnique(out, p1);
+            } else if (glm::distance(p1, origin) <= kWeldTolerance &&
+                       glm::distance(p0, origin) > kWeldTolerance) {
+                addUnique(out, p0);
+            }
+        }
+        for (const Segment& seg : document.looseEdges()) {
+            if (glm::distance(seg.a, origin) <= kWeldTolerance &&
+                glm::distance(seg.b, origin) > kWeldTolerance) {
+                addUnique(out, seg.b);
+            } else if (glm::distance(seg.b, origin) <= kWeldTolerance &&
+                       glm::distance(seg.a, origin) > kWeldTolerance) {
+                addUnique(out, seg.a);
+            }
+        }
+    };
+
+    std::vector<Vec3> fromA;
+    collectNeighbors(a, fromA);
+    if (fromA.empty()) return false;
+
+    std::vector<Vec3> fromB;
+    collectNeighbors(b, fromB);
+    if (fromB.empty()) return false;
+
+    for (const Vec3& p : fromA) {
+        bool meetsB = false;
+        for (const Vec3& q : fromB) {
+            if (glm::distance(p, q) <= kWeldTolerance) {
+                meetsB = true;
+                break;
+            }
+        }
+        if (!meetsB) continue;
+
+        const Vec3 uVec = p - a;
+        const Vec3 vVec = b - p;
+        const double uLen = glm::length(uVec);
+        const double vLen = glm::length(vVec);
+        if (uLen <= kWeldTolerance || vLen <= kWeldTolerance) continue;
+        if (std::abs(glm::dot(uVec / uLen, vVec / vLen)) > 1e-4) continue;
+        if (glm::length(glm::cross(uVec, vVec)) <= kGeometryEpsilon) continue;
+
+        *cornerOut = p;
+        return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -980,6 +1050,27 @@ SnapHit RectangleTool::secondCornerSnap(const InferQuery& query)
                                          hit.kind == SnapKind::Midpoint ||
                                          hit.kind == SnapKind::OnEdge ||
                                          hit.kind == SnapKind::Intersection);
+
+    // If both corners are already joined by two perpendicular edges (for
+    // example, a tilted opening left by removing a wedge), those edges define
+    // the exact plane of the missing rectangle.
+    if (pointSnap) {
+        Vec3 rightCorner(0.0);
+        if (findRightAngleCorner(document_, corner_, hit.point, &rightCorner)) {
+            const Vec3 uVec = rightCorner - corner_;
+            const Vec3 vVec = hit.point - rightCorner;
+            Vec3 normal = glm::normalize(glm::cross(uVec, vVec));
+            if (query.camera && glm::dot(normal, query.camera->eye() - hit.point) < 0.0)
+                normal = -normal;
+            plane_.normal = normal;
+            plane_.u = glm::normalize(uVec);
+            plane_.v = glm::normalize(glm::cross(plane_.normal, plane_.u));
+            plane_.origin = corner_;
+            axisDirection_ = uVec;
+            hasAxisDirection_ = true;
+            return hit;
+        }
+    }
 
     // Nothing but the two corners to go on: an opening has no face, and a
     // missing wall of a C-shaped recess is exactly that case. When both points
@@ -1812,6 +1903,48 @@ bool SelectTool::boxSelect(const InferQuery& query, const glm::dvec2& other, boo
         if (hit) addHit(face);
     }
 
+    // Edges inside or crossing the box are selected alongside faces so
+    // deleting a box-selected object removes its border as well.
+    std::vector<int> edgeHits;
+    const auto addEdgeHit = [&edgeHits](int halfEdge) {
+        if (std::find(edgeHits.begin(), edgeHits.end(), halfEdge) == edgeHits.end())
+            edgeHits.push_back(halfEdge);
+    };
+    for (int h = 0; h < query.mesh->halfEdgeCount(); ++h) {
+        const HalfEdge& edge = query.mesh->halfEdges()[h];
+        if (edge.twin >= 0 && edge.twin < h) continue;
+        if (!edgeInScope(h)) continue;
+        if (edge.origin < 0 || edge.next < 0) continue;
+        const int destination = query.mesh->halfEdges()[edge.next].origin;
+        if (destination < 0) continue;
+
+        const Vec3& first = query.mesh->vertices()[edge.origin].position;
+        const Vec3& second = query.mesh->vertices()[destination].position;
+        glm::dvec2 a{0.0};
+        glm::dvec2 b{0.0};
+        const bool whole = query.camera->project(first, a) && query.camera->project(second, b);
+        if (whole) {
+            if (!segmentMeetsBox(a, b, low, high)) continue;
+        } else {
+            glm::dvec2 centre;
+            if (!query.camera->project(0.5 * (first + second), centre)) continue;
+            if (centre.x < low.x || centre.x > high.x) continue;
+            if (centre.y < low.y || centre.y > high.y) continue;
+        }
+        addEdgeHit(h);
+    }
+    if (!scoped()) {
+        for (int face : hits) {
+            if (document_.groupFacesForFace(face).empty()) continue;
+            for (int h = 0; h < query.mesh->halfEdgeCount(); ++h) {
+                const HalfEdge& edge = query.mesh->halfEdges()[h];
+                if (edge.face != face) continue;
+                const int canonical = (edge.twin >= 0 && edge.twin < h) ? edge.twin : h;
+                addEdgeHit(canonical);
+            }
+        }
+    }
+
     // Points sit on their own, so a box catches one whose dot is inside it.
     std::vector<int> pointHits;
     if (!scoped()) {
@@ -1853,6 +1986,11 @@ bool SelectTool::boxSelect(const InferQuery& query, const glm::dvec2& other, boo
             if (std::find(merged.begin(), merged.end(), face) == merged.end())
                 merged.push_back(face);
         }
+        std::vector<int> mergedEdges = current.edges;
+        for (int edge : edgeHits) {
+            if (std::find(mergedEdges.begin(), mergedEdges.end(), edge) == mergedEdges.end())
+                mergedEdges.push_back(edge);
+        }
         std::vector<int> mergedPoints = current.points;
         for (int point : pointHits) {
             if (std::find(mergedPoints.begin(), mergedPoints.end(), point) == mergedPoints.end())
@@ -1864,16 +2002,17 @@ bool SelectTool::boxSelect(const InferQuery& query, const glm::dvec2& other, boo
                 mergedSegments.end())
                 mergedSegments.push_back(segment);
         }
-        if (sameSelection(merged, current.edges, current.vertices, mergedPoints, mergedSegments))
+        if (sameSelection(merged, mergedEdges, current.vertices, mergedPoints, mergedSegments))
             return false;
         current.faces = merged;
+        current.edges = mergedEdges;
         current.points = mergedPoints;
         current.segments = mergedSegments;
         return true;
     }
 
-    if (sameSelection(hits, {}, {}, pointHits, segmentHits)) return false;
-    current = Selection{hits, {}, {}, pointHits, segmentHits, {}, {}};
+    if (sameSelection(hits, edgeHits, {}, pointHits, segmentHits)) return false;
+    current = Selection{hits, edgeHits, {}, pointHits, segmentHits, {}, {}};
     return true;
 }
 

@@ -1665,7 +1665,13 @@ void Viewport::updateOverlay()
         const wb::SnapHit& snap = activeSnap();
         const std::vector<wb::Vec3>& preview = activePreview();
 
-        glm::vec3 color(kInk[0], kInk[1], kInk[2]);
+        const bool isCreateTool = tool_ == ToolKind::Line || tool_ == ToolKind::Rectangle ||
+                                  tool_ == ToolKind::Circle || tool_ == ToolKind::Polygon ||
+                                  tool_ == ToolKind::Arc;
+        // Creation previews use a distinct amber so the shape being drawn
+        // stands out against existing dark-ink model edges.
+        glm::vec3 color = isCreateTool ? glm::vec3(0.88f, 0.44f, 0.08f)
+                                       : glm::vec3(kInk[0], kInk[1], kInk[2]);
         if (tool_ == ToolKind::Line && preview.size() >= 2) {
             // A line that follows a world axis takes that axis's colour, whether
             // it got there by inference or by the Shift lock.

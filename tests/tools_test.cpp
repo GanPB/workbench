@@ -788,6 +788,116 @@ void erasingAFaceKeepsItsBorder()
     checkValid(box, "after two faces of a cube are erased");
 }
 
+/// Selecting an object with a drag box selects its faces and border edges, and
+/// deleting the selection removes the whole object without leaving its border.
+void boxSelectDeletesObjectWithItsBorder()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    const std::vector<wb::Vec3> square = {wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                                          wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)};
+    check(document.addFace(square), "the face is built");
+    check(document.extrudeFace(0, 1.5) >= 0, "the face becomes a box");
+
+    glm::dvec2 low(std::numeric_limits<double>::max());
+    glm::dvec2 high(-std::numeric_limits<double>::max());
+    for (const wb::Vertex& vertex : document.mesh().vertices()) {
+        glm::dvec2 screen{0.0};
+        check(camera.project(vertex.position, screen), "each corner projects");
+        low = glm::min(low, screen);
+        high = glm::max(high, screen);
+    }
+
+    wb::InferQuery query;
+    query.mesh = &document.mesh();
+    query.camera = &camera;
+    query.segments = &document.looseEdges();
+    query.tolerancePixels = 4.0;
+    query.screen = low - glm::dvec2(4.0);
+
+    wb::SelectTool select(document);
+    select.activate();
+    check(select.boxSelect(query, high + glm::dvec2(4.0), false),
+          "the box selects the object");
+    check(document.selection().faces.size() == 6, "all six faces are selected");
+    check(document.selection().edges.size() == 12,
+          "all twelve border edges are selected too, got " +
+              std::to_string(document.selection().edges.size()));
+
+    check(document.deleteSelection(), "Delete removes the selected object");
+    check(document.mesh().faceCount() == 0, "no faces remain");
+    check(document.looseEdges().empty(),
+          "no border edges are left behind, got " +
+              std::to_string(document.looseEdges().size()));
+    check(document.undo(), "one undo restores the box");
+    check(document.mesh().faceCount() == 6 && document.looseEdges().empty(),
+          "undo restores all faces without loose edges");
+    checkValid(document, "after deleting a box-selected solid and undoing");
+}
+
+/// Clicking two opposite corners of a tilted rectangular opening (such as a
+/// bevelled corner left by removing a wedge from a cube) aligns the rectangle
+/// to the existing border edges and fills the missing tilted face.
+void rectangleFillsATiltedOpening()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+
+    check(document.addFace({{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 1.0, 0.0}, {0.0, 1.0, 0.0}}),
+          "cube base is built");
+    check(document.extrudeFace(0, 1.0) >= 0, "cube is extruded");
+
+    // Split the top face along x = 0.5 and draw diagonals down both sides to
+    // the bottom-right corner, then delete the wedge faces to leave a tilted
+    // rectangular opening.
+    check(document.addEdge({0.5, 0.0, 1.0}, {0.5, 1.0, 1.0}), "top face is split");
+    check(document.addEdge({0.5, 0.0, 1.0}, {1.0, 0.0, 0.0}), "front diagonal is drawn");
+    check(document.addEdge({0.5, 1.0, 1.0}, {1.0, 1.0, 0.0}), "back diagonal is drawn");
+
+    std::vector<int> wedgeFaces;
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        const wb::Vec3 c = document.mesh().faceCenter(face);
+        const wb::Vec3 n = document.mesh().faceNormal(face);
+        const bool rightTop = n.z > 0.9 && c.x > 0.6;
+        const bool rightWall = n.x > 0.9;
+        const bool frontTri = n.y < -0.9 && c.x + 0.5 * c.z > 1.05;
+        const bool backTri = n.y > 0.9 && c.x + 0.5 * c.z > 1.05;
+        if (rightTop || rightWall || frontTri || backTri)
+            wedgeFaces.push_back(document.mesh().faceId(face));
+    }
+    check(wedgeFaces.size() == 4,
+          "four wedge faces are identified, got " + std::to_string(wedgeFaces.size()));
+    for (int faceId : wedgeFaces) {
+        const int face = document.mesh().faceIndexById(faceId);
+        check(face >= 0 && document.mesh().removeFace(face), "wedge face is removed");
+    }
+
+    const int facesBefore = document.mesh().faceCount();
+    wb::RectangleTool rectangle(document);
+    rectangle.activate();
+    check(!rectangle.click(queryAt(camera, document, wb::Vec3(0.5, 0.0, 1.0), 10.0)),
+          "first corner on the tilted opening anchors");
+    check(rectangle.click(queryAt(camera, document, wb::Vec3(1.0, 1.0, 0.0), 10.0)),
+          "second corner fills the tilted rectangular opening");
+    check(document.mesh().faceCount() == facesBefore + 1,
+          "one tilted face is added, got " +
+              std::to_string(document.mesh().faceCount() - facesBefore));
+
+    bool foundTilted = false;
+    const wb::Vec3 expectedNormal = glm::normalize(wb::Vec3(1.0, 0.0, 0.5));
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        const wb::Vec3 c = document.mesh().faceCenter(face);
+        const wb::Vec3 n = document.mesh().faceNormal(face);
+        if (glm::distance(c, wb::Vec3(0.75, 0.5, 0.5)) < 1e-4 &&
+            std::abs(glm::dot(n, expectedNormal)) > 0.999) {
+            foundTilted = true;
+            break;
+        }
+    }
+    check(foundTilted, "the added face sits in the tilted opening with the right normal");
+    checkValid(document, "after filling a tilted opening with the rectangle tool");
+}
+
 /// A circle drawn in the middle of a table top splits the top into a ring and
 /// a disc; the disc is its own face, selectable and pushable.
 void circleOnAFaceIsItsOwnFace()
@@ -6455,6 +6565,8 @@ int main()
     guideIsSelectableAlongItsWholeLine();
     eraserDragMarksAndDeletesItsWholePath();
     erasingAFaceKeepsItsBorder();
+    boxSelectDeletesObjectWithItsBorder();
+    rectangleFillsATiltedOpening();
     circleOnAFaceIsItsOwnFace();
     eraserErasesAGuideInFrontOfAFace();
     aMoveLandsOnAFace();

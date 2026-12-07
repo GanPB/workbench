@@ -1355,6 +1355,24 @@ bool Document::deleteEntities(const SelectionIds& ids)
         }
     }
 
+    // Record the segments of explicitly selected edges before removing faces,
+    // because removeFace drops edges that no remaining face uses. Those edges
+    // were asked to be deleted too, so keepFaceBorder must not leave them
+    // behind as drawn lines.
+    std::vector<Segment> deletedEdgeSegments;
+    deletedEdgeSegments.reserve(ids.edges.size());
+    for (int edgeId : ids.edges) {
+        const int halfEdge = mesh_.halfEdgeByEdgeId(edgeId);
+        if (halfEdge < 0) continue;
+        const HalfEdge& edge = mesh_.halfEdges()[halfEdge];
+        if (edge.origin < 0 || edge.next < 0) continue;
+        const int destination = mesh_.halfEdges()[edge.next].origin;
+        if (destination < 0) continue;
+        deletedEdgeSegments.push_back(
+            Segment{mesh_.vertices()[edge.origin].position,
+                    mesh_.vertices()[destination].position});
+    }
+
     // Faces go by id: every removal renumbers the faces that follow. The border
     // of each one is noted first, because an edge no remaining face uses would
     // otherwise go with the face; keeping it leaves the outline to draw on.
@@ -1363,7 +1381,7 @@ bool Document::deleteEntities(const SelectionIds& ids)
         if (face < 0) continue;
         const std::vector<Segment> border = faceBorderSegments(face);
         if (mesh_.removeFace(face)) {
-            keepFaceBorder(border);
+            keepFaceBorder(border, deletedEdgeSegments);
             changed = true;
         }
     }
@@ -1500,11 +1518,29 @@ std::vector<Segment> Document::faceBorderSegments(int face) const
     return border;
 }
 
-void Document::keepFaceBorder(const std::vector<Segment>& border)
+void Document::keepFaceBorder(const std::vector<Segment>& border,
+                              const std::vector<Segment>& excluded)
 {
     if (border.empty()) return;
 
+    const auto matchesSegment = [](const Segment& a, const Segment& b) {
+        const bool same = glm::distance(a.a, b.a) <= kWeldTolerance &&
+                          glm::distance(a.b, b.b) <= kWeldTolerance;
+        const bool reversed = glm::distance(a.a, b.b) <= kWeldTolerance &&
+                              glm::distance(a.b, b.a) <= kWeldTolerance;
+        return same || reversed;
+    };
+
     for (const Segment& segment : border) {
+        bool skip = false;
+        for (const Segment& drop : excluded) {
+            if (matchesSegment(drop, segment)) {
+                skip = true;
+                break;
+            }
+        }
+        if (skip) continue;
+
         // The border is still part of the model when a neighbouring face uses
         // that line. It may use a longer edge that contains it.
         bool used = false;
@@ -1522,11 +1558,7 @@ void Document::keepFaceBorder(const std::vector<Segment>& border)
 
         bool drawn = false;
         for (const Segment& existing : looseEdges_) {
-            const bool same = glm::distance(existing.a, segment.a) <= kWeldTolerance &&
-                              glm::distance(existing.b, segment.b) <= kWeldTolerance;
-            const bool reversed = glm::distance(existing.a, segment.b) <= kWeldTolerance &&
-                                  glm::distance(existing.b, segment.a) <= kWeldTolerance;
-            if (same || reversed) {
+            if (matchesSegment(existing, segment)) {
                 drawn = true;
                 break;
             }

@@ -388,7 +388,8 @@ private:
     /// Appends every border segment that no face uses any more to the drawn
     /// lines, once each. This is what leaves the outline of an erased face
     /// behind on the canvas.
-    void keepFaceBorder(const std::vector<Segment>& border);
+    void keepFaceBorder(const std::vector<Segment>& border,
+                        const std::vector<Segment>& excluded = {});
     /// Drops drawn lines that are now edges of a face, so a face redrawn over
     /// its own kept border does not draw every edge twice.
     void consumeLooseEdgesUnderFaces();

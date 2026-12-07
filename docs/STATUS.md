@@ -2,6 +2,33 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 220 — box-select border deletion and tilted rectangle openings
+
+- **Box-selecting and deleting an object left its border:** Two gaps combined after Session 219's
+  `keepFaceBorder`: `SelectTool::boxSelect` selected faces, points, and loose segments, leaving
+  `edges` empty; and `Document::deleteEntities` removed `ids.faces` before `ids.edges`, so
+  `keepFaceBorder` converted a face's border into loose edges before `ids.edges` could see them
+  (by which time `halfEdgeByEdgeId` returned `-1`).
+  `SelectTool::boxSelect` now also selects mesh edges inside or crossing the box (and group border
+  edges when a group is caught outside scope). `Document::deleteEntities` records the segments of
+  `ids.edges` before removing faces and passes them as exclusions to `Document::keepFaceBorder`,
+  so explicitly selected border edges are not left behind as loose lines while single-face deletes
+  without selected edges still keep their border.
+- **Rectangle tool on tilted openings:** `RectangleTool::secondCornerSnap` fell back to
+  `tiltToContain` when opposite corners had no coplanar face and did not share a world coordinate,
+  which tilted the first face's normal instead of matching the opening's edges. Added
+  `findRightAngleCorner` to detect when the two snapped corners are already joined by two
+  perpendicular mesh or loose edges, aligning the rectangle plane and axes to those edges.
+- **Creation preview colour:** `Viewport::updateOverlay` now draws creation-tool previews
+  (`Line`, `Rectangle`, `Circle`, `Polygon`, `Arc`) in amber `(0.88, 0.44, 0.08)` instead of
+  `kInk` (except when axis-locked), so the figure being drawn stands out against existing edges.
+
+**Verified:** build clean, no warnings; `ctest -E render_smoke` **8/8** (`render_smoke` fails in
+this headless environment without an X display). Added `tools_test::boxSelectDeletesObjectWithItsBorder`
+and `tools_test::rectangleFillsATiltedOpening`.
+
+**Limits:** not judged on a display; `render_smoke` requires an X connection (`xvfb-run -a`).
+
 ## Session 219 — notes from a user pass: circles, drag-erasing, fillet previews and guide picking
 
 Six notes from a session of ordinary use, and what each turned out to be.
