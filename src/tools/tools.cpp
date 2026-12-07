@@ -1420,7 +1420,7 @@ namespace {
 /// it instead of the face under it, once the pointer is inside a face. The
 /// ordinary snap budget is wider, which is right in open space but is most of a
 /// small face.
-constexpr double kSelectOnEdgePixels = 4.0;
+constexpr double kSelectOnEdgePixels = 7.0;
 
 /// The share of the face's width through the pointer that a corner or an edge
 /// may claim inside it. A fraction rather than a fixed distance, because a fixed
@@ -1430,7 +1430,7 @@ constexpr double kSelectOnEdgePixels = 4.0;
 constexpr double kSelectFaceReachShare = 0.4;
 
 /// Never less than this, so a line can still be caught inside a face.
-constexpr double kSelectReachFloorPixels = 1.0;
+constexpr double kSelectReachFloorPixels = 2.0;
 
 /// The reach a corner or an edge gets inside `face`: the ordinary budget when the
 /// face has room to spare, less for a thin one. The width used is the chord

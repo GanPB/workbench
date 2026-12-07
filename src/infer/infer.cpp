@@ -1077,7 +1077,115 @@ SnapHit infer(const InferQuery& query)
         result = hiddenResult;
     }
 
-    if (bestRank < kRankNone) return result;
+    if (bestRank < kRankNone) {
+        // When snapping along an edge or a world axis, check if any existing
+        // vertex, point, or loose-line endpoint aligns with that line along
+        // another world axis (for example, a 50 mm endpoint directly below on
+        // the bottom edge), and snap to the intersection.
+        const auto refineAlongLine = [&](const Vec3& lineOrigin, const Vec3& rawDir,
+                                         bool boundedSegment, double segmentLength) {
+            const double dirLen = glm::length(rawDir);
+            if (dirLen <= kGeometryEpsilon) return;
+            const Vec3 lineDir = rawDir / dirLen;
+
+            Vec3 bestQ(0.0);
+            Vec3 bestP(0.0);
+            double bestPx = tolerance + 1.0;
+            double bestRefDist = std::numeric_limits<double>::max();
+            bool found = false;
+
+            const Vec3 worldAxes[3] = {Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0),
+                                       Vec3(0.0, 0.0, 1.0)};
+            const auto testPoint = [&](const Vec3& p) {
+                if (query.anchor && glm::distance(p, *query.anchor) <= kWeldTolerance) return;
+                if (boundedSegment && (glm::distance(p, lineOrigin) <= kWeldTolerance ||
+                                       glm::distance(p, lineOrigin + lineDir * segmentLength) <=
+                                           kWeldTolerance))
+                    return;
+
+                for (const Vec3& axis : worldAxes) {
+                    const double b = glm::dot(lineDir, axis);
+                    if (std::abs(b) >= 1.0 - 1e-6) continue;
+                    const double denom = 1.0 - b * b;
+                    const Vec3 w0 = lineOrigin - p;
+                    const double d = glm::dot(lineDir, w0);
+                    const double e = glm::dot(axis, w0);
+                    const double t = (b * e - d) / denom;
+                    const double s = (e - b * d) / denom;
+
+                    if (boundedSegment &&
+                        (t <= kWeldTolerance || t >= segmentLength - kWeldTolerance))
+                        continue;
+
+                    const Vec3 q = lineOrigin + lineDir * t;
+                    const Vec3 r = p + axis * s;
+                    if (glm::distance(q, r) > kWeldTolerance) continue;
+                    const double refDist = glm::distance(q, p);
+                    if (refDist <= kWeldTolerance) continue;
+                    if (!boundedSegment && query.anchor &&
+                        glm::distance(q, *query.anchor) <= kWeldTolerance)
+                        continue;
+
+                    glm::dvec2 screenQ;
+                    if (!camera.project(q, screenQ)) continue;
+                    const double px = glm::distance(screenQ, query.screen);
+                    if (px > tolerance) continue;
+
+                    if (!found || px < bestPx - 1e-6 ||
+                        (std::abs(px - bestPx) <= 1e-6 && refDist < bestRefDist)) {
+                        found = true;
+                        bestPx = px;
+                        bestRefDist = refDist;
+                        bestQ = q;
+                        bestP = p;
+                    }
+                }
+            };
+
+            if (mesh) {
+                for (const Vertex& v : mesh->vertices()) testPoint(v.position);
+            }
+            if (query.points) {
+                for (const PointMarker& p : *query.points) testPoint(p.position);
+            }
+            if (query.segments) {
+                for (const Segment& seg : *query.segments) {
+                    testPoint(seg.a);
+                    testPoint(seg.b);
+                }
+            }
+
+            if (found) {
+                if (result.kind == SnapKind::OnEdge) result.kind = SnapKind::Intersection;
+                result.point = bestQ;
+                result.pixelDistance = bestPx;
+                result.hasReference = true;
+                result.referencePoint = bestP;
+            }
+        };
+
+        if (result.kind == SnapKind::OnEdge) {
+            if (mesh && result.edge >= 0 && result.edge < mesh->halfEdgeCount()) {
+                const HalfEdge& edge = mesh->halfEdges()[result.edge];
+                if (edge.origin >= 0 && edge.next >= 0) {
+                    const int dest = mesh->halfEdges()[edge.next].origin;
+                    if (dest >= 0) {
+                        const Vec3& a = mesh->vertices()[edge.origin].position;
+                        const Vec3& b = mesh->vertices()[dest].position;
+                        refineAlongLine(a, b - a, true, glm::distance(a, b));
+                    }
+                }
+            } else if (query.segments && result.segment >= 0 &&
+                       result.segment < static_cast<int>(query.segments->size())) {
+                const Segment& seg = (*query.segments)[result.segment];
+                refineAlongLine(seg.a, seg.b - seg.a, true, glm::distance(seg.a, seg.b));
+            }
+        } else if (result.kind == SnapKind::Axis && query.anchor) {
+            refineAlongLine(*query.anchor, result.axis, false, 0.0);
+        }
+
+        return result;
+    }
 
     // Nothing under the cursor: fall back to the ground plane, which is where a
     // line or rectangle goes in an empty document.

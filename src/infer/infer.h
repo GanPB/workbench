@@ -38,6 +38,11 @@ struct SnapHit {
     /// Index into InferQuery::points when this is a stand-alone point snap.
     int marker = -1;
     Vec3 axis{0.0};
+    /// When set, the snap aligned along a world axis with this reference point
+    /// (for example, a vertex directly above or below), so the overlay draws a
+    /// dotted alignment line between them.
+    bool hasReference = false;
+    Vec3 referencePoint{0.0};
     double pixelDistance = 0.0;
 };
 

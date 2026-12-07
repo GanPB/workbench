@@ -1711,6 +1711,15 @@ void Viewport::updateOverlay()
             }
         }
 
+        if (snap.valid && snap.hasReference) {
+            const int axis = wb::worldAxisOfDirection(snap.point - snap.referencePoint);
+            const glm::vec3 refColor =
+                axis >= 0 ? axisColor(wb::Vec3(axis == 0 ? 1.0 : 0.0, axis == 1 ? 1.0 : 0.0,
+                                               axis == 2 ? 1.0 : 0.0))
+                          : glm::vec3(0.58f, 0.32f, 0.74f);
+            appendDashedLine(snap.referencePoint, snap.point, refColor);
+        }
+
         if (snap.valid) {
             // Edge-related snaps use a filled camera-facing circle: green
             // endpoints, blue midpoints, and red points elsewhere along an

@@ -898,6 +898,92 @@ void rectangleFillsATiltedOpening()
     checkValid(document, "after filling a tilted opening with the rectangle tool");
 }
 
+/// Drawing along an edge or axis snaps to a point directly aligned along a
+/// world axis with an existing vertex (such as a 50 mm mark on the edge below)
+/// and records that vertex as the reference for the dotted alignment line.
+void edgeSnapAlignsWithVertexBelow()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    camera.setViewport(1280, 800);
+    camera.setTarget(wb::Vec3(0.2, 0.2, 0.2));
+    camera.setDistance(1.2);
+
+    check(document.addFace({{0.0, 0.0, 0.0}, {0.4, 0.0, 0.0}, {0.4, 0.4, 0.0}, {0.0, 0.4, 0.0}}),
+          "400 mm base is built");
+    check(document.extrudeFace(0, 0.4) >= 0, "400 mm cube is extruded");
+
+    // Draw a 50 mm line along the bottom front edge, leaving a vertex at x = 0.05.
+    check(document.addEdge({0.0, 0.0, 0.0}, {0.05, 0.0, 0.0}),
+          "50 mm segment is drawn on the bottom edge");
+
+    // Start drawing along the parallel top front edge from (0, 0, 0.4).
+    const wb::Vec3 anchor(0.0, 0.0, 0.4);
+    wb::LineTool line(document);
+    line.activate();
+    check(!line.click(queryAt(camera, document, anchor, 10.0)),
+          "top corner anchors the line tool");
+
+    // Hover slightly past 50 mm on the top edge (within snap tolerance of x = 0.05).
+    const wb::InferQuery near50 = queryAt(camera, document, wb::Vec3(0.052, 0.0, 0.4), 10.0);
+    line.hover(near50);
+    check(line.snap().valid, "hovering near 50 mm produces a snap");
+    check(line.snap().kind == wb::SnapKind::Intersection,
+          "the snap refines to an Intersection with the vertex below");
+    check(glm::distance(line.snap().point, wb::Vec3(0.05, 0.0, 0.4)) < 1e-6,
+          "the snap lands at exactly 50 mm on the top edge");
+    check(line.snap().hasReference &&
+              glm::distance(line.snap().referencePoint, wb::Vec3(0.05, 0.0, 0.0)) < 1e-6,
+          "the snap carries the 50 mm vertex below as its dotted-line reference");
+}
+
+/// Extruding a 40x40 face split off the side of a 40x40x100 mm pillar merges
+/// the coplanar seams into one undivided L-shaped solid (8 faces), while
+/// extruding with Ctrl (asNew = true) keeps it divided.
+void pushPullSplitSideFormsUndividedL()
+{
+    wb::Document document;
+    check(document.addFace({{0.0, 0.0, 0.0}, {0.04, 0.0, 0.0}, {0.04, 0.04, 0.0}, {0.0, 0.04, 0.0}}),
+          "40x40 base is built");
+    check(document.extrudeFace(0, 0.1) >= 0, "100 mm pillar is extruded");
+    check(document.addEdge({0.0, 0.0, 0.06}, {0.04, 0.0, 0.06}),
+          "front face is split 40 mm down from the top");
+
+    int upper = -1;
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        if (document.mesh().faceNormal(face).y < -0.99 &&
+            document.mesh().faceCenter(face).z > 0.07) {
+            upper = face;
+            break;
+        }
+    }
+    check(upper >= 0, "the upper 40x40 side face is found");
+    if (upper < 0) return;
+
+    check(document.extrudeFace(upper, 0.04, false) >= 0,
+          "ordinary push/pull extrudes the upper 40x40 face");
+    check(document.mesh().faceCount() == 8,
+          "the L-shaped solid has eight undivided faces, got " +
+              std::to_string(document.mesh().faceCount()));
+    checkValid(document, "after ordinary push/pull into an L-shaped solid");
+
+    check(document.undo(), "undo restores the split pillar");
+    int upperAgain = -1;
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        if (document.mesh().faceNormal(face).y < -0.99 &&
+            document.mesh().faceCenter(face).z > 0.07) {
+            upperAgain = face;
+            break;
+        }
+    }
+    check(upperAgain >= 0 && document.extrudeFace(upperAgain, 0.04, true) >= 0,
+          "Ctrl push/pull (asNew) extrudes as a separate divided piece");
+    check(document.mesh().faceCount() > 8,
+          "Ctrl push/pull keeps the dividing lines, got " +
+              std::to_string(document.mesh().faceCount()));
+    checkValid(document, "after Ctrl push/pull on the split side face");
+}
+
 /// A circle drawn in the middle of a table top splits the top into a ring and
 /// a disc; the disc is its own face, selectable and pushable.
 void circleOnAFaceIsItsOwnFace()
@@ -2282,8 +2368,9 @@ void pushPullOnHalfADividedTop()
     // into the top of a step: the figure stays one solid and no new object is
     // created.
     check(tool.applyDistance(0.5), "the half extrudes into a step");
-    check(document.mesh().faceCount() == 11, "four walls and a cap replace the half, got " +
-                                                std::to_string(document.mesh().faceCount()));
+    check(document.mesh().faceCount() == 8,
+          "coplanar seams heal into an eight-face step, got " +
+              std::to_string(document.mesh().faceCount()));
 
     int flatTop = 0;
     double highest = 0.0;
@@ -2354,8 +2441,8 @@ void pushPullPassesTheStep()
     check(near(highest, 1.6, 1e-9), "nothing rises higher than the pushed cap");
 
     check(document.undo(), "the passed push is one undo step");
-    check(document.mesh().faceCount() == 11, "undo puts the step back, got " +
-                                                 std::to_string(document.mesh().faceCount()));
+    check(document.mesh().faceCount() == 8, "undo puts the step back, got " +
+                                                std::to_string(document.mesh().faceCount()));
 }
 
 /// Pushing the other half of a divided top to the height of an existing step
@@ -2380,8 +2467,9 @@ void pushPullMeetsTheStep()
     check(left >= 0, "the left half is found");
     if (left < 0) return;
     check(document.extrudeFace(left, 0.5) >= 0, "the left half becomes a step");
-    check(document.mesh().faceCount() == 11, "four walls and a cap replace the half, got " +
-                                                std::to_string(document.mesh().faceCount()));
+    check(document.mesh().faceCount() == 8,
+          "coplanar seams heal into an eight-face step, got " +
+              std::to_string(document.mesh().faceCount()));
 
     int right = -1;
     for (int face = 0; face < document.mesh().faceCount(); ++face) {
@@ -2399,8 +2487,8 @@ void pushPullMeetsTheStep()
     check(tool.applyDistance(0.5), "the right half pushes up to the step's height");
     checkValid(document, "after a push that meets the step");
 
-    check(document.mesh().faceCount() == 9,
-          "the dividing wall is gone and the caps joined, got " +
+    check(document.mesh().faceCount() == 6,
+          "the dividing wall is gone and the box is whole again, got " +
               std::to_string(document.mesh().faceCount()));
 
     int tops = 0;
@@ -2433,7 +2521,7 @@ void pushPullMeetsTheStep()
     check(near(highest, 1.5, 1e-9), "the solid is half a metre taller everywhere");
 
     check(document.undo(), "the meeting push is one undo step");
-    check(document.mesh().faceCount() == 11, "undo puts the step back");
+    check(document.mesh().faceCount() == 8, "undo puts the step back");
 }
 
 void ctrlPushBuildsANewVolume()
@@ -6567,6 +6655,8 @@ int main()
     erasingAFaceKeepsItsBorder();
     boxSelectDeletesObjectWithItsBorder();
     rectangleFillsATiltedOpening();
+    edgeSnapAlignsWithVertexBelow();
+    pushPullSplitSideFormsUndividedL();
     circleOnAFaceIsItsOwnFace();
     eraserErasesAGuideInFrontOfAFace();
     aMoveLandsOnAFace();

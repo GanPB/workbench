@@ -3908,15 +3908,18 @@ int Mesh::extrudeFaceStep(int face, double distance, PushPullRefusal* refusal)
         holes.push_back(std::move(all));
         faceIds.push_back(faces_[other].id);
     }
+    std::vector<std::pair<Vec3, Vec3>> baseSegments;
     for (std::size_t li = 0; li < stepLoops.size(); ++li) {
         const int count = static_cast<int>(stepLoops[li].size());
         for (int i = 0; i < count; ++i) {
             const int j = (i + 1) % count;
-            loops.push_back({stepLoops[li][static_cast<std::size_t>(i)],
-                             stepLoops[li][static_cast<std::size_t>(j)], topLoops[li][static_cast<std::size_t>(j)],
+            const int a = stepLoops[li][static_cast<std::size_t>(i)];
+            const int b = stepLoops[li][static_cast<std::size_t>(j)];
+            loops.push_back({a, b, topLoops[li][static_cast<std::size_t>(j)],
                              topLoops[li][static_cast<std::size_t>(i)]});
             holes.push_back({});
             faceIds.push_back(nextFaceId_++);
+            baseSegments.emplace_back(vertices_[a].position, vertices_[b].position);
         }
     }
     loops.push_back(topLoops.front());
@@ -3924,9 +3927,55 @@ int Mesh::extrudeFaceStep(int face, double distance, PushPullRefusal* refusal)
         std::vector<std::vector<int>>(topLoops.begin() + 1, topLoops.end()));
     faceIds.push_back(faceId);
 
-    const int capIndex = static_cast<int>(loops.size()) - 1;
     if (!rebuildFromLoops(loops, faceIds, &holes)) return refuse(PushPullRefusal::RebuildFailed);
-    return capIndex;
+
+    // Dissolve coplanar seams where a new step wall extends flush with an
+    // existing face (for example, pushing out part of a split side face to
+    // form an L-shaped solid without dividing lines at the 90-degree joint).
+    const auto findVertexNear = [this](const Vec3& p) {
+        for (int v = 0; v < vertexCount(); ++v) {
+            if (glm::distance(vertices_[v].position, p) <= kWeldTolerance) return v;
+        }
+        return -1;
+    };
+    for (const auto& [posA, posB] : baseSegments) {
+        int seam = -1;
+        for (int h = 0; h < halfEdgeCount(); ++h) {
+            const HalfEdge& edge = halfEdges_[h];
+            if (edge.twin < 0 || edge.origin < 0 || edge.next < 0) continue;
+            const int dest = halfEdges_[edge.next].origin;
+            if (dest < 0) continue;
+            const Vec3& p0 = vertices_[edge.origin].position;
+            const Vec3& p1 = vertices_[dest].position;
+            const bool match = (glm::distance(p0, posA) <= kWeldTolerance &&
+                                glm::distance(p1, posB) <= kWeldTolerance) ||
+                               (glm::distance(p0, posB) <= kWeldTolerance &&
+                                glm::distance(p1, posA) <= kWeldTolerance);
+            if (!match) continue;
+            seam = h;
+            break;
+        }
+        if (seam < 0) continue;
+
+        const int faceA = halfEdges_[seam].face;
+        const int faceB = halfEdges_[halfEdges_[seam].twin].face;
+        if (faceA < 0 || faceB < 0 || faceA == faceB) continue;
+        const Vec3 normalA = faces_[faceA].normal;
+        const Vec3 normalB = faces_[faceB].normal;
+        if (glm::dot(normalA, normalB) <= 1.0 - 1e-9) continue;
+        const Vec3 originA = vertices_[halfEdges_[faces_[faceA].halfEdge].origin].position;
+        const Vec3 originB = vertices_[halfEdges_[faces_[faceB].halfEdge].origin].position;
+        if (std::abs(glm::dot(normalA, originB - originA)) > 1e-7) continue;
+
+        if (eraseEdge(seam)) {
+            const int va = findVertexNear(posA);
+            if (va >= 0) eraseSplitVertex(va);
+            const int vb = findVertexNear(posB);
+            if (vb >= 0) eraseSplitVertex(vb);
+        }
+    }
+
+    return faceIndexById(faceId);
 }
 
 bool Mesh::moveFaceAlongNormal(int face, double distance)

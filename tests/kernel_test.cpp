@@ -536,7 +536,8 @@ void testSplitSidePushDoesNotOverlapBottom()
     checkValid(box, "after refusing an overlapping split-side push");
 
     check(box.extrudeFace(half, 0.5) >= 0, "an outward split-side push still works");
-    check(box.faceCount() == 11, "the outward push builds a step on the wall, got " + topology(box));
+    check(box.faceCount() == 8, "the outward push heals coplanar seams into an L-shaped solid, got " +
+                                    topology(box));
     checkValid(box, "after an outward split-side push");
 }
 
@@ -589,7 +590,8 @@ void testPushOnHalfADividedTopBecomesAStep()
     const int halfId = mesh.faceId(half);
     const int cap = mesh.extrudeFace(half, 0.2);
     check(cap >= 0, "the split top half rises into the top of a step");
-    check(mesh.faceCount() == 11, "four walls and a cap replace the half, got " + topology(mesh));
+    check(mesh.faceCount() == 8,
+          "coplanar seams heal so the stepped box has eight faces, got " + topology(mesh));
     check(mesh.faceId(cap) == halfId,
           "the step's top keeps the half's identity, so its colour and group travel with it");
 
@@ -600,23 +602,22 @@ void testPushOnHalfADividedTopBecomesAStep()
           "the stepped solid encloses the box and the raised half, got " +
               std::to_string(volumeOf(wb::triangulate(mesh))));
 
-    // Pushing a wall of the step grows it in place instead of standing another
-    // volume beside it.
+    // Pushing the unified L-shaped front wall grows it in place instead of
+    // standing another volume beside it.
     int side = -1;
     for (int face = 0; face < mesh.faceCount(); ++face) {
-        const wb::Vec3 centre = mesh.faceCenter(face);
-        if (mesh.faceNormal(face).y < -0.99 && centre.x < 1.0 && centre.z > 1.0) {
+        if (mesh.faceNormal(face).y < -0.99) {
             side = face;
             break;
         }
     }
-    check(side >= 0, "a wall of the step is found");
+    check(side >= 0, "the unified L-shaped front wall of the step is found");
     if (side < 0) return;
 
     const int beforeSidePush = mesh.faceCount();
-    check(mesh.extrudeFace(side, 0.2) >= 0, "a wall of the step can be pushed");
-    check(mesh.faceCount() == beforeSidePush - 1 + 5,
-          "the step grows by four walls and a cap, got " + topology(mesh));
+    check(mesh.extrudeFace(side, 0.2) >= 0, "the front wall of the step can be pushed");
+    check(mesh.faceCount() == beforeSidePush,
+          "pushing the unified front wall keeps eight faces, got " + topology(mesh));
     checkValid(mesh, "after pushing a wall of a step");
 }
 
@@ -758,8 +759,8 @@ void testExtrudeChainStandsVolumesApart()
 
     const int beforeSecond = mesh.faceCount();
     check(mesh.extrudeFace(side, 0.2, false) >= 0, "a plain push on that side grows the volume");
-    check(mesh.faceCount() == beforeSecond - 1 + 5,
-          "four walls and a cap replace the side, got " + topology(mesh));
+    check(mesh.faceCount() == beforeSecond + 1,
+          "coplanar seams heal and the overhang wall is added, got " + topology(mesh));
     check(near(mesh.faceCenter(half).z, floorCentre.z, 1e-9),
           "the face the volume stands on stays where it was");
     checkValid(mesh, "after extruding a side of a detached volume");
@@ -1560,8 +1561,9 @@ void testRingTopPushesIntoCollar()
     check(collar >= 0, "the ring pulls up into a collar");
     check(freeHalfEdges(mesh) == 0, "the collar leaves no free rim, free half-edges = " +
                                         std::to_string(freeHalfEdges(mesh)));
-    check(mesh.faceCount() == 15, "the collar adds eight walls and a cap, got " +
-                                      topology(mesh));
+    check(mesh.faceCount() == 11,
+          "the collar heals its flush outer seams and keeps eleven faces, got " +
+              topology(mesh));
     check(near(volumeOf(wb::triangulate(mesh)), baseVolume + 15.0 * 0.5, 1e-6),
           "the collar adds a ring of 15 m2 raised 0.5 m, got " +
               std::to_string(volumeOf(wb::triangulate(mesh))));

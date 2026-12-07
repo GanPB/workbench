@@ -2,6 +2,30 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 221 — point-axis alignment inference and unified L-shaped push/pull
+
+- **Axis alignment with existing vertices/points:** `wb::infer` now checks when an `OnEdge` or
+  `Axis` snap aligns along another world axis with any existing mesh vertex, stand-alone point,
+  or loose-line endpoint (for example, a 50 mm vertex on a bottom edge directly below a parallel
+  top edge). When within snap tolerance, it snaps to the exact intersection (`SnapKind::Intersection`
+  for `OnEdge`, or refined `SnapKind::Axis`), and `SnapHit::hasReference` / `referencePoint` carry
+  the aligned point so `Viewport::updateOverlay` draws the dotted axis-colored alignment line
+  between them.
+- **Unified push/pull steps without Ctrl:** `Mesh::extrudeFaceStep` now dissolves coplanar base
+  seams where a newly extruded step wall extends flush with an existing face (via `eraseEdge` and
+  `eraseSplitVertex`), so pushing out part of a split side face forms an undivided L-shaped solid
+  (8 faces) while holding Ctrl (`asNew = true`) still keeps the dividing lines.
+- **Select tool edge reach:** widened `kSelectOnEdgePixels` (4 -> 7 px) and
+  `kSelectReachFloorPixels` (1 -> 2 px) in `src/tools/tools.cpp` so edges are easier to hover and
+  click when over a face.
+
+**Verified:** build clean, no warnings; `ctest -E render_smoke` **8/8** (`render_smoke` fails in
+this headless environment without an X display). Added `tools_test::edgeSnapAlignsWithVertexBelow`
+and `tools_test::pushPullSplitSideFormsUndividedL`; updated stepped-solid face-count expectations in
+`kernel_test` and `tools_test` where coplanar seams now heal.
+
+**Limits:** not judged on a display; `render_smoke` requires an X connection (`xvfb-run -a`).
+
 ## Session 220 — box-select border deletion and tilted rectangle openings
 
 - **Box-selecting and deleting an object left its border:** Two gaps combined after Session 219's
