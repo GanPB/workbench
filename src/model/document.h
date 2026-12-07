@@ -108,6 +108,28 @@ struct Material {
     bool operator!=(const Material& other) const { return !(*this == other); }
 };
 
+/// Stable ids of the entities an edit is about. Faces and mesh edges are held
+/// by their stable ids because an edit can renumber the arrays; points, drawn
+/// lines, labels and guides are held by index, because nothing before them is
+/// removed during the edit. Used to remap the selection after a topology
+/// change, and by the eraser's drag to collect everything it has marked into a
+/// single undo step.
+struct SelectionIds {
+    std::vector<int> faces;
+    std::vector<int> edges;
+    std::vector<int> vertices;
+    std::vector<int> points;
+    std::vector<int> segments;
+    std::vector<int> texts;
+    std::vector<int> guides;
+
+    bool empty() const
+    {
+        return faces.empty() && edges.empty() && vertices.empty() && points.empty() &&
+               segments.empty() && texts.empty() && guides.empty();
+    }
+};
+
 /// The model: owns the mesh and records every change with a revision number so
 /// the viewport can rebuild its buffers only when something actually moved.
 class Document {
@@ -215,6 +237,12 @@ public:
     /// vertex with no seam through it is a corner, and takes its faces with it.
     bool deleteSelection();
 
+    /// Eraser on a set of entities, as one undo step. The drag eraser collects
+    /// everything its stroke crosses and removes it at once, so the whole drag
+    /// is a single undo. A removed face leaves the border it used on its own as
+    /// a drawn edge, so a wireframe is still there to draw on again.
+    bool deleteEntities(const SelectionIds& ids);
+
     /// Copies selected faces by `delta` in one undoable edit. The copies are
     /// independent topology and become the new selection.
     bool copyFaces(const std::vector<int>& faces, const Vec3& delta);
@@ -318,17 +346,6 @@ private:
         int nextComponentId = 1;
     };
 
-    /// Stable ids of the selected entities. Used to remap the selection after
-    /// a topology-changing edit, because the array indices may move.
-    struct SelectionIds {
-        std::vector<int> faces;
-        std::vector<int> edges;
-        std::vector<int> vertices;
-        std::vector<int> points;
-        std::vector<int> segments;
-        std::vector<int> guides;
-    };
-
     /// History is bounded by steps and by memory. Whole-model snapshots are
     /// cheap at sketch scale, but at tens of thousands of faces one step is
     /// tens of megabytes, so the oldest are dropped until the stack fits.
@@ -364,6 +381,17 @@ private:
 
     /// The point snapped onto the nearest existing vertex, or `point` itself.
     Vec3 snap(const Vec3& point) const;
+
+    /// The outer and opening boundaries of `face`, as world-space segments,
+    /// captured before the face is removed so its border can be kept.
+    std::vector<Segment> faceBorderSegments(int face) const;
+    /// Appends every border segment that no face uses any more to the drawn
+    /// lines, once each. This is what leaves the outline of an erased face
+    /// behind on the canvas.
+    void keepFaceBorder(const std::vector<Segment>& border);
+    /// Drops drawn lines that are now edges of a face, so a face redrawn over
+    /// its own kept border does not draw every edge twice.
+    void consumeLooseEdgesUnderFaces();
 
     /// The boundary vertex of `face` at `point`, splitting the containing edge
     /// first when the point sits inside one. Returns -1 when `point` is not on

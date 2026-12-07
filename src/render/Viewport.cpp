@@ -875,6 +875,7 @@ void Viewport::resetToolActions()
     // A scale handle drag is part of a tool action; abandoning the action must
     // also drop the drag, or the next mouse move keeps feeding a dead handle.
     draggingScaleHandle_ = false;
+    erasing_ = false;
     axisLock_ = -1;
     hoverSnap_ = wb::SnapHit{};
     snapLabelTimer_.stop();
@@ -921,8 +922,9 @@ std::vector<int> Viewport::hoverFaces() const
     }
     else if (tool_ == ToolKind::Offset)
         add(offsetTool_.highlightFace());
-    else if (tool_ == ToolKind::Eraser)
-        add(eraserTool_.highlightFace());
+    else if (tool_ == ToolKind::Eraser) {
+        for (int face : eraserTool_.highlightFaces()) add(face);
+    }
     else if (tool_ == ToolKind::Paint)
         add(paintTool_.highlightFace());
 
@@ -1156,6 +1158,7 @@ bool Viewport::toolHasPendingAction() const
         case ToolKind::Scale: return scaleTool_.hasPivot();
         case ToolKind::TapeMeasure: return tapeTool_.hasStart();
         case ToolKind::Text: return textTool_.hasAnchor();
+        case ToolKind::Eraser: return eraserTool_.stroking();
         default: return false;
     }
 }
@@ -2280,6 +2283,20 @@ void Viewport::mousePressEvent(QMouseEvent* event)
         }
     }
 
+    // The eraser is a drag: the press starts marking, the moves add to the
+    // marks, and the release removes everything marked in one undo step. A
+    // plain click is a stroke that only ever marked one thing.
+    if (event->button() == Qt::LeftButton && tool_ == ToolKind::Eraser) {
+        erasing_ = true;
+        eraserTool_.beginStroke(inferQueryAt(event->position()));
+        updateHighlight();
+        updateOverlay();
+        emitToolStatus();
+        update();
+        event->accept();
+        return;
+    }
+
     // Selection decides on release: a short press is a click, a drag is a box.
     if (event->button() == Qt::LeftButton && tool_ == ToolKind::Select) {
         setFocus();
@@ -2294,6 +2311,7 @@ void Viewport::mousePressEvent(QMouseEvent* event)
     }
 
     if (event->button() == Qt::LeftButton && tool_ != ToolKind::None) {
+        toolPressPosition_ = event->position();
         const wb::InferQuery query = inferQueryAt(event->position());
         if (tool_ == ToolKind::PushPull)
             pushPullTool_.setCreateNew(event->modifiers().testFlag(Qt::ControlModifier));
@@ -2414,6 +2432,16 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
+    if (erasing_ && tool_ == ToolKind::Eraser) {
+        eraserTool_.strokeTo(inferQueryAt(event->position()));
+        updateHighlight();
+        updateOverlay();
+        emitToolStatus();
+        update();
+        event->accept();
+        return;
+    }
+
     if (selecting_ && tool_ == ToolKind::Select) {
         boxCurrent_ = event->position();
         if (!boxSelecting_ && (boxCurrent_ - boxStart_).manhattanLength() > 4)
@@ -2445,6 +2473,32 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
 
 void Viewport::mouseReleaseEvent(QMouseEvent* event)
 {
+    // A circle or polygon is usually drawn with a press, a drag and a release,
+    // as well as with two clicks. The second press commits, but a drag ends with
+    // the button coming up; without this the release left only the preview on
+    // screen — a circle that looked drawn but had never become a face. The arc's
+    // end point works the same way, so a drag sets the chord.
+    const bool pointerDragged =
+        (event->position() - toolPressPosition_).manhattanLength() > 4.0;
+    if (event->button() == Qt::LeftButton && pointerDragged &&
+        (tool_ == ToolKind::Circle || tool_ == ToolKind::Polygon || tool_ == ToolKind::Arc)) {
+        const wb::InferQuery query = inferQueryAt(event->position());
+        bool changed = false;
+        if (tool_ == ToolKind::Circle && circleTool_.hasCentre())
+            changed = circleTool_.click(query);
+        else if (tool_ == ToolKind::Polygon && polygonTool_.hasCentre())
+            changed = polygonTool_.click(query);
+        else if (tool_ == ToolKind::Arc && arcTool_.hasStart() && !arcTool_.hasEnd())
+            changed = arcTool_.click(query);
+        if (changed) rebuildModel();
+        updateHighlight();
+        updateOverlay();
+        emitToolStatus();
+        update();
+        event->accept();
+        return;
+    }
+
     // A text click decides on release, like a selection: the second click has
     // already placed the far end of the line, and the box opens over it.
     if (event->button() == Qt::LeftButton && tool_ == ToolKind::Text && textAwaitingEditor_) {
@@ -2460,6 +2514,17 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
     if (event->button() == Qt::LeftButton && draggingScaleHandle_) {
         draggingScaleHandle_ = false;
         if (scaleTool_.commitHandle()) rebuildModel();
+        updateHighlight();
+        updateOverlay();
+        emitToolStatus();
+        update();
+        event->accept();
+        return;
+    }
+
+    if (event->button() == Qt::LeftButton && erasing_ && tool_ == ToolKind::Eraser) {
+        erasing_ = false;
+        if (eraserTool_.endStroke()) rebuildModel();
         updateHighlight();
         updateOverlay();
         emitToolStatus();

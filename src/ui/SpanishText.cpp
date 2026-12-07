@@ -601,9 +601,8 @@ const Entry kSpanish[] = {
      "Mover %1 - haz clic en el punto de destino, escribe una distancia o mantén Ctrl para "
      "bajar del suelo",
      nullptr},
-    {"Eraser: click a face, edge, drawn line, point, or label to remove it",
-     "Borrador: haz clic en una cara, arista, línea dibujada, punto o etiqueta para quitarlo",
-     nullptr},
+    {"Eraser: click or drag across geometry to remove it",
+     "Borrador: haz clic o arrastra sobre la geometría para quitarla", nullptr},
     {"%1: radius %2 - type a new radius to resize the last one",
      "%1: radio %2 - escribe un nuevo radio para cambiar el tamaño del último", nullptr},
     {"%1: click the centre", "%1: haz clic en el centro", nullptr},

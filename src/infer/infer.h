@@ -111,6 +111,13 @@ int pickEdge(const Mesh& mesh, const Camera& camera, const glm::dvec2& screen,
 int pickSegment(const std::vector<Segment>& segments, const Camera& camera,
                 const glm::dvec2& screen, double tolerancePixels = 10.0);
 
+/// Picks the nearest tape-measure guide within `tolerancePixels`, or -1. A
+/// guide is drawn as an infinite line through its two measured points, so it is
+/// picked along that whole line rather than only between the points; otherwise
+/// the long line on screen was only selectable in its middle.
+int pickGuide(const std::vector<Segment>& guides, const Camera& camera,
+              const glm::dvec2& screen, double tolerancePixels = 10.0);
+
 /// True when a face lies between the eye and `point`, so the point is hidden
 /// from this view. Picking uses it to ignore geometry behind surfaces; x-ray
 /// drawing turns it off, because then looking through them is the point.

@@ -664,10 +664,15 @@ void eraserRemovesGeometry()
     check(eraser.highlightFace() == 0, "the face under the cursor is highlighted");
     check(eraser.click(queryAt(camera, document, wb::Vec3(2.0, 1.5, 0.0))),
           "clicking erases the face");
-    check(document.empty(), "the document is empty");
+    check(document.mesh().faceCount() == 0, "the face is gone");
+    // A face takes only its surface; its border stays as drawn lines, so the
+    // outline is still there to draw on again.
+    check(document.looseEdges().size() == 4, "its four border lines are left, got " +
+                                                 std::to_string(document.looseEdges().size()));
 
     check(document.undo(), "the erase is undoable");
-    check(document.mesh().faceCount() == 1, "undo brings the face back");
+    check(document.mesh().faceCount() == 1 && document.looseEdges().empty(),
+          "undo brings the face back without the kept border");
 
     // A line drawn in empty space can be erased too.
     document.addEdge(wb::Vec3(9.0, 0.0, 0.0), wb::Vec3(11.0, 0.0, 0.0));
@@ -687,6 +692,138 @@ void eraserRemovesGeometry()
     check(!eraser.click(queryAt(camera, document, wb::Vec3(-30.0, -30.0, 0.0))),
           "clicking empty space does nothing");
     check(document.revision() == revision, "and changes nothing");
+}
+
+/// A tape-measure guide is drawn as an infinite line, so it must be selectable
+/// along that whole line, not only between the two measured points.
+void guideIsSelectableAlongItsWholeLine()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    document.addGuide(wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.0, 0.0, 0.0));
+
+    // Well past the measured end; only the drawn extension reaches here.
+    const wb::InferQuery query = queryAt(camera, document, wb::Vec3(5.0, 0.0, 0.0), 8.0);
+    wb::SelectTool select(document);
+    select.activate();
+    select.hover(query);
+    check(select.hoveredKind() == wb::SelectionKind::Guide,
+          "the extension of a guide is selectable too");
+    check(select.hoveredGuide() == 0, "the guide itself is what was picked");
+
+    wb::EraserTool eraser(document);
+    eraser.activate();
+    eraser.hover(query);
+    check(eraser.hoveredGuide() == 0, "the eraser also reaches the drawn extension");
+}
+
+/// A drag with the eraser marks everything it crosses and removes it on
+/// release as one undo step.
+void eraserDragMarksAndDeletesItsWholePath()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    document.addEdge(wb::Vec3(9.0, 0.0, 0.0), wb::Vec3(11.0, 0.0, 0.0));
+    document.addEdge(wb::Vec3(9.0, 2.0, 0.0), wb::Vec3(11.0, 2.0, 0.0));
+
+    wb::EraserTool eraser(document);
+    eraser.activate();
+    eraser.beginStroke(queryAt(camera, document, wb::Vec3(10.0, 0.0, 0.0), 8.0));
+    check(eraser.stroking(), "the press starts a stroke");
+    check(eraser.previewLines().size() == 2, "the first crossed line is marked");
+    eraser.strokeTo(queryAt(camera, document, wb::Vec3(10.0, 2.0, 0.0), 8.0));
+    check(eraser.previewLines().size() == 4, "both crossed lines are marked");
+    check(document.looseEdges().size() == 2, "nothing is removed before the release");
+
+    check(eraser.endStroke(), "the release removes everything marked");
+    check(document.looseEdges().empty(), "both lines are gone");
+    check(document.undo(), "the whole drag is one undo step");
+    check(document.looseEdges().size() == 2, "undo brings both lines back");
+    checkValid(document, "after a drag erase and its undo");
+}
+
+/// Deleting a face leaves the border it used on its own, and drawing that face
+/// back consumes the border rather than stacking a second copy on it.
+void erasingAFaceKeepsItsBorder()
+{
+    wb::Document document;
+    const std::vector<wb::Vec3> square = {wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                                          wb::Vec3(4.0, 3.0, 0.0), wb::Vec3(0.0, 3.0, 0.0)};
+    check(document.addFace(square), "the face is built");
+
+    check(document.eraseFace(0), "the face is erased");
+    check(document.mesh().faceCount() == 0, "the surface is gone");
+    check(document.looseEdges().size() == 4, "its four borders stay, got " +
+                                                 std::to_string(document.looseEdges().size()));
+
+    check(document.addFace(square), "the face is drawn again");
+    check(document.mesh().faceCount() == 1, "the face is back");
+    check(document.looseEdges().empty(),
+          "the drawn face took its border, got " +
+              std::to_string(document.looseEdges().size()) + " spare lines");
+    checkValid(document, "after a face is erased and redrawn");
+
+    // Two faces of a cube taken together: every border either belongs to a
+    // remaining face or is the one edge the two deleted faces shared, which is
+    // kept as a drawn line.
+    wb::Document box;
+    check(box.addFace(square), "the cube's base is built");
+    check(box.extrudeFace(0, 2.0) >= 0, "the base becomes a cube");
+    const auto findFace = [&box](const wb::Vec3& normal, double height) {
+        for (int face = 0; face < box.mesh().faceCount(); ++face) {
+            if (glm::dot(box.mesh().faceNormal(face), normal) > 0.9 &&
+                std::abs(box.mesh().faceCenter(face).z - height) < 1e-9)
+                return face;
+        }
+        return -1;
+    };
+    const int top = findFace({0.0, 0.0, 1.0}, 2.0);
+    check(top >= 0 && box.eraseFace(top), "the top face is erased");
+    const int front = findFace({0.0, -1.0, 0.0}, 1.0);
+    check(front >= 0 && box.eraseFace(front), "the front face is erased");
+    check(box.mesh().faceCount() == 4, "the other four faces remain");
+    check(box.looseEdges().size() == 1,
+          "only the edge the two deleted faces shared is left loose, got " +
+              std::to_string(box.looseEdges().size()));
+    checkValid(box, "after two faces of a cube are erased");
+}
+
+/// A circle drawn in the middle of a table top splits the top into a ring and
+/// a disc; the disc is its own face, selectable and pushable.
+void circleOnAFaceIsItsOwnFace()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    document.addFace({{0.0, 0.0, 0.0}, {4.0, 0.0, 0.0}, {4.0, 4.0, 0.0}, {0.0, 4.0, 0.0}});
+    document.extrudeFace(0, 2.0);
+
+    wb::CircleTool circle(document, 24, "Circle");
+    circle.activate();
+    circle.click(queryAt(camera, document, wb::Vec3(2.0, 2.0, 2.0)));
+    check(circle.applyRadius(0.6), "the circle commits on the table top");
+    check(document.mesh().faceCount() == 7, "the top is a ring plus the disc");
+
+    glm::dvec2 centre;
+    check(camera.project(wb::Vec3(2.0, 2.0, 2.0), centre), "the disc centre projects");
+    const int disc = wb::pickFace(document.mesh(), camera, centre);
+    check(disc >= 0, "the disc is its own face");
+
+    wb::SelectTool select(document);
+    select.activate();
+    select.hover(queryAt(camera, document, wb::Vec3(2.0, 2.0, 2.0), 10.0));
+    check(select.hoveredKind() == wb::SelectionKind::Face && select.hoveredFace() == disc,
+          "the select tool takes the disc, not the ring around it");
+    select.click(queryAt(camera, document, wb::Vec3(2.0, 2.0, 2.0), 10.0), false);
+    check(document.selection().faces.size() == 1 && document.selection().faces.front() == disc,
+          "clicking selects exactly the disc");
+
+    wb::PushPullTool push(document);
+    push.activate();
+    push.hover(queryAt(camera, document, wb::Vec3(2.0, 2.0, 2.0)));
+    check(push.hoveredFace() == disc, "push/pull takes the disc");
+    push.click(queryAt(camera, document, wb::Vec3(2.0, 2.0, 2.0)));
+    check(push.applyDistance(0.4), "the disc can be push/pulled on its own");
+    checkValid(document, "after pushing a circle inside a face");
 }
 
 void circleAndPolygon()
@@ -3648,7 +3785,8 @@ void filletToolRoundsAnEdge()
     wb::InferQuery query = queryAt(camera, document, edgeMid, 8.0);
     tool.hover(query);
     check(tool.hoveredEdge() >= 0, "the vertical corner edge is hovered");
-    check(tool.previewLines().size() == 2, "the hovered edge preview is shown");
+    check(tool.previewLines().size() > 2,
+          "hovering shows the rounded fillet, not just the edge");
 
     check(!tool.click(query), "first click selects edge without modifying the model");
     check(tool.hasEdge(), "edge is selected for filleting");
@@ -4178,8 +4316,11 @@ void drawnLinesCanBeSelectedAndDeleted()
     check(mixed.selection().faces.size() == 1 && mixed.selection().segments.size() == 1,
           "the selection holds both");
     check(mixed.deleteSelection(), "Delete removes both kinds at once");
-    check(mixed.looseEdges().empty() && mixed.mesh().faceCount() == 0,
-          "the line and the face are gone");
+    check(mixed.mesh().faceCount() == 0, "the line and the face are gone");
+    // The face's border stays behind as four drawn lines; the extra line the
+    // selection removed is gone with it.
+    check(mixed.looseEdges().size() == 4, "the face's border is kept, got " +
+                                               std::to_string(mixed.looseEdges().size()));
     check(mixed.undo(), "one undo restores both");
     check(mixed.looseEdges().size() == 1 && mixed.mesh().faceCount() == 1,
           "the line and the face are back");
@@ -6311,6 +6452,10 @@ int main()
     crossingShapeSplitsTheFace();
     identityTransformRecordsNothing();
     typedSizeResizesTheLastShape();
+    guideIsSelectableAlongItsWholeLine();
+    eraserDragMarksAndDeletesItsWholePath();
+    erasingAFaceKeepsItsBorder();
+    circleOnAFaceIsItsOwnFace();
     eraserErasesAGuideInFrontOfAFace();
     aMoveLandsOnAFace();
     aRefusedPushSaysWhy();

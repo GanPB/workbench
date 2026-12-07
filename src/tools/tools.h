@@ -605,6 +605,10 @@ private:
     void selectEdge(const InferQuery& query);
     void measure(const InferQuery& query);
     void updatePreview();
+    /// Fills `preview_` with the rounded strip the fillet at `edge` would build
+    /// for `radius`. Shared by the live drag and the hover preview, so hovering
+    /// can show the shape before the edge is even clicked.
+    void buildPreview(int edge, double radius);
 
     Document& document_;
     int hoveredEdge_ = -1;
@@ -850,27 +854,47 @@ public:
     void hover(const InferQuery& query);
     bool click(const InferQuery& query);
 
+    /// A press starts a stroke and a release finishes it. Everything the stroke
+    /// passes over is marked and stays marked until the release removes it all
+    /// as one undo step, so a click is a stroke of one sample.
+    void beginStroke(const InferQuery& query);
+    void strokeTo(const InferQuery& query);
+    bool endStroke();
+    void cancelStroke();
+    bool stroking() const { return stroking_; }
+
     /// The face is only tinted when nothing drawn over it is under the cursor:
     /// erasing an edge, a drawn line, a guide, or a label does not remove the
-    /// face behind it.
+    /// face behind it. During a stroke every marked face is tinted.
     int highlightFace() const {
         return hoveredMeshEdge_ >= 0 || hoveredLooseEdge_ >= 0 || hoveredGuide_ >= 0 ||
                        hoveredText_ >= 0 || hoveredPoint_ >= 0
                    ? -1
                    : hoveredFace_;
     }
+    /// Every face the eraser has marked, plus the one under the pointer, for the
+    /// highlight pass.
+    std::vector<int> highlightFaces() const;
     int hoveredMeshEdge() const { return hoveredMeshEdge_; }
     int hoveredLooseEdge() const { return hoveredLooseEdge_; }
     int hoveredGuide() const { return hoveredGuide_; }
     int hoveredText() const { return hoveredText_; }
     int hoveredPoint() const { return hoveredPoint_; }
-    /// The edge the eraser would remove, drawn like a tool preview so the user
-    /// can see what is about to go before clicking.
+    bool faceMarked(int face) const;
+    bool meshEdgeMarked(int edge) const;
+    bool guideMarked(int guide) const;
+    /// The edges, lines and guides the eraser has marked, drawn like a tool
+    /// preview so the user can see what is about to go before letting go.
     const std::vector<Vec3>& previewLines() const { return preview_; }
     Prompt prompt(Unit unit) const;
 
 private:
     void findTarget(const InferQuery& query);
+    /// Adds the currently hovered target to the stroke's marks.
+    void markCurrent();
+    /// Rebuilds the preview from the marks plus the current hover.
+    void syncPreview();
+    void clearMarks();
 
     Document& document_;
     int hoveredFace_ = -1;
@@ -879,6 +903,17 @@ private:
     int hoveredGuide_ = -1;
     int hoveredText_ = -1;
     int hoveredPoint_ = -1;
+    bool stroking_ = false;
+    bool hasStrokeScreen_ = false;
+    glm::dvec2 lastStrokeScreen_{0.0};
+    std::vector<int> markedFaces_;
+    std::vector<int> markedMeshEdges_;
+    std::vector<int> markedLooseEdges_;
+    std::vector<int> markedGuides_;
+    std::vector<int> markedTexts_;
+    std::vector<int> markedPoints_;
+    std::vector<Vec3> markedPreview_;
+    std::vector<Vec3> hoverPreview_;
     std::vector<Vec3> preview_;
 };
 

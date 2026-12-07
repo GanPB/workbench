@@ -2,6 +2,59 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 219 — notes from a user pass: circles, drag-erasing, fillet previews and guide picking
+
+Six notes from a session of ordinary use, and what each turned out to be.
+
+- **A circle drawn with a drag was only a preview.** The Circle and Polygon tools committed on the
+  second press, so the natural press-drag-release left the sampled loop on screen and nothing in
+  the model — it looked like a circle that could not be picked or used. `Viewport` now commits on
+  release while a centre is pending; a release that never left the centre is still refused, so the
+  two-click flow is unchanged. The arc's end point takes the same drag-release path. `ui_test`
+  drives a real press, move and release through the viewport and requires the face to appear and
+  vanish with one undo. The select/push-pull half of the report is covered by
+  `tools_test::circleOnAFaceIsItsOwnFace`: a circle in the middle of a table top leaves a ring and
+  a disc, the disc is what Select and Push/Pull take, and it can be pushed on its own.
+- **The fillet preview.** Hovering an edge showed only that edge. `FilletTool` now previews the
+  rounded strip while the edge is merely hovered, at twelve screen pixels' worth of radius capped
+  at a fifth of the edge; the live drag still sizes it from the pointer. `buildPreview` is shared
+  by both, so the hover cannot show a shape the commit would not build.
+- **Drag-erasing.** The eraser now starts a stroke on press, marks every face, edge, drawn line,
+  point, guide and label the path crosses (sampled every six pixels so a fast drag does not skip
+  objects), and removes the whole mark set on release through the new
+  `Document::deleteEntities`, which is one undo step. Marked faces are tinted with the existing
+  hover pass; marked lines and guides are drawn in the preview colour. A border edge that adjoins
+  a face already marked for removal is skipped, so dragging across a face and over its rim cannot
+  take the wall beside it.
+- **Deleting faces left no border.** A face erased on its own took its four edges with it, so there
+  was nothing left to draw against. `Document::eraseFace` and `deleteEntities` now keep every border
+  segment no remaining face uses, once each, as a drawn line; `keepFaceBorder` does the check and
+  `consumeLooseEdgesUnderFaces` drops those lines when a face is drawn over them, so redrawing the
+  face does not leave a duplicate wireframe. Tests cover erase, redraw, and a two-face delete whose
+  shared edge is the only one left loose.
+- **The tape-measure guide was only pickable between its measured points.** The guide is drawn as
+  an infinite line (`guideReach` is 50 view heights), but selection and the eraser tested the finite
+  stored segment. `wb::pickGuide` tests the projected infinite line, matching what is drawn, and
+  both tools use it. `tools_test::guideIsSelectableAlongItsWholeLine` picks a guide five metres past
+  its measured end.
+- **Scale and arc.** Both already worked in the headless coverage (the handle drag, mirrored handle
+  drag, click-pivot-reference flow, drawn-line scaling, typed arc bulge and the three-click arc on
+  ground and wall); no defect was found and neither was changed apart from the arc release above.
+  If the Scale tool misbehaves in a particular selection, a `.wb` file or the click sequence is
+  still needed. Nothing here was judged on a display.
+
+**Verified:** build clean, no warnings; `ctest` **9/9** in about 4 s, `render_smoke` included (it
+runs offscreen here). New tests: `guideIsSelectableAlongItsWholeLine`,
+`eraserDragMarksAndDeletesItsWholePath`, `erasingAFaceKeepsItsBorder`,
+`circleOnAFaceIsItsOwnFace`, and the circle drag in `ui_test`. Existing expectations that a lone
+face erase empties the document were updated: the face's four borders now remain.
+
+**Limits:** not seen on a display. The fillet hover radius is a screen-sized hint, not a measured
+preference. `consumeLooseEdgesUnderFaces` walks the loose list once per added face but returns
+immediately when there is none, so `perf_test` is unchanged. Drag marks are sampled by screen path,
+so a stroke that wraps around a thin object between samples can still miss it; the eraser also
+still removes a face when a drag merely passes over it, which is its existing single-click rule.
+
 ## Session 218 — the swipe modifiers finish the set, and the row is hidden
 
 Follow-up to 217. The mapping is now the three motions with the base taking one and Shift and Ctrl

@@ -787,6 +787,44 @@ int main(int argc, char** argv)
         }
     }
 
+    // A circle drawn the way most people draw one: press at the centre, drag
+    // out to the rim, release. The release has to commit the face; the second
+    // press alone used to be the only commit, so a drag left a preview on screen
+    // that looked like a circle but was never geometry.
+    {
+        Viewport* canvas = window.viewport();
+        Camera& camera = canvas->camera();
+        camera.reset();
+        // Away from the face the materials panel left near the origin, so the
+        // drag draws on open ground and the face count moves by exactly one.
+        camera.setTarget(glm::dvec3(50.0, 0.0, 0.0));
+        camera.setDistance(12.0);
+        camera.setViewport(canvas->width(), canvas->height());
+
+        wb::Document& doc = canvas->document();
+        while (!doc.texts().empty()) check(doc.eraseText(0), "the label is cleared first");
+        const int facesBefore = doc.mesh().faceCount();
+
+        canvas->setTool(ToolKind::Circle);
+        const QPointF centreAt(400.0, 300.0);
+        const QPointF rimAt(470.0, 300.0);
+        QMouseEvent press(QEvent::MouseButtonPress, centreAt, centreAt, Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(canvas, &press);
+        QMouseEvent move(QEvent::MouseMove, rimAt, rimAt, Qt::NoButton, Qt::LeftButton,
+                         Qt::NoModifier);
+        QCoreApplication::sendEvent(canvas, &move);
+        check(doc.mesh().faceCount() == facesBefore,
+              "a circle drag is not a face until the button comes up");
+        QMouseEvent release(QEvent::MouseButtonRelease, rimAt, rimAt, Qt::LeftButton,
+                            Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(canvas, &release);
+        check(doc.mesh().faceCount() == facesBefore + 1,
+              "releasing a circle drag adds the circle face");
+        check(doc.undo(), "the circle drag is one undo step");
+        check(doc.mesh().faceCount() == facesBefore, "undo removes the circle");
+    }
+
     // While a component is open, a click on geometry outside it ends the edit and
     // selects what it pointed at. A line drawn on its own is model geometry, never
     // part of a component, so it took the selection and left the edit open — a

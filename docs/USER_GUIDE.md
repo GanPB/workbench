@@ -173,6 +173,10 @@ selects the vertex, and deleting it joins the edge back up without touching the 
 a point left behind by an abandoned line can be removed on its own instead of taking the edge — and
 whatever meets along it — with it.
 
+A circle or polygon can be drawn either with two clicks (centre, then a point on the rim) or with a
+press, drag and release from the centre; the release commits the face. The arc likewise takes a
+drag from its start to its end before the bulge click.
+
 A rectangle or circle that was just drawn can still be corrected: type new dimensions and the shape
 is resized in place. The same goes for a finished push/pull: type a distance and the extrusion or
 new volume is rebuilt at that depth. Moving the mouse keeps that window open; clicking to start the
@@ -259,14 +263,19 @@ around it exactly as they were.
 
 ### Eraser
 
-Click a face to remove it, or a text label to remove the annotation. Hover an edge first: the edge
-under the cursor is highlighted, and clicking it removes the edge. Two coplanar faces that share that edge heal back into one face, so
-the line that split a face can be erased again. A hard edge, such as the corner of a box, takes its
-two faces with it; a border edge takes the single face behind it. Drawing that hard edge back with
-the Line tool restores both faces: each one's remaining boundary is a closed loop still in the mesh,
-and the new segment closes it again. A tape-measure guide is drawn over the model, so the eraser
-takes a guide before the face it crosses, and clicking it removes the guide only. Every erase is one
-undo step.
+Click a face to remove it, or a text label to remove the annotation. Hold the button and drag to
+mark everything the stroke crosses — faces, edges, drawn lines, points, guides and labels — then
+release to remove it all as one undo step.
+
+Hover an edge first: the edge under the cursor is highlighted, and clicking it removes the edge.
+Two coplanar faces that share that edge heal back into one face, so the line that split a face can
+be erased again. A hard edge, such as the corner of a box, takes its two faces with it; a border
+edge takes the single face behind it. Drawing that hard edge back with the Line tool restores both
+faces: each one's remaining boundary is a closed loop still in the mesh, and the new segment closes
+it again. A face removed on its own leaves its border behind as drawn lines, so the outline stays
+visible and can be drawn on again; the redrawn face takes those lines back instead of leaving a
+second copy. A tape-measure guide is drawn over the model, so the eraser takes a guide before the
+face it crosses, and clicking it removes the guide only. Every erase is one undo step.
 
 ### Fillets on faces with openings
 
@@ -432,9 +441,9 @@ they do not cut or push/pull. Points along a guide do snap (`On Guide`), which i
 guide line up the next line or rectangle. The measured length is shown in a small label aligned
 with the guide, and remains visible after the second point is committed.
 
-A guide is something you put on the canvas, so it can be taken off again. Click it with **Select** to
-pick it up: the whole line takes the selection colour and the Properties panel reads out its length
-and both endpoints. Press **Delete** to remove it, Shift-click to add it to a selection alongside
+A guide is something you put on the canvas, so it can be taken off again. Click it anywhere along
+its drawn length with **Select** to pick it up: the whole line takes the selection colour and the
+Properties panel reads out its length and both endpoints. Press **Delete** to remove it, Shift-click to add it to a selection alongside
 other things, or click it with the Eraser. Either way the removal is one undo step, and undo brings
 the measurement back.
 

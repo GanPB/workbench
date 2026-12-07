@@ -471,7 +471,7 @@ bool Document::cutFace(int face, const Vec3& a, const Vec3& b)
     return mesh_.splitFace(face, vertexA, vertexB);
 }
 
-Document::SelectionIds Document::selectionIds() const
+SelectionIds Document::selectionIds() const
 {
     SelectionIds ids;
     for (int face : selection_.faces) ids.faces.push_back(mesh_.faceId(face));
@@ -479,8 +479,9 @@ Document::SelectionIds Document::selectionIds() const
     for (int vertex : selection_.vertices) ids.vertices.push_back(mesh_.vertexId(vertex));
     // Points have no topology to survive: their index is their identity.
     ids.points = selection_.points;
-    // The same goes for a drawn line outside any face, and for a guide.
+    // The same goes for a drawn line outside any face, a label and a guide.
     ids.segments = selection_.segments;
+    ids.texts = selection_.texts;
     ids.guides = selection_.guides;
     return ids;
 }
@@ -921,6 +922,7 @@ bool Document::addFace(const std::vector<Vec3>& polygon)
         static_cast<std::size_t>(mesh_.vertexCount()) == verticesBefore)
         return true;
 
+    consumeLooseEdgesUnderFaces();
     reconcileEntities(selected);
     record(before);
     touch();
@@ -935,6 +937,7 @@ bool Document::addFaceWithHoles(const std::vector<Vec3>& polygon,
     const Snapshot before = snapshot();
     const SelectionIds selected = selectionIds();
     if (mesh_.addFaceWelded(polygon, holes) < 0) return false;
+    consumeLooseEdgesUnderFaces();
     reconcileEntities(selected);
     record(before);
     touch();
@@ -956,6 +959,7 @@ bool Document::addFaceFromVertices(const std::vector<int>& loop,
     const Snapshot before = snapshot();
     const SelectionIds selected = selectionIds();
     if (mesh_.addFace(loop, holes) < 0) return false;
+    consumeLooseEdgesUnderFaces();
     reconcileEntities(selected);
     record(before);
     touch();
@@ -1257,16 +1261,17 @@ bool Document::moveText(int index, const Vec3& position)
 bool Document::deleteSelection()
 {
     if (selection_.empty()) return false;
+    return deleteEntities(selectionIds());
+}
 
-    const SelectionIds ids = selectionIds();
+bool Document::deleteEntities(const SelectionIds& ids)
+{
     // Labels have no stable id to carry: they are indices into a list only this
     // edit shortens, and it erases them from the back like points and lines.
-    const std::vector<int> textOrdinals = selection_.texts;
+    const std::vector<int> textOrdinals = ids.texts;
     // Guides are the same kind of thing: an index into a list this edit shortens.
-    const std::vector<int> guideOrdinals = selection_.guides;
-    if (ids.faces.empty() && ids.edges.empty() && ids.vertices.empty() && ids.points.empty() &&
-        ids.segments.empty() && textOrdinals.empty() && guideOrdinals.empty())
-        return false;
+    const std::vector<int> guideOrdinals = ids.guides;
+    if (ids.empty()) return false;
 
     const Snapshot before = snapshot();
     bool changed = false;
@@ -1350,10 +1355,17 @@ bool Document::deleteSelection()
         }
     }
 
-    // Faces go by id: every removal renumbers the faces that follow.
+    // Faces go by id: every removal renumbers the faces that follow. The border
+    // of each one is noted first, because an edge no remaining face uses would
+    // otherwise go with the face; keeping it leaves the outline to draw on.
     for (int faceId : ids.faces) {
         const int face = mesh_.faceIndexById(faceId);
-        if (face >= 0 && mesh_.removeFace(face)) changed = true;
+        if (face < 0) continue;
+        const std::vector<Segment> border = faceBorderSegments(face);
+        if (mesh_.removeFace(face)) {
+            keepFaceBorder(border);
+            changed = true;
+        }
     }
 
     // Edges by id too, since erasing one can take faces with it.
@@ -1471,12 +1483,91 @@ bool Document::copyFaces(const std::vector<int>& faces, const Vec3& delta)
     return true;
 }
 
+std::vector<Segment> Document::faceBorderSegments(int face) const
+{
+    std::vector<Segment> border;
+    if (face < 0 || face >= mesh_.faceCount()) return border;
+
+    for (const std::vector<int>& loop : mesh_.faceLoops(face)) {
+        if (loop.size() < 2) continue;
+        for (std::size_t i = 0; i < loop.size(); ++i) {
+            const Vec3& a = mesh_.vertices()[loop[i]].position;
+            const Vec3& b = mesh_.vertices()[loop[(i + 1) % loop.size()]].position;
+            if (glm::distance(a, b) <= kWeldTolerance) continue;
+            border.push_back(Segment{a, b});
+        }
+    }
+    return border;
+}
+
+void Document::keepFaceBorder(const std::vector<Segment>& border)
+{
+    if (border.empty()) return;
+
+    for (const Segment& segment : border) {
+        // The border is still part of the model when a neighbouring face uses
+        // that line. It may use a longer edge that contains it.
+        bool used = false;
+        for (const HalfEdge& edge : mesh_.halfEdges()) {
+            if (edge.next < 0) continue;
+            const Vec3& a = mesh_.vertices()[edge.origin].position;
+            const Vec3& b = mesh_.vertices()[mesh_.halfEdges()[edge.next].origin].position;
+            if (distanceToSegment(a, b, segment.a, nullptr) <= kOnEdgeTolerance &&
+                distanceToSegment(a, b, segment.b, nullptr) <= kOnEdgeTolerance) {
+                used = true;
+                break;
+            }
+        }
+        if (used) continue;
+
+        bool drawn = false;
+        for (const Segment& existing : looseEdges_) {
+            const bool same = glm::distance(existing.a, segment.a) <= kWeldTolerance &&
+                              glm::distance(existing.b, segment.b) <= kWeldTolerance;
+            const bool reversed = glm::distance(existing.a, segment.b) <= kWeldTolerance &&
+                                  glm::distance(existing.b, segment.a) <= kWeldTolerance;
+            if (same || reversed) {
+                drawn = true;
+                break;
+            }
+        }
+        if (!drawn) looseEdges_.push_back(segment);
+    }
+}
+
+void Document::consumeLooseEdgesUnderFaces()
+{
+    if (looseEdges_.empty() || mesh_.halfEdges().empty()) return;
+
+    std::vector<Segment> remaining;
+    remaining.reserve(looseEdges_.size());
+    for (const Segment& segment : looseEdges_) {
+        bool covered = false;
+        for (const HalfEdge& edge : mesh_.halfEdges()) {
+            if (edge.next < 0) continue;
+            const Vec3& a = mesh_.vertices()[edge.origin].position;
+            const Vec3& b = mesh_.vertices()[mesh_.halfEdges()[edge.next].origin].position;
+            if (distanceToSegment(a, b, segment.a, nullptr) <= kOnEdgeTolerance &&
+                distanceToSegment(a, b, segment.b, nullptr) <= kOnEdgeTolerance) {
+                covered = true;
+                break;
+            }
+        }
+        // A line that a kept border and a redrawn face share is the face's edge
+        // now; keeping the drawn copy would draw every border twice.
+        if (!covered) remaining.push_back(segment);
+    }
+    looseEdges_ = std::move(remaining);
+}
+
 bool Document::eraseFace(int face)
 {
     const Snapshot before = snapshot();
     const SelectionIds selected = selectionIds();
+    const std::vector<Segment> border = faceBorderSegments(face);
     if (!mesh_.removeFace(face)) return false;
 
+    keepFaceBorder(border);
     reconcileEntities(selected);
     record(before);
     touch();
@@ -1512,6 +1603,7 @@ bool Document::addEdge(const Vec3& a, const Vec3& b)
     const SelectionIds selected = selectionIds();
     if (!addEdgeInternal(a, b)) return false;
 
+    consumeLooseEdgesUnderFaces();
     reconcileEntities(selected);
     record(before);
     touch();
@@ -1802,6 +1894,7 @@ bool Document::addPolyline(const std::vector<Vec3>& points)
     }
     if (!changed) return false;
 
+    consumeLooseEdgesUnderFaces();
     reconcileEntities(selected);
     record(before);
     touch();

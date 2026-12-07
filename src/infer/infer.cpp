@@ -1311,4 +1311,32 @@ int pickSegment(const std::vector<Segment>& segments, const Camera& camera,
     return picked;
 }
 
+int pickGuide(const std::vector<Segment>& guides, const Camera& camera,
+              const glm::dvec2& screen, double tolerancePixels)
+{
+    int picked = -1;
+    double bestDistance = tolerancePixels;
+
+    for (std::size_t index = 0; index < guides.size(); ++index) {
+        const Segment& guide = guides[index];
+        glm::dvec2 screenA;
+        glm::dvec2 screenB;
+        if (!camera.project(guide.a, screenA) || !camera.project(guide.b, screenB)) continue;
+
+        // The guide is drawn as an infinite line through its measured points, so
+        // its reach is the distance to that line, not to the segment between
+        // them. Clamping `t` here is what made only the measured span pickable.
+        const glm::dvec2 ab = screenB - screenA;
+        const double lengthSquared = glm::dot(ab, ab);
+        if (lengthSquared <= 1e-12) continue;
+        const double t = glm::dot(screen - screenA, ab) / lengthSquared;
+        const double distance = glm::distance(screenA + ab * t, screen);
+        if (distance > bestDistance) continue;
+
+        bestDistance = distance;
+        picked = static_cast<int>(index);
+    }
+    return picked;
+}
+
 }  // namespace wb

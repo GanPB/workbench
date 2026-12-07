@@ -330,6 +330,9 @@ private:
 
     QPoint lastMouse_;
     QPointF cursorPosition_;
+    /// Where the left button went down, so a release can tell a drag from a
+    /// click with a little hand jitter.
+    QPointF toolPressPosition_;
     bool hasCursor_ = false;
     bool rectangleMeasurementPreview_ = false;
     double rectanglePreviewWidth_ = 0.0;
@@ -343,6 +346,10 @@ private:
     bool boxAdditive_ = false;
     QPointF boxStart_;
     QPointF boxCurrent_;
+
+    /// A press of the eraser is marking a stroke; the model changes when the
+    /// button comes back up, so the whole drag is one undo step.
+    bool erasing_ = false;
 
     bool draggingScaleHandle_ = false;
     int scaleHandleAxis_ = 0;

@@ -1638,25 +1638,7 @@ void SelectTool::hover(const InferQuery& query)
     // of thin target. Guides belong to no component, so editing one leaves them
     // pickable, exactly as the eraser has them.
     {
-        double bestGuide = 8.0;
-        int guideHit = -1;
-        for (std::size_t i = 0; i < document_.guides().size(); ++i) {
-            const Segment& guide = document_.guides()[i];
-            glm::dvec2 start;
-            glm::dvec2 end;
-            if (!query.camera->project(guide.a, start) || !query.camera->project(guide.b, end))
-                continue;
-            const glm::dvec2 span = end - start;
-            const double lengthSquared = glm::dot(span, span);
-            double t = lengthSquared > 1e-12 ? glm::dot(query.screen - start, span) / lengthSquared
-                                             : 0.0;
-            t = std::clamp(t, 0.0, 1.0);
-            const double distance = glm::distance(start + span * t, query.screen);
-            if (distance <= bestGuide) {
-                bestGuide = distance;
-                guideHit = static_cast<int>(i);
-            }
-        }
+        const int guideHit = pickGuide(document_.guides(), *query.camera, query.screen, 8.0);
         if (guideHit >= 0) {
             setHovered(SelectionKind::Guide, guideHit);
             return;
@@ -2301,10 +2283,56 @@ void EraserTool::activate()
     hoveredGuide_ = -1;
     hoveredText_ = -1;
     hoveredPoint_ = -1;
+    stroking_ = false;
+    hasStrokeScreen_ = false;
+    clearMarks();
+    hoverPreview_.clear();
     preview_.clear();
 }
 
 void EraserTool::cancel() { activate(); }
+
+void EraserTool::clearMarks()
+{
+    markedFaces_.clear();
+    markedMeshEdges_.clear();
+    markedLooseEdges_.clear();
+    markedGuides_.clear();
+    markedTexts_.clear();
+    markedPoints_.clear();
+    markedPreview_.clear();
+}
+
+bool EraserTool::faceMarked(int face) const
+{
+    return std::find(markedFaces_.begin(), markedFaces_.end(), face) != markedFaces_.end();
+}
+
+bool EraserTool::meshEdgeMarked(int edge) const
+{
+    return std::find(markedMeshEdges_.begin(), markedMeshEdges_.end(), edge) !=
+           markedMeshEdges_.end();
+}
+
+bool EraserTool::guideMarked(int guide) const
+{
+    return std::find(markedGuides_.begin(), markedGuides_.end(), guide) != markedGuides_.end();
+}
+
+std::vector<int> EraserTool::highlightFaces() const
+{
+    std::vector<int> faces = markedFaces_;
+    if (hoveredFace_ >= 0 && !faceMarked(hoveredFace_)) faces.push_back(hoveredFace_);
+    return faces;
+}
+
+void EraserTool::syncPreview()
+{
+    // While a stroke is marking, the target under the pointer is already part
+    // of the marks, so only the marks are drawn; that avoids drawing the same
+    // line twice. Outside a stroke there are no marks and the hover is shown.
+    preview_ = markedPreview_.empty() ? hoverPreview_ : markedPreview_;
+}
 
 void EraserTool::findTarget(const InferQuery& query)
 {
@@ -2314,7 +2342,7 @@ void EraserTool::findTarget(const InferQuery& query)
     hoveredGuide_ = -1;
     hoveredText_ = -1;
     hoveredPoint_ = -1;
-    preview_.clear();
+    hoverPreview_.clear();
     if (!query.camera || !query.mesh) return;
 
     // A point marker is drawn on top of the model like a label, so it is the
@@ -2337,8 +2365,8 @@ void EraserTool::findTarget(const InferQuery& query)
     if (hoveredMeshEdge_ >= 0) {
         const HalfEdge& edge = query.mesh->halfEdges()[hoveredMeshEdge_];
         if (edge.next >= 0) {
-            preview_.push_back(query.mesh->vertices()[edge.origin].position);
-            preview_.push_back(
+            hoverPreview_.push_back(query.mesh->vertices()[edge.origin].position);
+            hoverPreview_.push_back(
                 query.mesh->vertices()[query.mesh->halfEdges()[edge.next].origin].position);
         } else {
             hoveredMeshEdge_ = -1;
@@ -2347,30 +2375,14 @@ void EraserTool::findTarget(const InferQuery& query)
     }
 
     // A guide is drawn over the model, so it is picked before the face it crosses:
-    // otherwise a guide lying in front of a surface could never be removed. Same
-    // reach as a drawn line, since it is the same kind of thin target.
-    {
-        double bestGuide = 8.0;
-        for (std::size_t i = 0; i < document_.guides().size(); ++i) {
-            const Segment& guide = document_.guides()[i];
-            glm::dvec2 a;
-            glm::dvec2 b;
-            if (!query.camera->project(guide.a, a) || !query.camera->project(guide.b, b))
-                continue;
-
-            const glm::dvec2 ab = b - a;
-            const double lengthSquared = glm::dot(ab, ab);
-            double t = lengthSquared > 1e-12 ? glm::dot(query.screen - a, ab) / lengthSquared : 0.0;
-            t = std::clamp(t, 0.0, 1.0);
-            const double distance = glm::distance(a + ab * t, query.screen);
-            if (distance <= bestGuide) {
-                bestGuide = distance;
-                hoveredGuide_ = static_cast<int>(i);
-                preview_ = {guide.a, guide.b};
-            }
-        }
-        if (hoveredGuide_ >= 0) return;
-        preview_.clear();
+    // otherwise a guide lying in front of a surface could never be removed. It is
+    // picked along the whole infinite line the guide is drawn as, not only the
+    // measured span between its endpoints.
+    hoveredGuide_ = pickGuide(document_.guides(), *query.camera, query.screen, 8.0);
+    if (hoveredGuide_ >= 0) {
+        const Segment& guide = document_.guides()[hoveredGuide_];
+        hoverPreview_ = {guide.a, guide.b};
+        return;
     }
 
     // Text labels are drawn on top of everything, so they are checked before the
@@ -2414,59 +2426,145 @@ void EraserTool::findTarget(const InferQuery& query)
 
         best = distance;
         hoveredLooseEdge_ = static_cast<int>(i);
-        preview_ = {segment.a, segment.b};
+        hoverPreview_ = {segment.a, segment.b};
     }
     if (hoveredLooseEdge_ >= 0) return;
-    preview_.clear();
 
     hoveredFace_ = pickFace(*query.mesh, *query.camera, query.screen);
-    if (hoveredFace_ >= 0) return;
 }
 
-void EraserTool::hover(const InferQuery& query) { findTarget(query); }
+void EraserTool::markCurrent()
+{
+    if (hoveredFace_ >= 0) {
+        if (!faceMarked(hoveredFace_)) markedFaces_.push_back(hoveredFace_);
+        return;
+    }
+    if (hoveredMeshEdge_ >= 0) {
+        if (!meshEdgeMarked(hoveredMeshEdge_)) {
+            markedMeshEdges_.push_back(hoveredMeshEdge_);
+            markedPreview_.insert(markedPreview_.end(), hoverPreview_.begin(),
+                                  hoverPreview_.end());
+        }
+        return;
+    }
+    if (hoveredLooseEdge_ >= 0) {
+        if (std::find(markedLooseEdges_.begin(), markedLooseEdges_.end(), hoveredLooseEdge_) ==
+            markedLooseEdges_.end()) {
+            markedLooseEdges_.push_back(hoveredLooseEdge_);
+            markedPreview_.insert(markedPreview_.end(), hoverPreview_.begin(),
+                                  hoverPreview_.end());
+        }
+        return;
+    }
+    if (hoveredText_ >= 0) {
+        if (std::find(markedTexts_.begin(), markedTexts_.end(), hoveredText_) ==
+            markedTexts_.end())
+            markedTexts_.push_back(hoveredText_);
+        return;
+    }
+    if (hoveredGuide_ >= 0) {
+        if (!guideMarked(hoveredGuide_)) {
+            markedGuides_.push_back(hoveredGuide_);
+            markedPreview_.insert(markedPreview_.end(), hoverPreview_.begin(),
+                                  hoverPreview_.end());
+        }
+        return;
+    }
+    if (hoveredPoint_ >= 0) {
+        if (std::find(markedPoints_.begin(), markedPoints_.end(), hoveredPoint_) ==
+            markedPoints_.end())
+            markedPoints_.push_back(hoveredPoint_);
+    }
+}
+
+void EraserTool::hover(const InferQuery& query)
+{
+    findTarget(query);
+    syncPreview();
+}
+
+void EraserTool::beginStroke(const InferQuery& query)
+{
+    stroking_ = true;
+    hasStrokeScreen_ = true;
+    lastStrokeScreen_ = query.screen;
+    clearMarks();
+    findTarget(query);
+    markCurrent();
+    syncPreview();
+}
+
+void EraserTool::strokeTo(const InferQuery& query)
+{
+    if (!stroking_) {
+        hover(query);
+        return;
+    }
+    if (!query.camera || !query.mesh) return;
+
+    // A fast drag can jump a long way between two mouse events. Walking the
+    // screen path in steps of a few pixels marks what the pointer crossed
+    // instead of only what happened to be under it on the sampled frames.
+    const glm::dvec2 from = hasStrokeScreen_ ? lastStrokeScreen_ : query.screen;
+    const double length = glm::distance(from, query.screen);
+    const int steps = std::clamp(static_cast<int>(std::ceil(length / 6.0)), 1, 64);
+    for (int step = 1; step <= steps; ++step) {
+        const double t = static_cast<double>(step) / static_cast<double>(steps);
+        InferQuery sample = query;
+        sample.screen = from + (query.screen - from) * t;
+        findTarget(sample);
+        markCurrent();
+    }
+    lastStrokeScreen_ = query.screen;
+    hasStrokeScreen_ = true;
+    syncPreview();
+}
+
+bool EraserTool::endStroke()
+{
+    const Mesh& mesh = document_.mesh();
+    SelectionIds ids;
+    for (int face : markedFaces_) ids.faces.push_back(mesh.faceId(face));
+    for (int edge : markedMeshEdges_) {
+        // A border edge of a marked face goes with that face. Removing it as
+        // well would take the face on its other side too, so a drag across a
+        // face and over its rim does not eat the wall next to it.
+        if (edge < 0 || edge >= mesh.halfEdgeCount()) continue;
+        const HalfEdge& half = mesh.halfEdges()[edge];
+        const int twinFace = half.twin >= 0 ? mesh.halfEdges()[half.twin].face : -1;
+        if (faceMarked(half.face) || faceMarked(twinFace)) continue;
+        ids.edges.push_back(mesh.edgeId(edge));
+    }
+    ids.points = markedPoints_;
+    ids.segments = markedLooseEdges_;
+    ids.texts = markedTexts_;
+    ids.guides = markedGuides_;
+
+    stroking_ = false;
+    hasStrokeScreen_ = false;
+    const bool changed = document_.deleteEntities(ids);
+    activate();
+    return changed;
+}
+
+void EraserTool::cancelStroke()
+{
+    stroking_ = false;
+    hasStrokeScreen_ = false;
+    clearMarks();
+    hoverPreview_.clear();
+    preview_.clear();
+}
 
 bool EraserTool::click(const InferQuery& query)
 {
-    findTarget(query);
-
-    if (hoveredMeshEdge_ >= 0) {
-        // Captured before activate() clears the members.
-        const int edge = hoveredMeshEdge_;
-        const bool changed = document_.eraseEdge(edge);
-        activate();
-        return changed;
-    }
-    if (hoveredText_ >= 0) {
-        const bool changed = document_.eraseText(hoveredText_);
-        activate();
-        return changed;
-    }
-    if (hoveredFace_ >= 0) {
-        const bool changed = document_.eraseFace(hoveredFace_);
-        activate();
-        return changed;
-    }
-    if (hoveredLooseEdge_ >= 0) {
-        const bool changed = document_.eraseLooseEdge(hoveredLooseEdge_);
-        activate();
-        return changed;
-    }
-    if (hoveredGuide_ >= 0) {
-        const bool changed = document_.eraseGuide(hoveredGuide_);
-        activate();
-        return changed;
-    }
-    if (hoveredPoint_ >= 0) {
-        const bool changed = document_.erasePoint(hoveredPoint_);
-        activate();
-        return changed;
-    }
-    return false;
+    beginStroke(query);
+    return endStroke();
 }
 
 Prompt EraserTool::prompt(Unit) const
 {
-    return {"Eraser: click a face, edge, drawn line, point, or label to remove it"};
+    return {"Eraser: click or drag across geometry to remove it"};
 }
 
 // ---------------------------------------------------------------------------
@@ -3563,20 +3661,31 @@ void FilletTool::hover(const InferQuery& query)
     if (!query.camera || !query.mesh) return;
 
     hoveredEdge_ = pickEdge(*query.mesh, *query.camera, query.screen, 8.0);
-    if (hoveredEdge_ >= 0) {
-        const HalfEdge& edge = query.mesh->halfEdges()[hoveredEdge_];
-        if (edge.twin >= 0) {
-            // Pointing at a new edge starts a new attempt; the previous refusal
-            // no longer describes what this edge would do.
-            refusal_ = FilletRefusal::None;
-            const Vec3& p0 = query.mesh->vertices()[edge.origin].position;
-            const Vec3& p1 =
-                query.mesh->vertices()[query.mesh->halfEdges()[edge.twin].origin].position;
-            preview_.push_back(p0);
-            preview_.push_back(p1);
-        } else {
-            hoveredEdge_ = -1;
-        }
+    if (hoveredEdge_ < 0) return;
+
+    const HalfEdge& edge = query.mesh->halfEdges()[hoveredEdge_];
+    if (edge.twin < 0 || edge.next < 0) {
+        hoveredEdge_ = -1;
+        return;
+    }
+
+    // Pointing at a new edge starts a new attempt; the previous refusal no
+    // longer describes what this edge would do.
+    refusal_ = FilletRefusal::None;
+    const Vec3& p0 = query.mesh->vertices()[edge.origin].position;
+    const Vec3& p1 = query.mesh->vertices()[query.mesh->halfEdges()[edge.next].origin].position;
+
+    // A fillet has no radius until the user drags one, so a hover would only
+    // ever show the highlighted edge. Preview the rounded strip at a size that
+    // reads on screen (and never more than a fifth of the edge), so the user can
+    // see what the tool would build before committing to it.
+    const double edgeLength = glm::distance(p0, p1);
+    double hint = std::max(query.camera->worldPerPixelAt((p0 + p1) * 0.5) * 12.0, 1e-7);
+    hint = std::min(hint, edgeLength * 0.2);
+    buildPreview(hoveredEdge_, hint);
+    if (preview_.empty()) {
+        preview_.push_back(p0);
+        preview_.push_back(p1);
     }
 }
 
@@ -3600,19 +3709,23 @@ void FilletTool::measure(const InferQuery& query)
     radius_ = std::max(0.0, glm::dot(query.screen - centre, axis) / lengthSquared * probe);
 }
 
-void FilletTool::updatePreview()
+void FilletTool::buildPreview(int edge, double radius)
 {
     preview_.clear();
-    if (activeEdge_ < 0) return;
+    if (edge < 0) return;
 
     const Mesh& mesh = document_.mesh();
-    if (activeEdge_ >= mesh.halfEdgeCount()) return;
+    if (edge >= mesh.halfEdgeCount()) return;
 
-    const HalfEdge& hA = mesh.halfEdges()[activeEdge_];
-    if (hA.twin < 0) return;
+    const HalfEdge& hA = mesh.halfEdges()[edge];
+    if (hA.twin < 0 || hA.next < 0) return;
+
+    const HalfEdge& hB = mesh.halfEdges()[hA.twin];
+    const Vec3 edgeStart = mesh.vertices()[hA.origin].position;
+    const Vec3 edgeEnd = mesh.vertices()[hB.origin].position;
 
     const int faceA = hA.face;
-    const int faceB = mesh.halfEdges()[hA.twin].face;
+    const int faceB = hB.face;
     if (faceA < 0 || faceB < 0 || faceA == faceB) return;
 
     const Vec3 normalA = mesh.faceNormal(faceA);
@@ -3620,7 +3733,7 @@ void FilletTool::updatePreview()
     const double normalDot = glm::dot(normalA, normalB);
     if (normalDot > 1.0 - 1e-7 || normalDot < -1.0 + 1e-7) return;
 
-    const Vec3 edgeVec = edgeEnd_ - edgeStart_;
+    const Vec3 edgeVec = edgeEnd - edgeStart;
     const double edgeLen = glm::length(edgeVec);
     if (edgeLen <= kGeometryEpsilon) return;
     const Vec3 E = edgeVec / edgeLen;
@@ -3629,9 +3742,9 @@ void FilletTool::updatePreview()
     const Vec3 crossN = glm::cross(normalA, normalB);
     if (glm::dot(crossN, E) <= 1e-7) return;  // Convex only
 
-    if (radius_ <= kGeometryEpsilon) {
-        preview_.push_back(edgeStart_);
-        preview_.push_back(edgeEnd_);
+    if (radius <= kGeometryEpsilon) {
+        preview_.push_back(edgeStart);
+        preview_.push_back(edgeEnd);
         return;
     }
 
@@ -3641,11 +3754,11 @@ void FilletTool::updatePreview()
     const double tanHalfAlpha = std::tan(alpha * 0.5);
     if (tanHalfAlpha <= 1e-9) return;
 
-    const double d = radius_ / tanHalfAlpha;
+    const double d = radius / tanHalfAlpha;
     if (d <= kGeometryEpsilon) return;
 
-    const Vec3 PA0 = edgeStart_ + d * TA;
-    const Vec3 C0 = PA0 - radius_ * normalA;
+    const Vec3 PA0 = edgeStart + d * TA;
+    const Vec3 C0 = PA0 - radius * normalA;
     const Vec3 N_perp = glm::normalize(normalB - normalA * normalDot);
 
     constexpr int segments = 4;
@@ -3658,7 +3771,7 @@ void FilletTool::updatePreview()
         const double t = static_cast<double>(k) / segments;
         const double theta = t * phi;
         const Vec3 n_t = normalA * std::cos(theta) + N_perp * std::sin(theta);
-        const Vec3 ptA = C0 + radius_ * n_t;
+        const Vec3 ptA = C0 + radius * n_t;
         const Vec3 ptB = ptA + edgeVec;
         arcA.push_back(ptA);
         arcB.push_back(ptB);
@@ -3684,6 +3797,8 @@ void FilletTool::updatePreview()
         preview_.push_back(arcB[k]);
     }
 }
+
+void FilletTool::updatePreview() { buildPreview(activeEdge_, radius_); }
 
 bool FilletTool::click(const InferQuery& query)
 {
