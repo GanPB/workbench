@@ -144,12 +144,56 @@ PreferencesDialog::PreferencesDialog(const Settings& current, QWidget* parent)
     zoom_->setObjectName(QStringLiteral("zoomSpeed"));
     cameraForm->addRow(tr("Zoom (wheel)"), zoom_);
 
+    // The device the wheel gestures come from: a touchpad reports a smooth
+    // stream of pixels rather than notches, so the same scroll would move the
+    // view far more. The choice only changes how a gesture is read.
+    auto* pointerBox = new QGroupBox(tr("Pointer"), cameraTab);
+    auto* pointerForm = new QFormLayout(pointerBox);
+    pointer_ = new QComboBox(pointerBox);
+    styleComboBoxPopup(pointer_);
+    pointer_->addItem(tr("Mouse (wheel)"), QStringLiteral("mouse"));
+    pointer_->addItem(tr("Touchpad"), QStringLiteral("touchpad"));
+    const int chosenPointer =
+        pointer_->findData(current.pointer.isEmpty() ? QStringLiteral("mouse") : current.pointer);
+    if (chosenPointer >= 0) pointer_->setCurrentIndex(chosenPointer);
+    pointer_->setObjectName(QStringLiteral("pointerDevice"));
+    pointer_->setToolTip(tr("A touchpad sends smooth scrolling instead of wheel notches, so it "
+                            "is read at a gentler rate."));
+    pointerForm->addRow(tr("Device:"), pointer_);
+
+    // What the pad's base gesture does. Shift and Ctrl each take one of the two
+    // motions the base is not, so all three stay available without a middle
+    // button. The row means nothing for a mouse, so it is hidden while one is
+    // chosen.
+    swipe_ = new QComboBox(pointerBox);
+    styleComboBoxPopup(swipe_);
+    swipe_->addItem(tr("Orbit"), QStringLiteral("orbit"));
+    swipe_->addItem(tr("Pan"), QStringLiteral("pan"));
+    swipe_->addItem(tr("Zoom"), QStringLiteral("zoom"));
+    const int chosenSwipe =
+        swipe_->findData(current.swipe.isEmpty() ? QStringLiteral("orbit") : current.swipe);
+    if (chosenSwipe >= 0) swipe_->setCurrentIndex(chosenSwipe);
+    swipe_->setObjectName(QStringLiteral("swipeAction"));
+    swipe_->setToolTip(tr("Shift + swipe and Ctrl + swipe take the other two motions, so all "
+                          "three stay one gesture away."));
+    pointerForm->addRow(tr("Two-finger swipe mapped to:"), swipe_);
+
+    const auto showSwipe = [pointerForm, this](int index) {
+        if (swipe_)
+            pointerForm->setRowVisible(
+                swipe_, pointer_ &&
+                            pointer_->itemData(index).toString() == QStringLiteral("touchpad"));
+    };
+    showSwipe(pointer_->currentIndex());
+    connect(pointer_, &QComboBox::currentIndexChanged, this, showSwipe);
+
     auto* cameraNote = new QLabel(
         tr("Middle-drag orbits, Shift + middle-drag pans and the wheel zooms. These speeds "
            "scale each gesture; they do not change which gesture does what."),
         cameraTab);
     cameraNote->setWordWrap(true);
     cameraLayout->addWidget(cameraBox);
+    cameraLayout->addWidget(pointerBox);
     cameraLayout->addWidget(cameraNote);
     cameraLayout->addStretch(1);
 
@@ -377,6 +421,8 @@ void PreferencesDialog::restoreDefaults()
     xray_->setChecked(false);
     referenceLines_->setChecked(false);
     cursorDot_->setChecked(false);
+    if (pointer_) pointer_->setCurrentIndex(0);
+    if (swipe_) swipe_->setCurrentIndex(0);
     if (cues_) cues_->setCurrentIndex(0);
     if (theme_) theme_->setCurrentIndex(theme_->findData(themeKey(kDefaultThemeChoice)));
     if (chromeTranslucency_) chromeTranslucency_->setValue(kDefaultChromeTranslucency);
@@ -412,6 +458,12 @@ PreferencesDialog::Settings PreferencesDialog::settings() const
                                                     : kDefaultChromeTranslucency;
     chosen.theme = theme_ ? themeKey(themeChoiceFromKey(theme_->currentData().toString()))
                           : themeKey(kDefaultThemeChoice);
+    chosen.pointer = pointer_ && !pointer_->currentData().toString().isEmpty()
+                         ? pointer_->currentData().toString()
+                         : QStringLiteral("mouse");
+    chosen.swipe = swipe_ && !swipe_->currentData().toString().isEmpty()
+                       ? swipe_->currentData().toString()
+                       : QStringLiteral("orbit");
     chosen.autoSaveEnabled = !autoSaveEnabled_ || autoSaveEnabled_->isChecked();
     chosen.autoSaveNotification = !autoSaveNotification_ || autoSaveNotification_->isChecked();
     chosen.autoSaveMinutes = autoSave_ && autoSave_->currentData().isValid()

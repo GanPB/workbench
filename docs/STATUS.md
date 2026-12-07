@@ -2,6 +2,130 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 218 — the swipe modifiers finish the set, and the row is hidden
+
+Follow-up to 217. The mapping is now the three motions with the base taking one and Shift and Ctrl
+taking the other two:
+
+| Base swipe | Shift + swipe | Ctrl + swipe |
+|---|---|---|
+| Orbit | Pan | Zoom |
+| Pan | Orbit | Zoom |
+| Zoom | Orbit | Pan |
+
+Session 217 had Shift orbit for every base, which left the orbit base with only two reachable
+motions. `wheelEvent` now derives both modified actions from the base: Shift is orbit unless orbit
+is the base, then pan; Ctrl is whichever of the three is left. Shift wins when Shift and Ctrl are
+both held.
+
+The **Two-finger swipe mapped to** row is now hidden rather than disabled while a mouse is chosen,
+via `QFormLayout::setRowVisible` (the same call the auto-save interval already uses), so the
+Camera page shows only the touchpad options when there is a touchpad.
+
+**Verified:** build clean, no warnings; `ctest` **8/8** (`render_smoke` unverified: no `xvfb-run`
+here). `ui_test` covers every cell of the table above — orbit base pans on Shift and zooms on Ctrl,
+pan base orbits on Shift and zooms on Ctrl, zoom base orbits on Shift and pans on Ctrl — and checks
+the row is hidden for a mouse, appears on Touchpad and hides again on Mouse. Against the session 217
+code the orbit-base Shift case (which orbited instead of panning) and the Ctrl zoom case fail.
+
+**Limits:** not seen on a display or a physical touchpad; the gesture still has to arrive as a
+`QWheelEvent` (a Wayland native pan gesture would bypass it).
+
+## Session 217 — what a touchpad's two-finger swipe does
+
+Session 215 made a touchpad's smooth scroll zoom at forty pixels to the notch. That read the
+gesture as a wheel, with no say in what it did. Preferences > Camera > Pointer now offers
+**Two-finger swipe mapped to**: Orbit (default), Pan or Zoom.
+
+- `Viewport::SwipeAction` and `setSwipeAction` carry the choice; stored as `input/swipeAction` and
+  loaded at start. `MainWindow` keeps the string key in two small helpers that fall back to orbit.
+- In `wheelEvent`, a touchpad's scroll is read as a swipe: pixels when present, otherwise the
+  angle delta at forty pixels to the notch. The swipe moves the view as a middle-drag of the same
+  length would (the y axis is turned round, because a scroll up is a drag up).
+- Modifiers, as asked: **Shift + swipe always orbits**. **Ctrl + swipe** takes whichever of pan and
+  zoom the base is not — orbit base pans, pan base zooms, zoom base pans. So the base choice never
+  strands the other two motions.
+- The mouse wheel is untouched: it still zooms a notch at a time and still ignores a pixel-only
+  scroll, so an existing mouse user sees no change.
+
+A dial is not a touchpad, so the old `wheelEvent` zoom path is unchanged for the mouse and no
+pinch handling was added.
+
+**Verified:** build clean, no warnings; `ctest` **8/8** (`render_smoke` could not run: no
+`xvfb-run`, so the ninth check is unverified here). `ui_test` now checks the default orbit swipe
+turns the view and leaves the distance alone, a pan swipe moves the target and leaves the distance,
+a zoom swipe changes the distance, Shift orbits when zoom is the base, Ctrl pans with a zoom base and
+zooms with a pan base, and that the dialog offers three actions, starts at orbit, is disabled for a
+mouse, enabled for a touchpad, and returns the chosen one.
+
+**Limits:** not judged on a display or a real touchpad. The gesture direction (a swipe driving the
+same motion as a middle-drag) and forty pixels to the notch are choices, not measurements. A
+mouse's own "touchpad mode" still goes through the pointer setting, so a trackpad on a desktop that
+reports angle deltas rather than pixels is read as a swipe only when Touchpad is chosen.
+
+## Session 216 — one face drawn in a gap brings back the faces beside it
+
+**Reported:** with three faces missing in a row, drawing the middle one should restore all three —
+the two beside it only lack their shared seams. Drawing two lines filled them, but drawing the
+middle face did not.
+
+**Cause:** `addFace` added exactly what was asked for and stopped. The regions either side of the
+new face were closed loops of existing edges broken only by the two seams the new face brought
+back; nothing went looking for them. A line, by contrast, ends in `healLoops`, which does.
+
+- `Document::fillLoopsBeside(face)` runs after a face is welded in (either winding). It walks the
+  new face's boundary and calls `healLoops` along each side, ignoring the face just added. The
+  call is skipped without a search when the new face shares no vertex with anything else, so an
+  ordinary face pays almost nothing.
+- `healLoops` gained `ignoreFace` and now skips the edge pair it is healing across: a walk that
+  steps along the chord finds the filled face instead of the empty region beyond it. This also
+  stops a two-vertex loop being "filled".
+- `Document::splitEdgeUnderPoint` was lifted out of `addEdgeInternal` and now runs on a face's
+  corners too. A corner that lands mid-edge becomes a real vertex instead of a T-junction, which
+  is what lets the neighbouring regions close through it.
+
+**Verified:** build clean, no warnings; `ctest` **8/8** — `render_smoke` could not run in this
+environment (no `xvfb-run`), so the ninth check is unverified here. New
+`tools_test::drawingTheMiddleFaceBringsBackItsNeighbours` builds a 4 x 4 x 0.2 slab, splits the top
+in three, erases all three strips, redraws the middle one and requires 8 faces, a face at each of
+the three strip centres, and `validate` clean. Against the previous `document.cpp`/`.h` it fails
+three assertions ("got 6", both outer strips missing). `perf_test` still passes at about 3.9 s.
+
+**Limits:** not seen on a display. The search is a whole-mesh walk per side of the new face, so a
+very large model pays for it on every face that touches geometry; `perf_test` does not build such a
+case (it adds faces on a bare grid). Only the coplanar three-in-a-row shape is covered; a gap whose
+neighbouring regions need more than the new face's own seams is still left open.
+
+## Session 215 — leaving a component, and choosing the pointer device
+
+**A click leaves a component edit when it lands on something outside it.** Three gaps closed in
+`Viewport::selectTargetOutsideComponent`, which only knew faces and corners:
+
+- Loose lines and dots were not targets at all, so clicking one selected it and left the edit open
+  — a click that looked like it did nothing. Both now end the edit, picked in the select tool's own
+  order and with the same `hiddenBehindFaces` test `SelectTool::hover` uses.
+- Labels were handled in a branch that never reached the probe. Picking one now ends the edit
+  first; labels belong to the model, never to a component.
+- Corners and edges behind a face could end the edit when the pointer visibly landed on the
+  component: they are now skipped when hidden, and mesh edges are checked at all (only corners
+  were before).
+
+**Pointer device.** Preferences > Camera gains a Pointer group with Mouse (wheel) and Touchpad,
+stored as `input/pointerDevice`, applied on accept and loaded at start. A touchpad's smooth scroll
+arrives as pixels, not notches, and reading it as notches made one gesture zoom dozens of steps:
+its `pixelDelta` is now read at forty pixels to the notch. A mouse is unchanged — its wheel reports
+notches and a pixel-only scroll is still ignored. Spanish strings added for every new control.
+
+**Verified:** build clean, no warnings; `ctest` **9/9**. `ui_test` drives the viewport itself: a
+click on a loose line ends the component edit and a click that landed on the component keeps it
+open, and the wheel checks that a mouse ignores a pixel-only scroll while a touchpad zooms on it
+and that the dialog returns "touchpad". A/B against the previous `Viewport.cpp`: the loose-line
+and touchpad checks fail, everything else passes.
+
+**Limits:** the hidden-target rule is the same one hover uses, but no test constructs an occlusion
+case for it. Nothing was reviewed on a display, and the setting changes only how a scroll is read —
+no pinch gesture or two-finger pan.
+
 ## Session 214 — the rectangle takes the face it is drawn across
 
 **Reported:** in a C-shaped recess — bottom, back wall and top — a rectangle drawn corner to

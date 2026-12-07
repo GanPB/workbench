@@ -87,6 +87,28 @@ const ToolEntry kTools[] = {
     {"Paint", "", true, ToolKind::Paint, "B"},
 };
 
+/// The stored spelling of a two-finger swipe's base action. An unknown key
+/// falls back to orbit, which is the default the pad starts with.
+QString swipeActionKey(Viewport::SwipeAction action)
+{
+    switch (action) {
+    case Viewport::SwipeAction::Pan:
+        return QStringLiteral("pan");
+    case Viewport::SwipeAction::Zoom:
+        return QStringLiteral("zoom");
+    case Viewport::SwipeAction::Orbit:
+        break;
+    }
+    return QStringLiteral("orbit");
+}
+
+Viewport::SwipeAction swipeActionFromKey(const QString& key)
+{
+    if (key == QStringLiteral("pan")) return Viewport::SwipeAction::Pan;
+    if (key == QStringLiteral("zoom")) return Viewport::SwipeAction::Zoom;
+    return Viewport::SwipeAction::Orbit;
+}
+
 /// Takes the single-key tool shortcuts away and gives them back. A label can
 /// contain any letter, so they stand down while its box is open — and only then:
 /// selecting the Text tool must still leave every tool key working, or the tool
@@ -837,6 +859,13 @@ void MainWindow::loadPreferences()
         settings.value(QStringLiteral("display/referenceLines"), false).toBool());
     cursorDotAct_->setChecked(
         settings.value(QStringLiteral("display/cursorDot"), false).toBool());
+    viewport_->setPointerDevice(
+        settings.value(QStringLiteral("input/pointerDevice"), QStringLiteral("mouse"))
+                    .toString() == QStringLiteral("touchpad")
+            ? Viewport::PointerDevice::Touchpad
+            : Viewport::PointerDevice::Mouse);
+    viewport_->setSwipeAction(swipeActionFromKey(
+        settings.value(QStringLiteral("input/swipeAction"), QStringLiteral("orbit")).toString()));
 
     // The two face cues are a pair from the project palette; the inverted pair
     // is for anyone who cannot separate the bright cyan from the model's grey.
@@ -907,6 +936,11 @@ void MainWindow::savePreferences() const
     settings.setValue(QStringLiteral("display/referenceLines"), referenceLinesAct_->isChecked());
     settings.setValue(QStringLiteral("display/cursorDot"), cursorDotAct_->isChecked());
     settings.setValue(QStringLiteral("display/mutedSelection"), viewport_->mutedSelection());
+    settings.setValue(QStringLiteral("input/pointerDevice"),
+                      viewport_->pointerDevice() == Viewport::PointerDevice::Touchpad
+                          ? QStringLiteral("touchpad")
+                          : QStringLiteral("mouse"));
+    settings.setValue(QStringLiteral("input/swipeAction"), swipeActionKey(viewport_->swipeAction()));
     settings.setValue(QStringLiteral("display/chromeTranslucency"), chromeTranslucency_);
     settings.setValue(QStringLiteral("display/theme"), themeKey(themeChoice_));
     settings.setValue(QStringLiteral("document/autoSaveEnabled"), autoSaveEnabled_);
@@ -1035,6 +1069,10 @@ void MainWindow::editPreferences()
     current.autoSaveMinutes = autoSaveMinutes_;
     current.autoSaveNotification = autoSaveNotificationEnabled_;
     current.language = language_;
+    current.pointer = viewport_->pointerDevice() == Viewport::PointerDevice::Touchpad
+                          ? QStringLiteral("touchpad")
+                          : QStringLiteral("mouse");
+    current.swipe = swipeActionKey(viewport_->swipeAction());
     current.shortcuts = currentToolShortcuts();
     current.defaultShortcuts = defaultToolShortcuts();
 
@@ -1052,6 +1090,10 @@ void MainWindow::editPreferences()
     referenceLinesAct_->setChecked(chosen.referenceLines);
     cursorDotAct_->setChecked(chosen.cursorDot);
     viewport_->setMutedSelection(chosen.mutedSelection);
+    viewport_->setPointerDevice(chosen.pointer == QStringLiteral("touchpad")
+                                    ? Viewport::PointerDevice::Touchpad
+                                    : Viewport::PointerDevice::Mouse);
+    viewport_->setSwipeAction(swipeActionFromKey(chosen.swipe));
     chromeTranslucency_ = chosen.chromeTranslucency;
     applyChromeTranslucency();
     autoSaveEnabled_ = chosen.autoSaveEnabled;

@@ -61,6 +61,14 @@ public:
         /// effect the next time the app starts, because the shell's text is fixed
         /// when its widgets are built.
         QString language = QStringLiteral("en");
+        /// How wheel input is read: a mouse's notched wheel ("mouse") or a
+        /// touchpad's smooth scroll ("touchpad"). It changes the rate of the
+        /// zoom, not which gesture does what.
+        QString pointer = QStringLiteral("mouse");
+        /// What an unmodified two-finger swipe does on a touchpad: "orbit",
+        /// "pan" or "zoom". Shift always orbits and Ctrl takes whichever of
+        /// pan and zoom this is not.
+        QString swipe = QStringLiteral("orbit");
         /// Tool name and key sequence in palette order. `shortcuts` is what the
         /// dialog shows and returns; `defaultShortcuts` is what Restore Defaults
         /// puts back. Both are built by the shell, which owns the tool list.
@@ -80,6 +88,8 @@ private:
     QDoubleSpinBox* orbit_ = nullptr;
     QDoubleSpinBox* pan_ = nullptr;
     QDoubleSpinBox* zoom_ = nullptr;
+    QComboBox* pointer_ = nullptr;
+    QComboBox* swipe_ = nullptr;
     QCheckBox* xray_ = nullptr;
     QCheckBox* referenceLines_ = nullptr;
     QCheckBox* cursorDot_ = nullptr;

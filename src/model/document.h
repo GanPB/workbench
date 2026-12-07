@@ -397,7 +397,19 @@ private:
     /// Gives back the faces an erased hard edge took with it. A new segment
     /// closes a flat loop with existing edges wherever a face is missing; each
     /// empty loop it closes is filled. Returns the number of faces created.
-    int healLoops(const Vec3& a, const Vec3& b);
+    /// Splits the edge that `point` lies on, so a corner that lands mid-edge
+    /// becomes a real vertex instead of a T-junction. False when the point is
+    /// already a vertex or touches no edge.
+    bool splitEdgeUnderPoint(const Vec3& point);
+
+    /// Fills the empty region a segment closes, in every plane through its
+    /// start point. `ignoreFace` keeps the walk from going round a face that is
+    /// already there, which is how a face added over a gap finds the regions
+    /// beyond its own edges.
+    int healLoops(const Vec3& a, const Vec3& b, int ignoreFace = -1);
+    /// Fills the empty regions a just-added face closes the boundary of: the
+    /// seams it brought back are the last edge of the regions beside it.
+    void fillLoopsBeside(int face);
 
     Mesh mesh_;
     std::vector<Segment> looseEdges_;

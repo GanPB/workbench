@@ -1092,16 +1092,55 @@ bool Viewport::selectTargetOutsideComponent(const QPointF& position) const
     };
 
     const wb::InferQuery query = inferQueryAt(position);
-    const int face = wb::pickFace(document_.mesh(), camera_, query.screen);
+    const wb::Mesh& mesh = document_.mesh();
+    const int face = wb::pickFace(mesh, camera_, query.screen);
     if (face >= 0) return !inScope(face);
+
+    // Thin targets are taken only when they are visible. Without this, a corner
+    // of another object that projects within the pick budget but sits behind the
+    // component ended the edit on a click that visibly landed on the component.
+    const auto hidden = [&](const wb::Vec3& point) {
+        return !query.seeThrough && wb::hiddenBehindFaces(mesh, camera_, point);
+    };
+
+    // A line or a dot drawn on its own belongs to the model, never to a
+    // component, so one under the pointer is something to select outside the
+    // edit — the same order the select tool picks in.
+    const std::vector<wb::Segment>& loose = document_.looseEdges();
+    const int segment = wb::pickSegment(loose, camera_, query.screen, query.tolerancePixels);
+    if (segment >= 0 && segment < static_cast<int>(loose.size()) &&
+        !hidden(wb::closestPointOnSegment(loose[segment], camera_, query.screen)))
+        return true;
+
+    for (const auto& point : document_.points()) {
+        glm::dvec2 projected(0.0, 0.0);
+        if (!camera_.project(point.position, projected)) continue;
+        if (glm::distance(projected, query.screen) > query.tolerancePixels) continue;
+        if (!hidden(point.position)) return true;
+    }
 
     // A corner of another object at the silhouette has no face under the pixel,
     // but it is still outside the component being edited.
-    const int vertex = wb::pickVertex(document_.mesh(), camera_, query.screen, 10.0);
-    if (vertex < 0) return false;
-    for (const wb::HalfEdge& edge : document_.mesh().halfEdges())
-        if (edge.origin == vertex && inScope(edge.face)) return false;
-    return true;
+    const int vertex = wb::pickVertex(mesh, camera_, query.screen, query.tolerancePixels);
+    if (vertex >= 0 && vertex < mesh.vertexCount() &&
+        !hidden(mesh.vertices()[vertex].position)) {
+        bool belongs = false;
+        for (const wb::HalfEdge& edge : mesh.halfEdges())
+            if (edge.origin == vertex && inScope(edge.face)) belongs = true;
+        if (!belongs) return true;
+    }
+
+    const int edge = wb::pickEdge(mesh, camera_, query.screen, query.tolerancePixels);
+    if (edge >= 0 && edge < mesh.halfEdgeCount()) {
+        const wb::HalfEdge& picked = mesh.halfEdges()[edge];
+        bool belongs = inScope(picked.face);
+        if (!belongs && picked.twin >= 0 && picked.twin < mesh.halfEdgeCount())
+            belongs = inScope(mesh.halfEdges()[picked.twin].face);
+        if (!belongs && !hidden(wb::closestPointOnHalfEdge(mesh, camera_, edge, query.screen)))
+            return true;
+    }
+
+    return false;
 }
 
 bool Viewport::toolHasPendingAction() const
@@ -2437,6 +2476,10 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
             // leader are picked before the face behind them.
             const int label = textLabelAt(event->position());
             if (label >= 0) {
+                // Labels belong to the model, not to a component, so picking one
+                // is a click outside the edit like any other. Without this the
+                // label was selected and the component stayed open.
+                if (editComponent_ >= 0) endComponentEdit();
                 if (selectTool_.selectText(label, boxAdditive_)) emit selectionChanged();
                 updateHighlight();
                 emitToolStatus();
@@ -2869,23 +2912,92 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent* event)
 
 void Viewport::wheelEvent(QWheelEvent* event)
 {
+    const QPointF pos = event->position();
+    const glm::dvec2 viewport = camera_.viewportSize();
+    const double sx = viewport.x / std::max(1.0, static_cast<double>(width()));
+    const double sy = viewport.y / std::max(1.0, static_cast<double>(height()));
+
+    // A touchpad's two-finger swipe is the gesture Preferences maps to orbit,
+    // pan or zoom. It arrives as a stream of pixels rather than notches, one
+    // gesture making dozens of small events, so forty pixels stands in for one
+    // notch and lets the view follow the fingers. Shift and Ctrl take the other
+    // two motions: Shift is orbit unless orbit is the base (then pan), and Ctrl
+    // is whichever of the three is left over, so all of them stay reachable
+    // without leaving the pad.
+    if (pointerDevice_ == PointerDevice::Touchpad) {
+        QPointF swipe = event->pixelDelta();
+        if (swipe.isNull()) swipe = QPointF(event->angleDelta()) * (40.0 / 120.0);
+        if (swipe.isNull()) {
+            event->ignore();
+            return;
+        }
+        cursorPosition_ = pos;
+        hasCursor_ = true;
+
+        // Shift and Ctrl each take one of the two motions the base is not, which
+        // leaves every swipe, Shift + swipe and Ctrl + swipe doing a different
+        // thing whatever the base is.
+        SwipeAction shiftAction = SwipeAction::Orbit;
+        SwipeAction ctrlAction = SwipeAction::Pan;
+        if (swipeAction_ == SwipeAction::Orbit) {
+            shiftAction = SwipeAction::Pan;
+            ctrlAction = SwipeAction::Zoom;
+        } else if (swipeAction_ == SwipeAction::Pan) {
+            ctrlAction = SwipeAction::Zoom;
+        }
+
+        SwipeAction action = swipeAction_;
+        if (event->modifiers().testFlag(Qt::ShiftModifier))
+            action = shiftAction;
+        else if (event->modifiers().testFlag(Qt::ControlModifier))
+            action = ctrlAction;
+
+        // The swipe moves the view the way a middle-drag of the same length
+        // would: the wheel's positive y is a scroll up, and a drag up is
+        // negative, so the two axes are turned round together.
+        const double dx = swipe.x() * sx;
+        const double dy = -swipe.y() * sy;
+
+        switch (action) {
+        case SwipeAction::Orbit:
+            camera_.orbit(dx, dy);
+            break;
+        case SwipeAction::Pan:
+            camera_.pan(dx, dy);
+            break;
+        case SwipeAction::Zoom: {
+            glm::dvec3 anchor;
+            const bool hasAnchor = zoomAnchorAt(pos, anchor);
+            camera_.zoom(static_cast<double>(swipe.y()) / 40.0,
+                         glm::dvec2(pos.x() * sx, pos.y() * sy),
+                         hasAnchor ? &anchor : nullptr);
+            break;
+        }
+        }
+
+        // The stored snap was inferred for the old view. Recompute it here
+        // instead of waiting for the next mouse move; the markers are also
+        // resized for the new scale.
+        refreshHoverAtCursor();
+        emit viewChanged();
+        update();
+        event->accept();
+        return;
+    }
+
+    // A mouse wheel reports notches, and a pixel-only scroll is not one: it is
+    // ignored so the wheel keeps the behaviour users already know. Shift gives
+    // a quarter-step zoom for placing points at millimetre distances, where a
+    // full notch can overshoot the neighbourhood.
     double steps = static_cast<double>(event->angleDelta().y()) / 120.0;
     if (steps == 0.0) {
         event->ignore();
         return;
     }
-
-    // Shift gives a quarter-step zoom for placing points at millimetre
-    // distances, where a full notch can overshoot the neighbourhood.
     if (event->modifiers().testFlag(Qt::ShiftModifier)) steps *= 0.25;
 
-    const QPointF pos = event->position();
     cursorPosition_ = pos;
     hasCursor_ = true;
-
-    const glm::dvec2 viewport = camera_.viewportSize();
-    const double sx = viewport.x / std::max(1.0, static_cast<double>(width()));
-    const double sy = viewport.y / std::max(1.0, static_cast<double>(height()));
 
     glm::dvec3 anchor;
     const bool hasAnchor = zoomAnchorAt(pos, anchor);

@@ -6158,6 +6158,54 @@ void closedLinesInsideAFaceSplitIt()
 }
 
 
+/// Three faces in a row are erased from the top of a slab. The seams between
+/// them go with the faces, but the outer edges stay, because the sides of the
+/// slab use them. Drawing the middle face again puts its two seams back, and the
+/// two regions beside it are closed loops of existing edges that only waited for
+/// that: all three faces come back, not just the one that was drawn.
+void drawingTheMiddleFaceBringsBackItsNeighbours()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                            wb::Vec3(4.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)}),
+          "the board is drawn");
+    check(document.extrudeFace(0, 0.2) >= 0, "the board is pulled into a slab");
+
+    const double firstSeam = 4.0 / 3.0;
+    const double secondSeam = 8.0 / 3.0;
+    check(document.addEdge({firstSeam, 0.0, 0.2}, {firstSeam, 4.0, 0.2}),
+          "the first seam is drawn across the top");
+    check(document.addEdge({secondSeam, 0.0, 0.2}, {secondSeam, 4.0, 0.2}),
+          "the second seam is drawn across the top");
+    check(document.mesh().faceCount() == 8, "the top is three faces");
+
+    // Erase the three strips of the top, leaving the slab's top border edges.
+    int erased = 0;
+    for (int face = document.mesh().faceCount() - 1; face >= 0; --face) {
+        if (std::abs(document.mesh().faceCenter(face).z - 0.2) > 1e-6) continue;
+        if (document.eraseFace(face)) ++erased;
+    }
+    check(erased == 3, "the three strips of the top are erased");
+    check(document.mesh().faceCount() == 5, "the slab is open along the top");
+
+    check(document.addFace({wb::Vec3(firstSeam, 0.0, 0.2), wb::Vec3(secondSeam, 0.0, 0.2),
+                            wb::Vec3(secondSeam, 4.0, 0.2), wb::Vec3(firstSeam, 4.0, 0.2)}),
+          "the middle face is drawn again");
+    check(document.mesh().faceCount() == 8,
+          "the two faces beside it come back with it, got " +
+              std::to_string(document.mesh().faceCount()));
+
+    const double centres[] = {firstSeam / 2.0, 2.0, (secondSeam + 4.0) / 2.0};
+    for (const double x : centres) {
+        bool found = false;
+        for (int face = 0; face < document.mesh().faceCount(); ++face)
+            if (glm::distance(document.mesh().faceCenter(face), wb::Vec3(x, 2.0, 0.2)) < 1e-6)
+                found = true;
+        check(found, "the strip at x = " + std::to_string(x) + " has a face");
+    }
+    checkValid(document, "after the middle face");
+}
+
 int main()
 {
     moveCommitsAtTheCursorsHeight();
@@ -6244,6 +6292,7 @@ int main()
     aFaceWoundAgainstItsNeighboursIsTurnedRound();
     rectangleTakesThePointUnderTheCursor();
     rectangleFillsTheFacesOfACShapedRecess();
+    drawingTheMiddleFaceBringsBackItsNeighbours();
     rectangleFromASharedCornerStaysOnTheFace();
     rectangleStartedFromAHoveredFaceStaysOnIt();
     addFaceReportsOnlyWhatItAdds();

@@ -248,6 +248,24 @@ const Entry kSpanish[] = {
     // --- Preferences -------------------------------------------------------
     {"Preferences", "Preferencias", nullptr},
     {"Speed", "Velocidad", nullptr},
+    {"Pointer", "Puntero", nullptr},
+    {"Device:", "Dispositivo:", nullptr},
+    {"Mouse (wheel)", "Ratón (rueda)", nullptr},
+    {"Touchpad", "Panel táctil", nullptr},
+    {"Two-finger swipe mapped to:", "Gesto de dos dedos asignado a:", nullptr},
+    {"Orbit", "Órbita", nullptr},
+    {"Pan", "Desplazar", nullptr},
+    {"Zoom", "Zoom", nullptr},
+    {"Shift + swipe and Ctrl + swipe take the other two motions, so all three stay one "
+     "gesture away.",
+     "Mayús + gesto y Ctrl + gesto hacen las otras dos acciones, así que las tres quedan a un "
+     "gesto de distancia.",
+     nullptr},
+    {"A touchpad sends smooth scrolling instead of wheel notches, so it is read at a gentler "
+     "rate.",
+     "Un panel táctil envía desplazamiento continuo en lugar de muescas de rueda, así que se "
+     "lee a un ritmo más suave.",
+     nullptr},
     {" deg/px", " °/px", nullptr},
     {"How far the view turns for each pixel the middle mouse button is dragged.\nLower is calmer.",
      "Cuánto gira la vista por cada píxel que se arrastra con el botón central.\nMás bajo, más "

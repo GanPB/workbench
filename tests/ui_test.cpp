@@ -24,6 +24,7 @@
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <QToolButton>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <cstdio>
@@ -658,6 +659,182 @@ int main(int argc, char** argv)
 
         forgetRecentProject(projectPath);
         start.close();
+    }
+
+    // The pointer device decides how a scroll is read. A mouse wheel reports
+    // notches and always zooms; a touchpad reports a stream of pixels, and one
+    // gesture would zoom dozens of times if those were read as notches.
+    {
+        Viewport* canvas = window.viewport();
+        canvas->camera().setViewport(800, 600);
+        canvas->camera().setDistance(10.0);
+        const auto wheel = [canvas](const QPoint& pixels, const QPoint& notches,
+                                    Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            QWheelEvent event(QPointF(400, 300),
+                              canvas->mapToGlobal(QPointF(400, 300)),
+                              pixels, notches, Qt::NoButton, mods,
+                              Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(canvas, &event);
+        };
+        const auto sameDistance = [canvas](double expected) {
+            return std::abs(canvas->camera().distance() - expected) < 1e-9;
+        };
+
+        canvas->setPointerDevice(Viewport::PointerDevice::Mouse);
+        const double mouseStart = canvas->camera().distance();
+        wheel(QPoint(0, 40), QPoint(0, 0));
+        check(sameDistance(mouseStart), "a mouse ignores a scroll that only comes in pixels");
+        wheel(QPoint(0, 0), QPoint(0, 120));
+        check(!sameDistance(mouseStart), "a mouse's wheel notch zooms");
+
+        // A touchpad's unmodified swipe does what Preferences says. Orbit is the
+        // default: it turns the view and leaves the distance alone.
+        canvas->setPointerDevice(Viewport::PointerDevice::Touchpad);
+        canvas->setSwipeAction(Viewport::SwipeAction::Orbit);
+        canvas->camera().setDistance(10.0);
+        const glm::dvec3 orbitEye = canvas->camera().eye();
+        wheel(QPoint(0, 40), QPoint(0, 0));
+        check(sameDistance(10.0), "an orbit swipe leaves the distance alone");
+        check(glm::distance(canvas->camera().eye(), orbitEye) > 1e-6,
+              "an orbit swipe turns the view");
+
+        canvas->setSwipeAction(Viewport::SwipeAction::Pan);
+        canvas->camera().setDistance(10.0);
+        const glm::dvec3 panTarget = canvas->camera().target();
+        wheel(QPoint(0, 40), QPoint(0, 0));
+        check(glm::distance(canvas->camera().target(), panTarget) > 1e-9,
+              "a pan swipe slides the view");
+        check(sameDistance(10.0), "a pan swipe leaves the distance alone");
+
+        canvas->setSwipeAction(Viewport::SwipeAction::Zoom);
+        canvas->camera().setDistance(10.0);
+        wheel(QPoint(0, 40), QPoint(0, 0));
+        check(!sameDistance(10.0), "a zoom swipe zooms on pixels");
+
+        // Shift and Ctrl take the other two motions, so each base leaves all
+        // three one gesture apart. Orbit base: Shift pans, Ctrl zooms.
+        canvas->setSwipeAction(Viewport::SwipeAction::Orbit);
+        canvas->camera().setDistance(10.0);
+        const glm::dvec3 orbitShiftTarget = canvas->camera().target();
+        wheel(QPoint(0, 40), QPoint(0, 0), Qt::ShiftModifier);
+        check(glm::distance(canvas->camera().target(), orbitShiftTarget) > 1e-9 &&
+                  sameDistance(10.0),
+              "with Orbit as the base, Shift + swipe pans");
+
+        canvas->setSwipeAction(Viewport::SwipeAction::Orbit);
+        canvas->camera().setDistance(10.0);
+        wheel(QPoint(0, 40), QPoint(0, 0), Qt::ControlModifier);
+        check(!sameDistance(10.0), "with Orbit as the base, Ctrl + swipe zooms");
+
+        // Pan base: Shift orbits, Ctrl zooms.
+        canvas->setSwipeAction(Viewport::SwipeAction::Pan);
+        canvas->camera().setDistance(10.0);
+        const glm::dvec3 panShiftEye = canvas->camera().eye();
+        wheel(QPoint(0, 40), QPoint(0, 0), Qt::ShiftModifier);
+        check(sameDistance(10.0) && glm::distance(canvas->camera().eye(), panShiftEye) > 1e-6,
+              "with Pan as the base, Shift + swipe orbits");
+
+        canvas->setSwipeAction(Viewport::SwipeAction::Pan);
+        canvas->camera().setDistance(10.0);
+        wheel(QPoint(0, 40), QPoint(0, 0), Qt::ControlModifier);
+        check(!sameDistance(10.0), "with Pan as the base, Ctrl + swipe zooms");
+
+        // Zoom base: Shift orbits, Ctrl pans.
+        canvas->setSwipeAction(Viewport::SwipeAction::Zoom);
+        canvas->camera().setDistance(10.0);
+        const glm::dvec3 zoomShiftEye = canvas->camera().eye();
+        wheel(QPoint(0, 40), QPoint(0, 0), Qt::ShiftModifier);
+        check(sameDistance(10.0) && glm::distance(canvas->camera().eye(), zoomShiftEye) > 1e-6,
+              "with Zoom as the base, Shift + swipe orbits");
+
+        canvas->setSwipeAction(Viewport::SwipeAction::Zoom);
+        canvas->camera().setDistance(10.0);
+        const glm::dvec3 zoomCtrlTarget = canvas->camera().target();
+        wheel(QPoint(0, 40), QPoint(0, 0), Qt::ControlModifier);
+        check(glm::distance(canvas->camera().target(), zoomCtrlTarget) > 1e-9 &&
+                  sameDistance(10.0),
+              "with Zoom as the base, Ctrl + swipe pans");
+
+        canvas->camera().setDistance(10.0);
+        canvas->setSwipeAction(Viewport::SwipeAction::Orbit);
+
+        // The two choices are stored and come back from the dialog that offers
+        // them. The swipe row means nothing for a mouse, so it is disabled then.
+        PreferencesDialog pointerDialog(PreferencesDialog::Settings{}, &window);
+        auto* pointer = pointerDialog.findChild<QComboBox*>(QStringLiteral("pointerDevice"));
+        check(pointer != nullptr, "Camera offers a pointer device");
+        auto* swipe = pointerDialog.findChild<QComboBox*>(QStringLiteral("swipeAction"));
+        check(swipe != nullptr, "Camera offers a two-finger swipe action");
+        if (pointer && swipe) {
+            check(pointer->currentData().toString() == QStringLiteral("mouse"),
+                  "the pointer starts as a mouse");
+            check(swipe->count() == 3, "the swipe offers three actions");
+            check(pointerDialog.settings().swipe == QStringLiteral("orbit"),
+                  "the swipe starts as orbit");
+            check(swipe->isHidden(), "the swipe action is hidden for a mouse");
+
+            pointer->setCurrentIndex(pointer->findData(QStringLiteral("touchpad")));
+            check(pointerDialog.settings().pointer == QStringLiteral("touchpad"),
+                  "choosing Touchpad is what the dialog returns");
+            check(!swipe->isHidden(), "the swipe action appears for a touchpad");
+
+            pointer->setCurrentIndex(pointer->findData(QStringLiteral("mouse")));
+            check(swipe->isHidden(), "choosing Mouse hides the swipe action again");
+            pointer->setCurrentIndex(pointer->findData(QStringLiteral("touchpad")));
+            swipe->setCurrentIndex(swipe->findData(QStringLiteral("pan")));
+            check(pointerDialog.settings().swipe == QStringLiteral("pan"),
+                  "choosing Pan is what the dialog returns");
+        }
+    }
+
+    // While a component is open, a click on geometry outside it ends the edit and
+    // selects what it pointed at. A line drawn on its own is model geometry, never
+    // part of a component, so it took the selection and left the edit open — a
+    // click that looked like it did nothing.
+    {
+        Viewport* canvas = window.viewport();
+        Camera& camera = canvas->camera();
+        camera.reset();
+        // Away from whatever the earlier checks left on the canvas: a click that
+        // landed on another object would rightly end the edit.
+        camera.setTarget(glm::dvec3(20.0, 0.0, 0.0));
+        camera.setDistance(12.0);
+        // The window is never shown, so the camera's viewport is set here to the
+        // widget's own size: projections are then widget pixels, and a click at a
+        // projected point lands on it.
+        camera.setViewport(canvas->width(), canvas->height());
+
+        wb::Document& doc = canvas->document();
+        // The label from the text test sits over the middle of the view and
+        // would take the click meant for the component's face.
+        while (!doc.texts().empty()) check(doc.eraseText(0), "the label is cleared first");
+
+        const int firstFace = doc.mesh().faceCount();
+        check(doc.addFace({wb::Vec3(18.0, -2.0, 0.0), wb::Vec3(22.0, -2.0, 0.0),
+                           wb::Vec3(22.0, 2.0, 0.0), wb::Vec3(18.0, 2.0, 0.0)}),
+              "a face is there to make a component from");
+        const int component = doc.createComponent({firstFace}, "Block");
+        check(component >= 0, "the face becomes a component");
+        check(doc.addEdge(wb::Vec3(23.0, -2.0, 0.0), wb::Vec3(23.0, 2.0, 0.0)),
+              "a loose line is drawn beside it");
+
+        canvas->setTool(ToolKind::Select);
+        canvas->beginComponentEdit(component);
+        check(canvas->editingComponent() == component, "the component is open for editing");
+
+        glm::dvec2 lineScreen;
+        check(camera.project(wb::Vec3(23.0, 0.0, 0.0), lineScreen), "the loose line projects");
+        clickAt(QPointF(lineScreen.x, lineScreen.y));
+        check(canvas->editingComponent() < 0, "a click on a loose line ends the component edit");
+
+        canvas->beginComponentEdit(component);
+        glm::dvec2 faceScreen;
+        check(camera.project(wb::Vec3(20.0, 0.0, 0.0), faceScreen),
+              "the component face projects");
+        clickAt(QPointF(faceScreen.x, faceScreen.y));
+        check(canvas->editingComponent() == component,
+              "a click that landed on the component keeps its edit open");
+        canvas->endComponentEdit();
     }
 
     if (failures == 0) std::printf("ui_test: all checks passed\n");

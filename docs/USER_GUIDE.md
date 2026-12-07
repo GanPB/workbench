@@ -90,6 +90,18 @@ brings back the shipped values, including the original keys. The defaults are ca
 measured in screen pixels, so an orbit turns at the same rate on a scaled display as on an ordinary
 one.
 
+On a laptop with no middle button, **Camera -> Pointer** can be set to **Touchpad**, which reveals
+the **Two-finger swipe mapped to** choice: **Orbit** (the default), **Pan** or **Zoom**. A mouse
+wheel still zooms a notch at a time, and this row is hidden while a mouse is chosen.
+
+Shift and Ctrl + swipe take the other two motions, so all three stay one gesture apart:
+
+| Swipe does | Shift + swipe | Ctrl + swipe |
+|---|---|---|
+| Orbit | Pan | Zoom |
+| Pan | Orbit | Zoom |
+| Zoom | Orbit | Pan |
+
 **General -> Interface language** switches the program's own words between English and Spanish: menus,
 panels, dialogs, the measurements box and the drawing tools' hints in the status bar. The language is
 saved with the other settings and applied the next time Workbench starts, because each of those

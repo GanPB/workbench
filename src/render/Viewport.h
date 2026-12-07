@@ -49,6 +49,21 @@ public:
     ~Viewport() override;
 
     Camera& camera() { return camera_; }
+
+    /// How the pointer reaches the view. A mouse's wheel turns in notches; a
+    /// touchpad sends a smooth stream of pixels, which has to be read at a
+    /// gentler rate or a two-finger scroll flies across the model.
+    enum class PointerDevice { Mouse, Touchpad };
+    void setPointerDevice(PointerDevice device) { pointerDevice_ = device; }
+    PointerDevice pointerDevice() const { return pointerDevice_; }
+
+    /// What an unmodified two-finger swipe does. Shift and Ctrl take the other
+    /// two motions: for an orbit base Shift pans and Ctrl zooms, for a pan base
+    /// Shift orbits and Ctrl zooms, and for a zoom base Shift orbits and Ctrl
+    /// pans.
+    enum class SwipeAction { Orbit, Pan, Zoom };
+    void setSwipeAction(SwipeAction action) { swipeAction_ = action; }
+    SwipeAction swipeAction() const { return swipeAction_; }
     const Camera& camera() const { return camera_; }
 
     wb::Document& document() { return document_; }
@@ -305,6 +320,8 @@ private:
     /// Open component edit, or -1. The face scope is refreshed from it on every
     /// rebuild, because edits and undo renumber faces.
     int editComponent_ = -1;
+    PointerDevice pointerDevice_ = PointerDevice::Mouse;
+    SwipeAction swipeAction_ = SwipeAction::Orbit;
     bool referenceLines_ = false;
     int axisLock_ = -1;
     bool cursorDot_ = false;

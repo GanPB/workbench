@@ -795,6 +795,12 @@ bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
         cleaned.pop_back();
     if (cleaned.size() < 3) return false;
 
+    // A corner splits the edge it lands on, the way a line's endpoint does. The
+    // face then shares a vertex with the geometry around it; without that the
+    // corner is a T-junction sitting in the middle of an edge, and the regions
+    // beside the new face cannot close into loops through it.
+    for (const Vec3& point : cleaned) splitEdgeUnderPoint(point);
+
     // A shape drawn inside another coplanar face must not stack a second face
     // on the same plane. Split the containing face into a ring around the new
     // face instead; that keeps the plane covered exactly once and gives the
@@ -853,7 +859,11 @@ bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
                   static_cast<std::size_t>(mesh_.vertexCount()) != verticesBefore))
         return true;
 
-    if (mesh_.addFaceWelded(cleaned) >= 0) return true;
+    const int added = mesh_.addFaceWelded(cleaned);
+    if (added >= 0) {
+        fillLoopsBeside(added);
+        return true;
+    }
 
     // The loop can be wound against the geometry it meets. The rim of a deleted
     // face hands the new face its edges the other way round, so a rectangle
@@ -862,7 +872,11 @@ bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
     // the user asked for is the same either way, so the opposite winding is
     // tried before refusing.
     std::vector<Vec3> reversed(cleaned.rbegin(), cleaned.rend());
-    if (mesh_.addFaceWelded(reversed) >= 0) return true;
+    const int reversedFace = mesh_.addFaceWelded(reversed);
+    if (reversedFace >= 0) {
+        fillLoopsBeside(reversedFace);
+        return true;
+    }
 
     // Last, when every way of adding the shape has failed: a shape that is
     // exactly an existing face asks for what is already there. Same corner
@@ -1504,6 +1518,34 @@ bool Document::addEdge(const Vec3& a, const Vec3& b)
     return true;
 }
 
+bool Document::splitEdgeUnderPoint(const Vec3& point)
+{
+    // A point that lands in the middle of an edge splits it. Without that the
+    // geometry leaves a T-junction: no vertex at the point, so it cannot be
+    // selected, moved or deleted on its own, an erase near it takes the whole
+    // edge with the faces that meet along it, and no loop can close through it.
+    for (int vertex = 0; vertex < mesh_.vertexCount(); ++vertex)
+        if (glm::distance(mesh_.vertices()[vertex].position, point) <= kWeldTolerance)
+            return false;
+
+    for (int halfEdge = 0; halfEdge < mesh_.halfEdgeCount(); ++halfEdge) {
+        const HalfEdge& edge = mesh_.halfEdges()[halfEdge];
+        if (edge.next < 0) continue;
+        const Vec3 from = mesh_.vertices()[edge.origin].position;
+        const Vec3 to = mesh_.vertices()[mesh_.halfEdges()[edge.next].origin].position;
+        if (glm::distance(from, to) <= kOnEdgeTolerance) continue;
+
+        Vec3 closest;
+        if (distanceToSegment(from, to, point, &closest) > kOnEdgeTolerance) continue;
+        // Only the interior: at an endpoint the vertex is already there.
+        if (glm::distance(closest, from) <= kOnEdgeTolerance ||
+            glm::distance(closest, to) <= kOnEdgeTolerance)
+            continue;
+        return mesh_.splitEdge(halfEdge, closest) >= 0;
+    }
+    return false;
+}
+
 bool Document::addEdgeInternal(const Vec3& a, const Vec3& b)
 {
     const Vec3 start = snap(a);
@@ -1515,29 +1557,11 @@ bool Document::addEdgeInternal(const Vec3& a, const Vec3& b)
     // selected, moved or deleted on its own, and an erase near it takes the
     // whole edge and the faces that meet along it. The split happens even when
     // the line itself adds nothing, so the point the user aimed at remains.
-    const auto splitUnder = [this](const Vec3& point) {
-        for (int halfEdge = 0; halfEdge < mesh_.halfEdgeCount(); ++halfEdge) {
-            const HalfEdge& edge = mesh_.halfEdges()[halfEdge];
-            if (edge.next < 0) continue;
-            const Vec3 from = mesh_.vertices()[edge.origin].position;
-            const Vec3 to = mesh_.vertices()[mesh_.halfEdges()[edge.next].origin].position;
-            if (glm::distance(from, to) <= kOnEdgeTolerance) continue;
-
-            Vec3 closest;
-            if (distanceToSegment(from, to, point, &closest) > kOnEdgeTolerance) continue;
-            // Only the interior: at an endpoint the vertex is already there.
-            if (glm::distance(closest, from) <= kOnEdgeTolerance ||
-                glm::distance(closest, to) <= kOnEdgeTolerance)
-                continue;
-            return mesh_.splitEdge(halfEdge, closest) >= 0;
-        }
-        return false;
-    };
     // A split is a change even when the line itself turns out to be already
     // drawn, so it gets its own undo step instead of mutating silently.
     bool split = false;
-    if (splitUnder(start)) split = true;
-    if (splitUnder(end)) split = true;
+    if (splitEdgeUnderPoint(start)) split = true;
+    if (splitEdgeUnderPoint(end)) split = true;
 
     // A segment that runs along an existing edge is already there. Storing it
     // again would draw the line twice, leave a stray copy in the saved file and
@@ -1603,7 +1627,60 @@ bool Document::addEdgeInternal(const Vec3& a, const Vec3& b)
     return true;
 }
 
-int Document::healLoops(const Vec3& a, const Vec3& b)
+void Document::fillLoopsBeside(int face)
+{
+    // A face that lands between two empty regions closes both of them: its
+    // boundary supplies the seams they were missing. Three faces erased from the
+    // top of a slab are restored by drawing the middle one, because the two
+    // regions beside it are loops of existing edges that only waited for those
+    // seams.
+    if (face < 0 || face >= mesh_.faceCount()) return;
+    const int first = mesh_.faces()[face].halfEdge;
+    if (first < 0) return;
+
+    std::vector<Vec3> boundary;
+    std::vector<int> boundaryVertices;
+    int edge = first;
+    do {
+        const HalfEdge& half = mesh_.halfEdges()[edge];
+        if (half.next < 0) return;
+        boundary.push_back(mesh_.vertices()[half.origin].position);
+        boundaryVertices.push_back(half.origin);
+        edge = half.next;
+    } while (edge >= 0 && edge != first);
+    if (boundary.size() < 3) return;
+
+    // A face that touches nothing but its own edges has no empty region beside
+    // it. The check keeps an ordinary new face from paying for a search of the
+    // whole mesh, which `perf_test` measures.
+    bool joined = false;
+    for (int vertex : boundaryVertices) {
+        for (const HalfEdge& other : mesh_.halfEdges()) {
+            if (other.face == face) continue;
+            const int otherEnd = other.next >= 0 ? mesh_.halfEdges()[other.next].origin : -1;
+            if (other.origin == vertex || otherEnd == vertex) {
+                joined = true;
+                break;
+            }
+        }
+        if (joined) break;
+    }
+    if (!joined) return;
+
+    // The walk must not cross the face it is healing beside: going round it
+    // finds the face itself, which is already filled, instead of the empty
+    // region on the far side of the side being healed.
+    for (int pass = 0; pass < 8; ++pass) {
+        bool created = false;
+        for (std::size_t i = 0; i < boundary.size(); ++i) {
+            if (healLoops(boundary[i], boundary[(i + 1) % boundary.size()], face) > 0)
+                created = true;
+        }
+        if (!created) break;
+    }
+}
+
+int Document::healLoops(const Vec3& a, const Vec3& b, int ignoreFace)
 {
     // Erasing a hard edge (a box corner) takes both faces that met there. When
     // the user draws that edge back, both faces have to return. Each is a flat
@@ -1625,7 +1702,19 @@ int Document::healLoops(const Vec3& a, const Vec3& b)
     std::vector<std::vector<int>> adjacent(static_cast<std::size_t>(mesh_.vertexCount()));
     for (const HalfEdge& edge : halfEdges) {
         if (edge.next < 0) continue;
+        // The face being healed beside is not part of the walk: a loop around it
+        // is already filled, and the region that is missing lies further out.
+        if (ignoreFace >= 0 && (edge.face == ignoreFace ||
+                                (edge.twin >= 0 && halfEdges[edge.twin].face == ignoreFace)))
+            continue;
         const int other = halfEdges[edge.next].origin;
+        // The edge whose loops are being restored never takes part in the walk:
+        // it is the chord that closes the loop, and stepping straight along it
+        // would find a two-vertex loop that fills nothing. When the edge is new
+        // this pair is not in the mesh yet and the test never matches.
+        if ((edge.origin == start && other == end) ||
+            (edge.origin == end && other == start))
+            continue;
         adjacent[edge.origin].push_back(other);
         adjacent[other].push_back(edge.origin);
     }
