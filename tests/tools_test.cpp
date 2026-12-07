@@ -5616,6 +5616,70 @@ void rectangleTakesThePointUnderTheCursor()
           "the first corner stays where it was clicked");
 }
 
+/// A small face is picked by its middle. Its own corners and edges used to take
+/// every click within the snap budget, and ten pixels is most of a small face,
+/// so the face could only be selected by covering it exactly.
+void aSmallFaceIsPickedByItsMiddle()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                            wb::Vec3(4.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)}),
+          "the plate is built");
+    check(document.addFace({wb::Vec3(1.65, 1.65, 0.0), wb::Vec3(2.35, 1.65, 0.0),
+                            wb::Vec3(2.35, 2.35, 0.0), wb::Vec3(1.65, 2.35, 0.0)}),
+          "the small face is drawn on the plate");
+    check(document.mesh().faceCount() == 2, "the plate is split in two");
+
+    Camera camera = testCamera();
+    wb::SelectTool select(document);
+    select.activate();
+
+    select.hover(queryAt(camera, document, wb::Vec3(2.0, 2.0, 0.0), 10.0));
+    check(select.hoveredKind() == wb::SelectionKind::Face,
+          "the middle of the small face is the face, not one of its edges");
+    check(select.hoveredFace() >= 0 &&
+              glm::distance(document.mesh().faceCenter(select.hoveredFace()),
+                            wb::Vec3(2.0, 2.0, 0.0)) < 0.01,
+          "the face picked is the small one");
+
+    // Right on a boundary the edge still wins, so edges stay selectable.
+    select.hover(queryAt(camera, document, wb::Vec3(2.34, 2.0, 0.0), 10.0));
+    check(select.hoveredKind() == wb::SelectionKind::Edge,
+          "an edge the pointer is on still wins");
+}
+
+/// A thin face is picked by its middle too. A strip a few pixels wide is within
+/// any fixed edge budget along its whole width, so with one the face could never
+/// be selected however carefully it was aimed at.
+void aThinFaceIsPickedByItsMiddle()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                            wb::Vec3(4.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)}),
+          "the plate is built");
+    // Two lines close together leave a strip 0.2 m wide between them.
+    check(document.addEdge({0.0, 1.9, 0.0}, {4.0, 1.9, 0.0}), "the first line is drawn");
+    check(document.addEdge({0.0, 2.1, 0.0}, {4.0, 2.1, 0.0}), "the second line is drawn");
+    check(document.mesh().faceCount() == 3,
+          "the plate is three faces with a strip between them, got " +
+              std::to_string(document.mesh().faceCount()));
+
+    Camera camera = testCamera();
+    wb::SelectTool select(document);
+    select.activate();
+
+    select.hover(queryAt(camera, document, wb::Vec3(2.0, 2.0, 0.0), 10.0));
+    check(select.hoveredKind() == wb::SelectionKind::Face,
+          "the middle of the strip is the face, not one of its edges");
+    check(select.hoveredFace() >= 0 &&
+              glm::distance(document.mesh().faceCenter(select.hoveredFace()),
+                            wb::Vec3(2.0, 2.0, 0.0)) < 0.01,
+          "the face picked is the strip");
+    check(select.click(queryAt(camera, document, wb::Vec3(2.0, 2.0, 0.0), 10.0), false),
+          "clicking the middle of the strip selects it");
+    check(select.selection().size() == 1, "one face is selected");
+}
+
 /// A face wound against the geometry it meets is turned round instead of being
 /// refused. The rim of a deleted face hands the new face its edges the other
 /// way, so a rectangle drawn into a gap in a hollow pillar was refused while the
@@ -5921,6 +5985,8 @@ int main()
     rectangleKeepsSnappingToItsOwnFace();
     aFaceWoundAgainstItsNeighboursIsTurnedRound();
     rectangleTakesThePointUnderTheCursor();
+    aSmallFaceIsPickedByItsMiddle();
+    aThinFaceIsPickedByItsMiddle();
     linesCutEveryStackedWallBand();
     rectangleFillsAnOpening();
     stableIdsKeepSelectionAndGroups();

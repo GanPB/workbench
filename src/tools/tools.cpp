@@ -1218,6 +1218,83 @@ Prompt RectangleTool::prompt(Unit unit) const
 // Selection
 // ---------------------------------------------------------------------------
 
+namespace {
+
+/// How close to a corner, an edge or a drawn line the pointer has to be to take
+/// it instead of the face under it, once the pointer is inside a face. The
+/// ordinary snap budget is wider, which is right in open space but is most of a
+/// small face.
+constexpr double kSelectOnEdgePixels = 4.0;
+
+/// The share of the face's width through the pointer that a corner or an edge
+/// may claim inside it. A fraction rather than a fixed distance, because a fixed
+/// budget is wrong for a thin face: on a strip a few pixels wide every point
+/// inside it is within any useful budget of its own edges, so the face could
+/// never be picked.
+constexpr double kSelectFaceReachShare = 0.4;
+
+/// Never less than this, so a line can still be caught inside a face.
+constexpr double kSelectReachFloorPixels = 1.0;
+
+/// The reach a corner or an edge gets inside `face`: the ordinary budget when the
+/// face has room to spare, less for a thin one. The width used is the chord
+/// through the pointer, from the nearest boundary to the far side, so a strip is
+/// measured across itself however it lies on screen. Both numbers are screen
+/// pixels, so foreshortening cancels out of the comparison.
+double inFaceReach(const Mesh& mesh, int face, const Camera& camera, const glm::dvec2& screen)
+{
+    std::vector<glm::dvec2> loop;
+    for (int vertex : mesh.faceLoop(face)) {
+        glm::dvec2 point;
+        if (!camera.project(mesh.vertices()[vertex].position, point)) return kSelectOnEdgePixels;
+        loop.push_back(point);
+    }
+    if (loop.size() < 3) return kSelectOnEdgePixels;
+
+    const auto cross = [](const glm::dvec2& a, const glm::dvec2& b) {
+        return a.x * b.y - a.y * b.x;
+    };
+
+    // Nearest boundary edge, and the point on it closest to the pointer.
+    double nearest = std::numeric_limits<double>::max();
+    glm::dvec2 nearestPoint{0.0};
+    for (std::size_t i = 0; i < loop.size(); ++i) {
+        const glm::dvec2 a = loop[i];
+        const glm::dvec2 edge = loop[(i + 1) % loop.size()] - a;
+        const double lengthSquared = glm::dot(edge, edge);
+        const double t = lengthSquared > 1e-12
+                             ? std::clamp(glm::dot(screen - a, edge) / lengthSquared, 0.0, 1.0)
+                             : 0.0;
+        const glm::dvec2 closest = a + edge * t;
+        const double distance = glm::distance(closest, screen);
+        if (distance >= nearest) continue;
+        nearest = distance;
+        nearestPoint = closest;
+    }
+    if (!(nearest > 1e-9)) return kSelectReachFloorPixels;
+
+    // How far the face runs on the other side, along the line out of that edge.
+    const glm::dvec2 direction = (screen - nearestPoint) / nearest;
+    double far = 0.0;
+    for (std::size_t i = 0; i < loop.size(); ++i) {
+        const glm::dvec2 a = loop[i];
+        const glm::dvec2 edge = loop[(i + 1) % loop.size()] - a;
+        const double denominator = cross(direction, edge);
+        if (std::abs(denominator) <= 1e-12) continue;
+        const glm::dvec2 offset = a - screen;
+        const double along = cross(offset, edge) / denominator;
+        const double edgeParameter = cross(offset, direction) / denominator;
+        if (!(along > 0.0) || edgeParameter < 0.0 || edgeParameter > 1.0) continue;
+        far = std::max(far, along);
+    }
+    if (!(far > 0.0)) return kSelectOnEdgePixels;
+
+    return std::clamp((nearest + far) * kSelectFaceReachShare, kSelectReachFloorPixels,
+                      kSelectOnEdgePixels);
+}
+
+}  // namespace
+
 void SelectTool::activate()
 {
     hoveredFace_ = -1;
@@ -1335,18 +1412,26 @@ void SelectTool::hover(const InferQuery& query)
         }
     }
 
+    // The face under the pointer, asked before the thin targets. Inside a face
+    // they get a tighter reach than the snap budget: ten pixels is most of a
+    // small face, so its own corners and edges used to take every click meant
+    // for it. The reach also shrinks with the face, because on a thin strip a
+    // fixed one covers the whole surface and the middle is still an edge.
+    const int faceUnder = pickFace(*query.mesh, *query.camera, query.screen);
+    const double thinTolerance =
+        faceUnder >= 0 ? inFaceReach(*query.mesh, faceUnder, *query.camera, query.screen)
+                       : query.tolerancePixels;
+
     // Entities outside the component being edited are not hover targets: the
     // rest of the model is still drawn, but the pointer passes through it.
-    const int vertex = pickVertex(*query.mesh, *query.camera, query.screen,
-                                  query.tolerancePixels);
+    const int vertex = pickVertex(*query.mesh, *query.camera, query.screen, thinTolerance);
     if (vertex >= 0 && vertexInScope(vertex) &&
         !hidden(query.mesh->vertices()[vertex].position)) {
         setHovered(SelectionKind::Vertex, vertex);
         return;
     }
 
-    const int edge = pickEdge(*query.mesh, *query.camera, query.screen,
-                              query.tolerancePixels);
+    const int edge = pickEdge(*query.mesh, *query.camera, query.screen, thinTolerance);
     if (edge >= 0 && edgeInScope(edge) &&
         !hidden(closestPointOnHalfEdge(*query.mesh, *query.camera, edge, query.screen))) {
         setHovered(SelectionKind::Edge, edge);
@@ -1360,7 +1445,7 @@ void SelectTool::hover(const InferQuery& query)
     // line belongs to the model, not to the component being edited.
     if (!scoped() && query.segments) {
         const int segment = pickSegment(*query.segments, *query.camera, query.screen,
-                                        query.tolerancePixels);
+                                        thinTolerance);
         if (segment >= 0 && segment < static_cast<int>(query.segments->size()) &&
             !hidden(closestPointOnSegment((*query.segments)[segment], *query.camera,
                                           query.screen))) {
@@ -1400,8 +1485,12 @@ void SelectTool::hover(const InferQuery& query)
         }
     }
 
-    const int face = pickFace(*query.mesh, *query.camera, query.screen);
-    setHovered(face >= 0 && inScope(face) ? SelectionKind::Face : SelectionKind::None, face);
+    // Just outside an outline the boundary edge takes the click, which is what
+    // an edge's reach is for: a face's own boundary always answers first within
+    // the same budget, so there is no nearer face to fall back to out here.
+    setHovered(faceUnder >= 0 && inScope(faceUnder) ? SelectionKind::Face
+                                                    : SelectionKind::None,
+               faceUnder);
 }
 
 bool SelectTool::selectText(int index, bool additive)

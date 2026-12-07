@@ -2,6 +2,57 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 207 — a thin face is picked by its middle too
+
+Follow-up: the select tool still felt as if most of a face had to be covered before it selected.
+
+- Session 206 gave the in-face reach a fixed 5 px, which is still most of a small face and **all**
+  of a thin one: a 0.2 m strip on a 4 m board is about 5 px wide on screen, so every point inside
+  it was within 5 px of its own edge and the strip could never be picked.
+- The reach is now a share (`kSelectFaceReachShare = 0.4`) of the face's width **through the
+  pointer**: the chord from the nearest boundary to the far side. The pointer's inset and the chord
+  are both screen distances, so a strip is measured across itself however it lies on screen and
+  foreshortening cancels out. The ordinary budget (4 px) stays the ceiling, with a 1 px floor so a
+  line can still be caught inside a very narrow face.
+- An earlier cut of this measured the face's screen bounding box and failed: a bounding box is not
+  a width, and a long diagonal strip's is large, so the strip kept the full reach. It was replaced
+  rather than tuned.
+
+**Verified:** build clean; `ctest` 9/9. New case `aThinFaceIsPickedByItsMiddle`: a 4 x 4 m plate
+split by two lines into a 0.2 m strip, the pointer at the strip's middle reports `Face`, the face
+picked is the strip, and a click selects it. The same case fails when the reach does not shrink — it
+was written against the bounding-box version, which answered `Edge` — and a temporary harness now
+prints `Face` for the strip's middle where it printed `Edge` before.
+
+**Still open:** not judged on a display. Forty percent of the width and the 1 px floor are choices,
+not measurements.
+
+## Session 206 — a small face can be selected by its middle
+
+Reported: the select tool asks the pointer to cover too much before it selects.
+
+- Selecting a face required the pointer to be inside it **and** more than a snap budget (10 px)
+  from its boundary, because a corner or an edge always outranked the face. On a face smaller than
+  about 20 px across that is impossible: every pixel inside it is within 10 px of its own boundary,
+  so its edges took every click and the face could never be picked at all.
+- `SelectTool::hover` now asks for the face under the pointer first. Inside a face the thin targets
+  (corner, edge, drawn line) get `kSelectOnEdgePixels = 5.0` instead of the full snap budget;
+  outside any face they keep it, so behaviour over open space is unchanged and edges and corners
+  are still taken when the pointer is on them.
+- A near-face fallback for clicks just outside a silhouette was written, then removed: a face's own
+  boundary always answers first within the same budget, so the fallback could never fire. Just
+  outside an outline the edge beside it is the right pick in any case.
+
+**Verified:** build clean; `ctest` 9/9. New `tools_test` case `aSmallFaceIsPickedByItsMiddle`: a 4 x 4
+plate with a 0.7 m square drawn on it (about 15 px across at the test framing), the pointer at the
+square's middle with a 10 px budget. Run with the old reach (the same code with the constant set to
+10) it fails with “the middle of the small face is the face, not one of its edges” and “the face
+picked is the small one”; with 5 px it passes, and a pointer 1 cm from the square's edge still
+reports `Edge`, so edges stay selectable.
+
+**Still open:** the 5 px reach is a number chosen to keep edges pickable, not a measured preference,
+and none of it was judged on a display.
+
 ## Session 205 — the rectangle takes the corner the pointer is on
 
 Reported: while finishing a rectangle the second point was hard to hit — the tool struggled to

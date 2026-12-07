@@ -264,7 +264,10 @@ that is itself part of an opening's boundary is still refused.
 
 ## Selection and Move
 
-- Click a face, edge, or vertex to replace the selection.
+- Click a face, edge, or vertex to replace the selection. Inside a face the corners and edges
+  only take the click near the boundary — a few pixels in, and a smaller share on a thin face — so
+  a small or narrow face is picked by its middle instead of being swallowed by its own edges. Out
+  in open space their reach is the full snap budget.
 - The two states look different. A selected face is filled with the palette's cyan; a face the
   cursor is over — what a click would select, push, offset or erase — keeps its own shading and is
   stippled with the palette's muted teal instead, so what is already held never looks like what is
