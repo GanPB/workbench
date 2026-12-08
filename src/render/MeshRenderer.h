@@ -10,16 +10,17 @@
 
 class QOpenGLFunctions_3_3_Core;
 
-/// Which of the project palette's two cue colours fills a selected face. Both
-/// pairs use `#0EB1D2` and `#527A7A`; they differ in which one carries the
-/// fill, so someone who cannot separate the bright cyan from the model's grey
-/// has an alternative that puts the strongest contrast on the selection.
+/// Which of the project palette's two cue colours the selection stipple
+/// carries. Both pairs use `#0EB1D2` and `#527A7A`; they differ in which one
+/// is the selection, so someone who cannot separate the bright cyan from the
+/// model's grey has an alternative that puts the darker ink on it.
 enum class CuePalette {
-    /// Cyan selection, muted teal hover. The default: the fill is vivid and the
-    /// black edges drawn over a selected face stay readable.
+    /// Cyan selection, muted teal hover. The default: the selection takes the
+    /// brighter of the two inks, and the black edges drawn over a selected
+    /// face stay readable.
     Bright,
-    /// Muted teal selection, cyan hover. The strongest contrast against the
-    /// model, at the cost of the edges drawn over a selected face.
+    /// Muted teal selection, cyan hover. The two inks are swapped, so the
+    /// selection takes the darker of them against a light model.
     Muted,
 };
 
@@ -31,9 +32,10 @@ enum class CuePalette {
 class MeshRenderer {
 public:
     bool initialize(QOpenGLFunctions_3_3_Core* gl);
-    /// `selectedFaces` are filled with the selection blue and `hoveredFaces`
-    /// with a dotted teal, so "this is held" and "a click would take this"
-    /// read differently; a face in both is drawn as selected. Positions are
+    /// `selectedFaces` and `hoveredFaces` each carry a stipple, in the
+    /// selection colour and the hover colour, so "this is held" and "a click
+    /// would take this" read differently; a face in both is drawn as selected.
+    /// Positions are
     /// packed relative to `reference`, which must be the point the view matrix
     /// was built around (`Camera::viewMatrixRelative`), so the float buffers
     /// keep their precision far from the world origin.

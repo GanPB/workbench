@@ -112,6 +112,21 @@ float pixelFootprint(vec3 p)
     return max(d.x, max(d.y, d.z));
 }
 
+/// The stipple both cues use, in logical pixels. The grid is offset by half a
+/// pitch on every second row, which reads as stipple rather than as a dither
+/// screen, and each dot's size is its own so the lattice does not read as
+/// printed. Screen space throughout, so the size and spacing do not change
+/// with the zoom.
+float cueStipple(vec2 frag)
+{
+    const float finePitch = 6.5;
+    vec2 bricked = frag;
+    bricked.x += 0.5 * finePitch * mod(floor(frag.y / finePitch), 2.0);
+    vec2 cell = floor(bricked / finePitch);
+    float radius = mix(1.15, 1.5, hash13(vec3(cell, 7.0)));
+    return 1.0 - smoothstep(radius, radius + 0.8, length(bricked - (cell + 0.5) * finePitch));
+}
+
 /// One board function with the tone and figure of the species the finish names.
 /// The figure is a function of the solid's own space alone: the log axis is
 /// fixed in that space, so every face of one solid samples the same board and
@@ -443,20 +458,22 @@ void main()
         base = vColor.rgb;
     vec3 color = base * shade;
 
-    // Selection is a solid fill. Hover is a stipple: "a click would take this"
-    // has to read as ink on the face rather than as the fill that means "this is
-    // held". The dots are placed in screen space, so they keep the same size
-    // and spacing at every zoom. The two colours are the project palette's
-    // (#0EB1D2 and #527A7A); which one carries the fill is the CuePalette the
-    // user picked.
-    if (vMark > 1.5) {
-        color = uSelectedColor * (0.65 + 0.35 * shade);
-    } else if (vMark > 0.5) {
-        float pitch = max(uDotScale, 1.0);
-        vec2 cell = (mod(gl_FragCoord.xy, 8.0 * pitch) - 4.0 * pitch) / pitch;
-        float dots = 1.0 - smoothstep(1.1, 2.1, length(cell));
-        vec3 ink = uHoverColor * (0.70 + 0.30 * shade);
-        color = mix(color, ink, 0.10 + 0.90 * dots);
+    // Both cues are the same stipple; the colour says which one. A flat fill
+    // for the selection would hide the face's own figure and swallow the
+    // finishes under it, so the selection is held by the pattern instead,
+    // permanently rather than only while the cursor is over the face. The
+    // wash is thin on purpose: it makes the face read as cued from across the
+    // room, while the dots are what stop it reading as a fill. Light faces
+    // take more of it, because ink on light grey has the least contrast to
+    // work with; a dark face already carries the ink and gets a quieter tint.
+    if (vMark > 0.5) {
+        bool selected = vMark > 1.5;
+        vec3 cue = selected ? uSelectedColor : uHoverColor;
+        float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        float wash = mix(0.035, 0.05, clamp(luminance, 0.0, 1.0));
+        float stipple = cueStipple(gl_FragCoord.xy / max(uDotScale, 1.0));
+        color = mix(color, cue, wash);
+        color = mix(color, cue * (0.72 + 0.28 * shade), stipple);
     }
 
     FragColor = vec4(color, uAlpha);
@@ -666,7 +683,7 @@ void MeshRenderer::setFaceMarks(QOpenGLFunctions_3_3_Core* gl,
 
     // Each face is marked once, then looked up per vertex: 0 plain, 1 hovered,
     // 2 selected. Selection wins over hover, so a face being held keeps its
-    // blue fill while the cursor passes over it.
+    // cue while the cursor passes over it.
     int faceSlots = 0;
     for (int face : faceIds_) faceSlots = std::max(faceSlots, face + 1);
     std::vector<unsigned char> faceMark(static_cast<std::size_t>(faceSlots), 0);

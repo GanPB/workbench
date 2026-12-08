@@ -2,6 +2,42 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 222 — selection is a stipple, not a fill; the stipple is redrawn
+
+- **A selected face no longer fills solid.** The solid fragment shader had one path per cue:
+  selection as `uSelectedColor * (0.65 + 0.35 * shade)` and hover as a stipple. Both now run the
+  same `cueStipple` pattern, with the colour choosing the cue (`uSelectedColor` for selection,
+  `uHoverColor` for hover), so selection is the hover look that persists instead of a different
+  kind of mark. Selection still wins when a face is both selected and hovered, as before.
+- **The pattern itself is new** (`cueStipple`, in logical pixels via `uDotScale` so HiDPI keeps
+  the same apparent size): 6.5 px pitch, every second row offset by half a pitch so it reads as
+  stipple rather than a dither screen, each dot's radius jittered 1.15-1.5 px so the lattice does
+  not print as machine-regular, and a feathered edge (0.8 px) instead of a hard cutoff. The
+  previous 8 px single-frequency grid and its 10% ink floor are gone. A coarser second scale was
+  tried and removed — it read as pale mottling between the dots rather than as more pattern.
+- **A whisper of tint under the dots:** 3.5% on a dark face rising to 5% on a light one (light
+  faces need more, since cyan ink has the least contrast on light grey). It is not enough to read
+  as a fill — measured, the skin between dots shifts from (189,194,198) when hovered to
+  (189,200,205) when selected — but it is enough for the cue to register without resolving the
+  dots.
+- **Tests that assumed a fill were single-pixel samples**, which a stipple can dodge by landing
+  between dots. `render_smoke` now scores a 21x21 window (`PatchStats`: darkest, lightest, ink
+  pixel count, mean colour cast). The selected face must carry a blue cast over the unselected
+  wall; the muted selection must contain both dark ink and plain skin, which is what distinguishes
+  a stipple from a fill; the hover window must still be mostly plain with inked pixels; and the
+  HiDPI case must still show the pattern. Thresholds measured, not guessed: bright selection mean
+  cast 57 vs 6 on the wall, muted 115/441 inked with darkest 105 against a wall darkest of 178.
+
+**Verified:** clean build, no warnings; `ctest` **9/9**, `render_smoke` included (it runs
+offscreen in this environment, contrary to the note older entries carry). Rendered stills checked
+by pixel analysis and by eye through the images: `render_pushpull.png` (bright selection),
+`render_selection_ink.png` (muted), `render_hover.png` (hover), and the HiDPI variant.
+
+**Limits:** not judged in a window — no display here. The pattern's look was assessed from rendered
+pixels, which settles geometry and coverage but not how it feels at 1 m in a real window. The
+pattern constants live in `cueStipple` (pitch, radius range) and the wash in the fragment shader's
+mark block if the look needs tuning.
+
 ## Session 221 — point-axis alignment inference and unified L-shaped push/pull
 
 - **Axis alignment with existing vertices/points:** `wb::infer` now checks when an `OnEdge` or

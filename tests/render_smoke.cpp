@@ -88,6 +88,45 @@ int luminance(QRgb pixel)
     return (qRed(pixel) * 299 + qGreen(pixel) * 587 + qBlue(pixel) * 114) / 1000;
 }
 
+/// A window over a face: how dark it gets, how light it stays, how many pixels
+/// carry the cue's ink, and the average colour cast. A window is what a stipple
+/// needs — one pixel can land on a dot or between them and say nothing about
+/// the face.
+struct PatchStats {
+    int darkest = 255;
+    int lightest = 0;
+    int inked = 0;
+    long bias = 0;
+    int sampled = 0;
+};
+
+PatchStats patchStats(const QImage& image, int cx, int cy, int radius, int inkedBelow)
+{
+    PatchStats stats;
+    for (int y = std::max(0, cy - radius); y <= std::min(image.height() - 1, cy + radius); ++y) {
+        for (int x = std::max(0, cx - radius); x <= std::min(image.width() - 1, cx + radius); ++x) {
+            const QRgb pixel = image.pixel(x, y);
+            const int l = luminance(pixel);
+            stats.darkest = std::min(stats.darkest, l);
+            stats.lightest = std::max(stats.lightest, l);
+            stats.bias += qBlue(pixel) - qRed(pixel);
+            ++stats.sampled;
+            if (l <= inkedBelow) ++stats.inked;
+        }
+    }
+    return stats;
+}
+
+int meanBias(const PatchStats& stats)
+{
+    return stats.sampled ? static_cast<int>(stats.bias / stats.sampled) : 0;
+}
+
+/// Luminance at or below which a pixel counts as cue ink rather than face
+/// skin. The teal and cyan inks both land well under it on any shading the
+/// model produces; the pale skin between the dots stays above it.
+constexpr int kInkLuminance = 170;
+
 /// Darkest pixel in a small neighbourhood: a 1px line may straddle two pixels.
 int darkestLuminanceNear(const QImage& image, int px, int py, int radius = 1)
 {
@@ -998,13 +1037,14 @@ int main(int argc, char** argv)
             std::printf("render_smoke: extrusion or its probes failed\n");
             ok = false;
         } else {
-            const QRgb topPixel = frame.pixel(topX, topY);
-            const QRgb sidePixel = frame.pixel(sideX, sideY);
-            // The selection fill is the palette's cyan, so the selected top is
-            // strongly blue where the walls that are not selected keep the
-            // neutral grey of the model.
-            const int topBias = qBlue(topPixel) - qRed(topPixel);
-            const int sideBias = qBlue(sidePixel) - qRed(sidePixel);
+            // The selection stipple is the palette's cyan, so the selected top
+            // carries a blue cast the walls that are not selected do not. A
+            // window rather than one pixel: the dots leave plain skin between
+            // them, and a sample between dots would understate the cue.
+            const PatchStats top = patchStats(frame, topX, topY, 10, kInkLuminance);
+            const PatchStats side = patchStats(frame, sideX, sideY, 10, kInkLuminance);
+            const int topBias = meanBias(top);
+            const int sideBias = meanBias(side);
 
             std::printf("render_smoke: selected face blue bias %d, unselected %d\n",
                         topBias, sideBias);
@@ -1016,7 +1056,9 @@ int main(int argc, char** argv)
 
             // The alternative pair swaps the palette's two colours: a muted
             // selected face, which is as much contrast as the palette can make
-            // against the model, and a cyan stipple.
+            // against the model, and a cyan stipple. The ink is counted over
+            // the window, and plain face colour is still required to be there:
+            // together those are what say stipple rather than fill.
             meshRenderer.setCuePalette(CuePalette::Muted);
             meshRenderer.setMesh(&gl, wb::triangulate(extruded.mesh()), {topFace});
             renderFrame(gl, grid, extrudeCamera, &meshRenderer);
@@ -1024,12 +1066,16 @@ int main(int argc, char** argv)
             inkFrame.save(QStringLiteral("render_selection_ink.png"));
             meshRenderer.setCuePalette(CuePalette::Bright);
 
-            const int darkSelection = luminance(inkFrame.pixel(topX, topY));
-            const int darkWall = luminance(inkFrame.pixel(sideX, sideY));
-            std::printf("render_smoke: dark selection %d, unselected %d\n", darkSelection,
-                        darkWall);
-            if (darkSelection >= darkWall - 40) {
-                std::printf("render_smoke: the dark selection pair is not dark\n");
+            const PatchStats ink = patchStats(inkFrame, topX, topY, 10, kInkLuminance);
+            const PatchStats inkWall = patchStats(inkFrame, sideX, sideY, 10, kInkLuminance);
+            std::printf("render_smoke: muted selection %d/%d inked, darkest %d, lightest %d; wall darkest %d\n",
+                        ink.inked, ink.sampled, ink.darkest, ink.lightest, inkWall.darkest);
+            if (ink.inked == 0 || ink.darkest >= inkWall.darkest - 40) {
+                std::printf("render_smoke: the muted selection has no dark cue\n");
+                ok = false;
+            }
+            if (ink.lightest < ink.darkest + 60) {
+                std::printf("render_smoke: the muted selection is a fill, not a stipple\n");
                 ok = false;
             }
 

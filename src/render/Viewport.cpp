@@ -933,7 +933,7 @@ std::vector<int> Viewport::hoverFaces() const
 
 void Viewport::updateHighlight()
 {
-    // The selection is the blue fill; whatever the active tool hovers is
+    // The selection carries its cue stipple; whatever the active tool hovers is
     // stippled over it. Both are just per-vertex marks, so a cue change rewrites
     // the mark buffer and nothing else: no retriangulation and no geometry
     // upload, which is what made hovering a large model expensive.
