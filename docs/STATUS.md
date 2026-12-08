@@ -47,7 +47,12 @@ each lives and how to delete it. The claim holds because `src/` contains no sock
 `QUrl` or `QDesktopServices` call at all (searched).
 
 **Branches:** `dev` was merged into `main` with `--no-ff` (`a449dba`), and `main` builds clean with 9/9
-passing after the merge. Neither branch is pushed yet.
+passing after the merge. Both branches are pushed.
+
+**Release glob fixed:** the two intermediate signing artifacts are named `signpath-*`, not
+`workbench-*`. The `release` job publishes every artifact matching `workbench-*`, so the old names
+would have put the unsigned installer and the unsigned `workbench.exe` on the release page beside the
+signed ones, with an undecided winner on the colliding filename.
 
 **Verified:** documentation only, no code changed and no build or test run this session. The signing
 facts come from Microsoft's code-signing and distribution-status pages, SignPath's terms and
