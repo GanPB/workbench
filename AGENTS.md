@@ -12,6 +12,7 @@ SketchUp clone (no styles, scenes, plugins, 3D Warehouse) and *not* a parametric
 |---|---|
 | `docs/PROJECT_GUIDE.md` | Vision, scope, stack, architecture, and the design decisions that must not be casually reversed |
 | `docs/STATUS.md` | What exists right now, what was just done, what is next |
+| `docs/ROADMAP.md` | The queue: what is worth doing next, why, and how each item is verified |
 
 **Update `docs/STATUS.md` at the end of every work session**, before your final message. It is how
 the next session picks up context. Keep it factual: what changed, what you verified, what is broken.

@@ -2,6 +2,33 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 232 — the roadmap, and the unsigned builds
+
+**Asked:** a review of the program (what to improve, what to add) written down as tasks future
+sessions can pick up, and specifically what can be done about the SmartScreen warning on the unsigned
+Windows builds.
+
+**Changes:** new `docs/ROADMAP.md` — fourteen numbered items with the order, why each one matters,
+the files it lands in and how it is verified. It is required reading in `AGENTS.md` and linked from
+the README. Its ordering rule is that correctness and the feedback loop come before content: atomic
+saves, a shell screenshot check, a large-model performance guard, the `addFace` false positive
+recorded in sessions 214 and 216, and the rectangle that crosses its face's edge, all ahead of
+export, file association, dimensions, section planes and component instancing.
+
+**Signing finding:** an EV certificate no longer bypasses SmartScreen. Microsoft's Trusted Root
+Program dropped the EV-specific OID in 2024, so reputation now accrues from the file hash and a
+consistent publisher identity instead of from the certificate class; unsigned files rebuild it for
+every new hash. `docs/RELEASING.md` records this, and task 10 compares the options — SignPath
+Foundation (free for OSS projects, their name on the signature, manual approval per release),
+Certum's open-source certificate (~€49–69 a year), Azure Artifact Signing (~$9.99 a month, but
+individuals only in the US and Canada), SSL.com OV with eSigner (~$309 in year one) and a Microsoft
+Store listing (free, no warnings for Store installs only). The recommendation is SignPath Foundation
+first, with Certum as the fallback if unattended signing becomes necessary.
+
+**Verified:** documentation only, no code changed and no build or test run this session. The signing
+facts come from Microsoft's code-signing and distribution-status pages and the vendors' own pricing
+pages, read on 8 December 2026.
+
 ## Session 231 — Windows touchpad swipes, and the program's own icon
 
 **Reported:** on Windows the touchpad is far slower than on Linux and "barely moves"; Shift + swipe

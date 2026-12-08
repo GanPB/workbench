@@ -63,7 +63,11 @@ costs nothing but the run.
 
 - **The binaries are unsigned.** Windows SmartScreen shows a warning on first
   run for anyone who downloads the installer, and there is no code-signing
-  certificate in the pipeline. The download page has to say so.
+  certificate in the pipeline. The download page has to say so. Note that an EV
+  certificate no longer bypasses SmartScreen (Microsoft removed the EV-specific
+  OID in 2024), so reputation now accrues from the file hash and a consistent
+  publisher identity rather than from the certificate class. The options and
+  their costs are in `docs/ROADMAP.md`, task 10.
 - **macOS is not built.** The project is Qt and would configure on a Mac, but no
   CI job tries it and no bundle is produced; `CPACK_GENERATOR` falls through to
   `TGZ` there.
