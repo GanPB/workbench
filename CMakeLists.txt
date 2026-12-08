@@ -94,8 +94,12 @@ workbench_warnings(workbench)
 
 # Mark the GUI target as a Windows application rather than a console
 # application, so launching the installed program does not open a terminal.
+# The executable also carries the icon resource: Windows reads the icon of a
+# file, a Start-menu entry or a pinned shortcut from the .exe itself, so
+# setWindowIcon() alone leaves them showing the default application icon.
 if (WIN32)
     set_target_properties(workbench PROPERTIES WIN32_EXECUTABLE TRUE)
+    target_sources(workbench PRIVATE resources/windows/workbench.rc)
 endif()
 
 target_include_directories(workbench PRIVATE src)

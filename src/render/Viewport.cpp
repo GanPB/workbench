@@ -30,6 +30,12 @@ QString promptText(const wb::Prompt& prompt);
 
 constexpr float kInk[] = {0.13f, 0.14f, 0.17f};
 
+// Gesture travel that one wheel notch stands for, in viewport pixels. It is
+// also how a touchpad's smooth scroll is read: its samples are turned into
+// pixels of travel at this rate, so a swipe moves the view as far as a
+// middle-drag of the same length would.
+constexpr double kSwipePixelsPerNotch = 40.0;
+
 // Screen-space marker sizes, in pixels. Filled markers remain readable at
 // millimetre zoom without turning into large targets.
 constexpr double kSnapMarkerPixels = 4.0;
@@ -3080,21 +3086,32 @@ void Viewport::wheelEvent(QWheelEvent* event)
     const double sy = viewport.y / std::max(1.0, static_cast<double>(height()));
 
     // A touchpad's two-finger swipe is the gesture Preferences maps to orbit,
-    // pan or zoom. It arrives as a stream of pixels rather than notches, one
-    // gesture making dozens of small events, so forty pixels stands in for one
-    // notch and lets the view follow the fingers. Shift and Ctrl take the other
-    // two motions: Shift is orbit unless orbit is the base (then pan), and Ctrl
-    // is whichever of the three is left over, so all of them stay reachable
-    // without leaving the pad.
-    // High-resolution wheels and Windows precision touchpads can report only
-    // pixelDelta(). Treat those as smooth gestures even when the user has left
-    // the device preference at Mouse; otherwise the mouse path below discards
-    // them. The explicit Touchpad preference also covers devices which report
-    // their fine-grained motion through angleDelta() only.
-    const bool smoothScroll = !event->pixelDelta().isNull();
+    // pan or zoom. It arrives as a stream of small samples rather than wheel
+    // notches, one gesture making dozens of events, so kSwipePixelsPerNotch
+    // stands in for one notch and lets the view follow the fingers. Shift and
+    // Ctrl take the other two motions: Shift is orbit unless orbit is the base
+    // (then pan), and Ctrl is whichever of the three is left over, so all of
+    // them stay reachable without leaving the pad.
+    //
+    // Telling a stream from a wheel: platforms with a high-resolution trackpad
+    // report it through pixelDelta(). Qt never sets that on Windows — its
+    // plugin passes an empty pixel delta and the raw WM_MOUSEWHEEL distance as
+    // the angle — and a Windows precision touchpad sends its scroll as a
+    // stream of single-unit angle deltas, where a wheel notch is 120. So an
+    // angle that is not a whole number of notches is a smooth gesture too.
+    // Reading such a stream as notches gave each of its events a 1/120th of a
+    // notch of work, which is why a Windows touchpad barely moved; and the
+    // mouse path below ignores Ctrl and quarters Shift, which is why the
+    // modified swipes did nothing there. Neither is read as a wheel: the
+    // stream takes the swipe mapping even when the device preference is left
+    // at Mouse. The explicit Touchpad preference still covers devices that
+    // report whole notches in a stream.
+    const QPoint angle = event->angleDelta();
+    const bool fineAngle = angle.x() % 120 != 0 || angle.y() % 120 != 0;
+    const bool smoothScroll = !event->pixelDelta().isNull() || fineAngle;
     if (pointerDevice_ == PointerDevice::Touchpad || smoothScroll) {
         QPointF swipe = event->pixelDelta();
-        if (swipe.isNull()) swipe = QPointF(event->angleDelta()) * (40.0 / 120.0);
+        if (swipe.isNull()) swipe = QPointF(angle) * (kSwipePixelsPerNotch / 120.0);
         if (swipe.isNull()) {
             event->ignore();
             return;
@@ -3136,7 +3153,7 @@ void Viewport::wheelEvent(QWheelEvent* event)
         case SwipeAction::Zoom: {
             glm::dvec3 anchor;
             const bool hasAnchor = zoomAnchorAt(pos, anchor);
-            camera_.zoom(static_cast<double>(swipe.y()) / 40.0,
+            camera_.zoom(static_cast<double>(swipe.y()) / kSwipePixelsPerNotch,
                          glm::dvec2(pos.x() * sx, pos.y() * sy),
                          hasAnchor ? &anchor : nullptr);
             break;

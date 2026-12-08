@@ -2,6 +2,50 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 231 — Windows touchpad swipes, and the program's own icon
+
+**Reported:** on Windows the touchpad is far slower than on Linux and "barely moves"; Shift + swipe
+and Ctrl + swipe do nothing there; and the supplied logo does not appear as the program's icon in
+Windows.
+
+**Cause (touchpad):** Qt's Windows plugin never fills `QWheelEvent::pixelDelta()`. It passes an empty
+pixel delta and the raw `WM_MOUSEWHEEL` distance as `angleDelta` (in
+`qwindowspointerhandler.cpp`, `translateMouseWheelEvent`). A Windows precision touchpad then reports
+its scroll as a stream of single-unit angle deltas, with a notch being 120 — Microsoft documents
+that stream as the default "ultra-high precision" behaviour. Session 227's smooth-gesture detection
+keyed on `pixelDelta()` alone, so on Windows the touchpad never reached the swipe path: each event
+zoomed by a 1/120th of a notch ("barely moves"), Shift quartered that to almost nothing, and the
+wheel path below ignores Ctrl, so the modified swipes did nothing at all.
+
+**Changes:**
+
+- `Viewport::wheelEvent` also reads an angle delta that is not a whole number of notches as a smooth
+gesture, so a Windows touchpad takes the swipe mapping (the base action from Preferences, Shift and
+Ctrl for the other two) even when the device preference is left at Mouse. The rate is unchanged —
+forty pixels of gesture travel to the notch — and is now named `kSwipePixelsPerNotch`.
+- Windows icon: `resources/windows/workbench.ico` (16 to 256, built from `docs/images/logo.png`
+with the mark cropped out of its white margins the way the startup tile crops it) and
+`resources/windows/workbench.rc`, compiled into the executable for `WIN32` in `CMakeLists.txt`.
+Windows takes a program's file, Start-menu and shortcut icon from the `.exe` resource and never from
+`setWindowIcon()`, which only reaches the window and the running app's taskbar button.
+- The crop is centred on the mark's own bounds. The first pass took those at a nearly-white
+threshold, which caught a faint line above the head and left the mark 52 px from the top against
+21 px from the bottom at 256, so the bounds now come from real ink. Measured in the shipped file:
+42/43 px left and right against 22/21 px top and bottom at 256, and 21/21 against 11/11 at 128.
+
+**Verified:** build clean, no warnings; `ctest` **9/9**, `render_smoke` included (this session had an
+X connection). Three new `ui_test` checks drive a single-unit angle stream while the device is set to
+Mouse: it orbits instead of zooming, Shift + it pans, Ctrl + it zooms. A/B against the previous
+`wheelEvent` fails the first two; the Ctrl check passes either way, because the wheel path zooms with
+any modifier, so it guards the outcome rather than the cause. The icon itself was extracted from the
+`.ico` and looked at (256 and 512), but not seen in Windows.
+
+**Limits:** nothing here was tried on Windows hardware or a real touchpad; the touchpad diagnosis
+rests on Qt's Windows plugin source and Microsoft's precision-touchpad documentation. The new `.rc`
+is not compiled on this machine (no Windows toolchain), so the icon resource is unverified until a
+Windows build runs. Forty pixels to the notch is still a choice, not a measurement: Windows may now
+be brisker or slower than Linux, and the camera speeds in Preferences scale it.
+
 ## Session 230 — commit check
 
 Rebuilt the application successfully. `ctest --test-dir build --output-on-failure` passed 8/9 tests;

@@ -51,8 +51,9 @@ public:
     Camera& camera() { return camera_; }
 
     /// How the pointer reaches the view. A mouse's wheel turns in notches; a
-    /// touchpad sends a smooth stream of pixels, which has to be read at a
-    /// gentler rate or a two-finger scroll flies across the model.
+    /// touchpad sends a smooth stream — pixels, or on Windows a stream of
+    /// sub-notch angle deltas — which has to be read as a gesture, or a
+    /// two-finger scroll either flies across the model or barely moves it.
     enum class PointerDevice { Mouse, Touchpad };
     void setPointerDevice(PointerDevice device) { pointerDevice_ = device; }
     PointerDevice pointerDevice() const { return pointerDevice_; }
