@@ -50,7 +50,8 @@ public:
     /// own buffer, so the cost follows the visible geometry, not the document.
     void setFaceMarks(QOpenGLFunctions_3_3_Core* gl,
                       const std::vector<int>& selectedFaces,
-                      const std::vector<int>& hoveredFaces);
+                      const std::vector<int>& hoveredFaces,
+                      const std::vector<int>& dangerFaces = {});
 
     void draw(QOpenGLFunctions_3_3_Core* gl, const glm::mat4& viewProjection);
 

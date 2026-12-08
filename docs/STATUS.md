@@ -2,6 +2,29 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 223 — visible eraser mark feedback during drag-erasing
+
+- **Crimson danger mark on faces (`src/render/MeshRenderer.h`, `src/render/MeshRenderer.cpp`, `src/render/Viewport.cpp`):**
+  `MeshRenderer::setFaceMarks` accepts an optional `dangerFaces` list (mark value `3`), rendered
+  in the solid fragment shader with a crimson wash and stipple that overrides hover and selection.
+  `Viewport` feeds `eraserTool_.markedFaces()` into `dangerFaces` while keeping `hoveredFace` as
+  normal hover.
+- **Crimson edges, points, text labels, drag trail, and cursor badge (`src/tools/tools.h`, `src/render/Viewport.h`, `src/render/Viewport.cpp`):**
+  - `EraserTool` exposes `markedFaces()`, `markedPoints()`, `markedTexts()`, `markedGuides()`, and
+    `markedCount()`.
+  - `Viewport::updateOverlay` draws eraser `previewLines()` and all `markedPoints()` in crimson
+    `(0.90, 0.16, 0.16)` instead of `kInk` (which previously blended into normal 1 px dark edges).
+  - `Viewport::paintGL` draws thickened 2.6 px crimson lines over marked edges/loose lines/guides,
+    highlights hovered or marked text labels with a crimson border and tint, renders a translucent
+    crimson stroke trail along the drag path, and shows a `× <count>` cursor badge while dragging.
+
+**Verified:** build clean, no warnings; `ctest -E render_smoke` **8/8** and `render_smoke` **PASS**
+(with X display). Added `markedCount()` checks in `tools_test::eraserDragMarksAndDeletesItsWholePath`
+and `dangerFaces` red-bias check in `render_smoke`.
+
+**Limits:** the `QPainter` drag trail, thickened lines, text highlight, and cursor badge are not
+exercised by `render_smoke` (which tests `MeshRenderer` directly, not `Viewport::paintGL`).
+
 ## Session 222 — selection is a stipple, not a fill; the stipple is redrawn
 
 - **A selected face no longer fills solid.** The solid fragment shader had one path per cue:

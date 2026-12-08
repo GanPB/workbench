@@ -248,6 +248,7 @@ private:
     void updateHighlight();
     /// Faces the active tool would act on, drawn as hover rather than selection.
     std::vector<int> hoverFaces() const;
+    std::vector<int> dangerFaces() const;
     /// World point under the cursor on the plane through the camera target.
     /// Used to draw the selection box at the right place on screen.
     wb::Vec3 viewPlanePoint(const QPointF& position) const;
@@ -312,6 +313,7 @@ private:
     /// two states have to read differently on screen.
     std::vector<int> highlightedFaces_;
     std::vector<int> hoveredFaces_;
+    std::vector<int> dangerFaces_;
     QTimer snapLabelTimer_;
     bool snapLabelVisible_ = false;
 
@@ -350,6 +352,7 @@ private:
     /// A press of the eraser is marking a stroke; the model changes when the
     /// button comes back up, so the whole drag is one undo step.
     bool erasing_ = false;
+    std::vector<QPointF> eraserStrokePath_;
 
     bool draggingScaleHandle_ = false;
     int scaleHandleAxis_ = 0;

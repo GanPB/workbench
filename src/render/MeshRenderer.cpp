@@ -500,10 +500,12 @@ void main()
     // take more of it, because ink on light grey has the least contrast to
     // work with; a dark face already carries the ink and gets a quieter tint.
     if (vMark > 0.5) {
+        bool danger = vMark > 2.5;
         bool selected = vMark > 1.5;
-        vec3 cue = selected ? uSelectedColor : uHoverColor;
+        vec3 cue = danger ? vec3(0.88, 0.16, 0.16)
+                          : (selected ? uSelectedColor : uHoverColor);
         float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
-        float wash = mix(0.035, 0.05, clamp(luminance, 0.0, 1.0));
+        float wash = danger ? 0.22 : mix(0.035, 0.05, clamp(luminance, 0.0, 1.0));
         float stipple = cueStipple(gl_FragCoord.xy / max(uDotScale, 1.0));
         color = mix(color, cue, wash);
         color = mix(color, cue * (0.72 + 0.28 * shade), stipple);
@@ -725,13 +727,14 @@ void MeshRenderer::setMesh(QOpenGLFunctions_3_3_Core* gl, const wb::RenderMesh& 
 
 void MeshRenderer::setFaceMarks(QOpenGLFunctions_3_3_Core* gl,
                                 const std::vector<int>& selectedFaces,
-                                const std::vector<int>& hoveredFaces)
+                                const std::vector<int>& hoveredFaces,
+                                const std::vector<int>& dangerFaces)
 {
     if (solidVertexCount_ <= 0) return;
 
     // Each face is marked once, then looked up per vertex: 0 plain, 1 hovered,
-    // 2 selected. Selection wins over hover, so a face being held keeps its
-    // cue while the cursor passes over it.
+    // 2 selected, 3 erase-marked. Erase-marked wins so anything about to be
+    // deleted reads clearly in crimson even if it was selected.
     int faceSlots = 0;
     for (int face : faceIds_) faceSlots = std::max(faceSlots, face + 1);
     std::vector<unsigned char> faceMark(static_cast<std::size_t>(faceSlots), 0);
@@ -739,6 +742,8 @@ void MeshRenderer::setFaceMarks(QOpenGLFunctions_3_3_Core* gl,
         if (face >= 0 && face < faceSlots) faceMark[face] = 1;
     for (int face : selectedFaces)
         if (face >= 0 && face < faceSlots) faceMark[face] = 2;
+    for (int face : dangerFaces)
+        if (face >= 0 && face < faceSlots) faceMark[face] = 3;
 
     std::vector<float> marks(static_cast<std::size_t>(solidVertexCount_), 0.0f);
     for (int i = 0; i < solidVertexCount_; ++i) {

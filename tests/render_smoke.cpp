@@ -1108,6 +1108,20 @@ int main(int argc, char** argv)
                 ok = false;
             }
 
+            // Erase-marked faces are tinted crimson so they stand out from both
+            // selection and hover before the mouse button is released.
+            meshRenderer.setFaceMarks(&gl, {}, {}, {topFace});
+            renderFrame(gl, grid, extrudeCamera, &meshRenderer);
+            const QImage dangerFrame = fbo.toImage().convertToFormat(QImage::Format_RGB32);
+            const QRgb dangerPixel = dangerFrame.pixel(topX, topY);
+            const int redBias = qRed(dangerPixel) - qBlue(dangerPixel);
+            std::printf("render_smoke: erase-marked face red bias %d at (%d,%d)\n", redBias,
+                        topX, topY);
+            if (redBias < 20) {
+                std::printf("render_smoke: erase-marked face is not tinted crimson\n");
+                ok = false;
+            }
+
             // The dot grid is screen-space, so it is divided by the device pixel
             // ratio. Doubling that scale has to change the frame while keeping
             // the stipple: that is what a HiDPI surface asks it to do.

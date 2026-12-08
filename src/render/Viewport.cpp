@@ -621,6 +621,11 @@ void Viewport::paintGL()
             const QFontMetrics metrics(painter.font());
             const bool selected =
                 std::find(selectedTexts.begin(), selectedTexts.end(), index) != selectedTexts.end();
+            const std::vector<int>& markedTexts = eraserTool_.markedTexts();
+            const bool eraseMarked =
+                tool_ == ToolKind::Eraser &&
+                (index == eraserTool_.hoveredText() ||
+                 std::find(markedTexts.begin(), markedTexts.end(), index) != markedTexts.end());
             const QRectF box = metrics.boundingRect(label)
                                    .translated(point.x() + 12.0, point.y() - 10.0)
                                    .adjusted(-4.0, -2.0, 4.0, 2.0);
@@ -658,15 +663,21 @@ void Viewport::paintGL()
                 painter.drawEllipse(point, 2.5, 2.5);
             }
 
-            painter.setPen(QPen(QColor(60, 68, 82), 1.0));
-            painter.setBrush(QColor(255, 255, 255, 220));
+            painter.setPen(QPen(eraseMarked ? QColor(220, 38, 38) : QColor(60, 68, 82),
+                                eraseMarked ? 1.6 : 1.0));
+            painter.setBrush(eraseMarked ? QColor(254, 226, 226, 235)
+                                         : QColor(255, 255, 255, 220));
             painter.drawRoundedRect(box, 3.0, 3.0);
-            painter.setPen(QColor(28, 34, 44));
+            painter.setPen(eraseMarked ? QColor(153, 27, 27) : QColor(28, 34, 44));
             painter.drawText(box, Qt::AlignCenter, label);
 
             // The selection ring is the only feedback a label has: it has no
             // shaded face to tint, so the box itself says it is picked.
-            if (selected) {
+            if (eraseMarked) {
+                painter.setPen(QPen(QColor(220, 38, 38), 1.8));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawRoundedRect(box.adjusted(-3.0, -3.0, 3.0, 3.0), 5.0, 5.0);
+            } else if (selected) {
                 painter.setPen(QPen(QColor(37, 99, 235), 1.6));
                 painter.setBrush(Qt::NoBrush);
                 painter.drawRoundedRect(box.adjusted(-3.0, -3.0, 3.0, 3.0), 5.0, 5.0);
@@ -717,6 +728,48 @@ void Viewport::paintGL()
                                           wb::formatLength(depth, unit_)));
         drawCursorLabel(cursorPosition_, size,
                         QColor::fromRgbF(kInk[0], kInk[1], kInk[2]));
+    }
+
+    // Eraser stroke feedback: draw a crimson trail along the drag path,
+    // thickened crimson lines over marked edges/guides, and a marked count
+    // badge beside the cursor so it is obvious what will be deleted on release.
+    if (tool_ == ToolKind::Eraser) {
+        const std::vector<wb::Vec3>& markedLines = eraserTool_.previewLines();
+        if ((erasing_ && eraserStrokePath_.size() >= 2) || !markedLines.empty()) {
+            QPainter painter(this);
+            painter.setRenderHint(QPainter::Antialiasing, true);
+            const glm::dvec2 viewport = camera_.viewportSize();
+            const double scaleX = viewport.x > 0.0 ? width() / viewport.x : 1.0;
+            const double scaleY = viewport.y > 0.0 ? height() / viewport.y : 1.0;
+
+            if (!markedLines.empty()) {
+                QPen markPen(QColor(220, 38, 38, 235), 2.6, Qt::SolidLine, Qt::RoundCap);
+                painter.setPen(markPen);
+                for (std::size_t i = 0; i + 1 < markedLines.size(); i += 2) {
+                    glm::dvec2 pa;
+                    glm::dvec2 pb;
+                    if (!camera_.project(markedLines[i], pa) ||
+                        !camera_.project(markedLines[i + 1], pb))
+                        continue;
+                    painter.drawLine(QPointF(pa.x * scaleX, pa.y * scaleY),
+                                     QPointF(pb.x * scaleX, pb.y * scaleY));
+                }
+            }
+
+            if (erasing_ && eraserStrokePath_.size() >= 2) {
+                QPen trailPen(QColor(220, 38, 38, 110), 4.0, Qt::SolidLine, Qt::RoundCap,
+                              Qt::RoundJoin);
+                painter.setPen(trailPen);
+                painter.setBrush(Qt::NoBrush);
+                painter.drawPolyline(eraserStrokePath_.data(),
+                                     static_cast<int>(eraserStrokePath_.size()));
+            }
+        }
+        if (erasing_ && eraserTool_.markedCount() > 0) {
+            drawCursorLabel(cursorPosition_,
+                            QStringLiteral("× %1").arg(eraserTool_.markedCount()),
+                            QColor(200, 30, 30));
+        }
     }
 }
 
@@ -783,6 +836,7 @@ void Viewport::rebuildModel()
     }
 
     meshRenderer_.setMesh(this, render, highlightedFaces_, hoveredFaces_, renderReference_);
+    meshRenderer_.setFaceMarks(this, highlightedFaces_, hoveredFaces_, dangerFaces_);
     if (borrowed) doneCurrent();
 
     emit documentChanged();
@@ -823,6 +877,7 @@ void Viewport::reloadDocument()
     selectTool_.setFaceScope({});
     highlightedFaces_.clear();
     hoveredFaces_.clear();
+    dangerFaces_.clear();
     rebuildModel();
     zoomExtents();
     updateOverlay();
@@ -876,6 +931,7 @@ void Viewport::resetToolActions()
     // also drop the drag, or the next mouse move keeps feeding a dead handle.
     draggingScaleHandle_ = false;
     erasing_ = false;
+    eraserStrokePath_.clear();
     axisLock_ = -1;
     hoverSnap_ = wb::SnapHit{};
     snapLabelTimer_.stop();
@@ -922,13 +978,18 @@ std::vector<int> Viewport::hoverFaces() const
     }
     else if (tool_ == ToolKind::Offset)
         add(offsetTool_.highlightFace());
-    else if (tool_ == ToolKind::Eraser) {
-        for (int face : eraserTool_.highlightFaces()) add(face);
-    }
+    else if (tool_ == ToolKind::Eraser)
+        add(eraserTool_.highlightFace());
     else if (tool_ == ToolKind::Paint)
         add(paintTool_.highlightFace());
 
     return faces;
+}
+
+std::vector<int> Viewport::dangerFaces() const
+{
+    if (tool_ != ToolKind::Eraser) return {};
+    return eraserTool_.markedFaces();
 }
 
 void Viewport::updateHighlight()
@@ -939,14 +1000,17 @@ void Viewport::updateHighlight()
     // upload, which is what made hovering a large model expensive.
     const std::vector<int> selected = selectTool_.selection();
     const std::vector<int> hovered = hoverFaces();
-    if (selected == highlightedFaces_ && hovered == hoveredFaces_) return;
+    const std::vector<int> danger = dangerFaces();
+    if (selected == highlightedFaces_ && hovered == hoveredFaces_ && danger == dangerFaces_)
+        return;
     highlightedFaces_ = selected;
     hoveredFaces_ = hovered;
+    dangerFaces_ = danger;
     if (!ready_) return;
 
     const bool borrowed = QOpenGLContext::currentContext() != context();
     if (borrowed) makeCurrent();
-    meshRenderer_.setFaceMarks(this, highlightedFaces_, hoveredFaces_);
+    meshRenderer_.setFaceMarks(this, highlightedFaces_, hoveredFaces_, dangerFaces_);
     if (borrowed) doneCurrent();
     update();
 }
@@ -978,6 +1042,7 @@ void Viewport::setTool(ToolKind tool)
                                 selectTool_.vertexSelection(), selectTool_.segmentSelection());
     highlightedFaces_.clear();
     hoveredFaces_.clear();
+    dangerFaces_.clear();
     applyToolCursor();
     rebuildModel();
     updateOverlay();
@@ -1250,6 +1315,7 @@ bool Viewport::undo()
     // to, so the indices are valid again; keep it instead of clearing.
     highlightedFaces_.clear();
     hoveredFaces_.clear();
+    dangerFaces_.clear();
 
     rebuildModel();
     updateOverlay();
@@ -1264,6 +1330,7 @@ bool Viewport::deleteSelection()
 
     highlightedFaces_.clear();
     hoveredFaces_.clear();
+    dangerFaces_.clear();
     rebuildModel();
     updateOverlay();
     emitToolStatus();
@@ -1278,6 +1345,7 @@ bool Viewport::redo()
     resetToolActions();
     highlightedFaces_.clear();
     hoveredFaces_.clear();
+    dangerFaces_.clear();
 
     rebuildModel();
     updateOverlay();
@@ -1543,8 +1611,12 @@ void Viewport::updateOverlay()
         appendModelPoint(selectTool_.hoveredPoint(), pointColor);
     else if (tool_ == ToolKind::Move)
         appendModelPoint(moveTool_.hoveredPoint(), pointColor);
-    else if (tool_ == ToolKind::Eraser)
-        appendModelPoint(eraserTool_.hoveredPoint(), pointColor);
+    else if (tool_ == ToolKind::Eraser) {
+        const glm::vec3 eraseColor(0.90f, 0.16f, 0.16f);
+        for (int point : eraserTool_.markedPoints()) appendModelPoint(point, eraseColor);
+        appendModelPoint(eraserTool_.hoveredPoint(),
+                         eraserTool_.stroking() ? eraseColor : pointColor);
+    }
 
     if (tool_ == ToolKind::Move) {
         for (int edge : moveTool_.edges()) appendEdge(document_.mesh(), edge, selectedColor);
@@ -1669,9 +1741,12 @@ void Viewport::updateOverlay()
                                   tool_ == ToolKind::Circle || tool_ == ToolKind::Polygon ||
                                   tool_ == ToolKind::Arc;
         // Creation previews use a distinct amber so the shape being drawn
-        // stands out against existing dark-ink model edges.
-        glm::vec3 color = isCreateTool ? glm::vec3(0.88f, 0.44f, 0.08f)
-                                       : glm::vec3(kInk[0], kInk[1], kInk[2]);
+        // stands out against existing dark-ink model edges; the eraser uses
+        // crimson so marked edges and lines stand out from the model.
+        glm::vec3 color = tool_ == ToolKind::Eraser
+                              ? glm::vec3(0.90f, 0.16f, 0.16f)
+                              : (isCreateTool ? glm::vec3(0.88f, 0.44f, 0.08f)
+                                              : glm::vec3(kInk[0], kInk[1], kInk[2]));
         if (tool_ == ToolKind::Line && preview.size() >= 2) {
             // A line that follows a world axis takes that axis's colour, whether
             // it got there by inference or by the Shift lock.
@@ -2303,6 +2378,8 @@ void Viewport::mousePressEvent(QMouseEvent* event)
     // plain click is a stroke that only ever marked one thing.
     if (event->button() == Qt::LeftButton && tool_ == ToolKind::Eraser) {
         erasing_ = true;
+        eraserStrokePath_.clear();
+        eraserStrokePath_.push_back(event->position());
         eraserTool_.beginStroke(inferQueryAt(event->position()));
         updateHighlight();
         updateOverlay();
@@ -2448,6 +2525,10 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
     }
 
     if (erasing_ && tool_ == ToolKind::Eraser) {
+        if (eraserStrokePath_.empty() ||
+            (event->position() - eraserStrokePath_.back()).manhattanLength() >= 2.0) {
+            eraserStrokePath_.push_back(event->position());
+        }
         eraserTool_.strokeTo(inferQueryAt(event->position()));
         updateHighlight();
         updateOverlay();
@@ -2539,6 +2620,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
 
     if (event->button() == Qt::LeftButton && erasing_ && tool_ == ToolKind::Eraser) {
         erasing_ = false;
+        eraserStrokePath_.clear();
         if (eraserTool_.endStroke()) rebuildModel();
         updateHighlight();
         updateOverlay();

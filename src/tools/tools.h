@@ -883,6 +883,15 @@ public:
     bool faceMarked(int face) const;
     bool meshEdgeMarked(int edge) const;
     bool guideMarked(int guide) const;
+    const std::vector<int>& markedFaces() const { return markedFaces_; }
+    const std::vector<int>& markedPoints() const { return markedPoints_; }
+    const std::vector<int>& markedTexts() const { return markedTexts_; }
+    const std::vector<int>& markedGuides() const { return markedGuides_; }
+    int markedCount() const {
+        return static_cast<int>(markedFaces_.size() + markedMeshEdges_.size() +
+                                markedLooseEdges_.size() + markedGuides_.size() +
+                                markedTexts_.size() + markedPoints_.size());
+    }
     /// The edges, lines and guides the eraser has marked, drawn like a tool
     /// preview so the user can see what is about to go before letting go.
     const std::vector<Vec3>& previewLines() const { return preview_; }

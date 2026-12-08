@@ -731,11 +731,14 @@ void eraserDragMarksAndDeletesItsWholePath()
     eraser.beginStroke(queryAt(camera, document, wb::Vec3(10.0, 0.0, 0.0), 8.0));
     check(eraser.stroking(), "the press starts a stroke");
     check(eraser.previewLines().size() == 2, "the first crossed line is marked");
+    check(eraser.markedCount() == 1, "one entity is marked");
     eraser.strokeTo(queryAt(camera, document, wb::Vec3(10.0, 2.0, 0.0), 8.0));
     check(eraser.previewLines().size() == 4, "both crossed lines are marked");
+    check(eraser.markedCount() == 2, "two entities are marked");
     check(document.looseEdges().size() == 2, "nothing is removed before the release");
 
     check(eraser.endStroke(), "the release removes everything marked");
+    check(eraser.markedCount() == 0, "marks clear after release");
     check(document.looseEdges().empty(), "both lines are gone");
     check(document.undo(), "the whole drag is one undo step");
     check(document.looseEdges().size() == 2, "undo brings both lines back");
