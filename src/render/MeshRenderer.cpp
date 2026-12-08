@@ -19,12 +19,14 @@ layout(location = 4) in float aFinish;
 // The solid's own space, computed on the CPU: a material's figure is in
 // proportion to the object instead of the world's metres.
 layout(location = 5) in vec3 aFinishPoint;
+layout(location = 6) in vec4 aFinishParams;
 uniform mat4 uViewProj;
 out vec3 vNormal;
 out float vMark;
 out vec4 vColor;
 out vec3 vFinishPoint;
 out float vFinish;
+flat out vec4 vFinishParams;
 void main()
 {
     vNormal = aNormal;
@@ -32,6 +34,7 @@ void main()
     vColor = aColor;
     vFinishPoint = aFinishPoint;
     vFinish = aFinish;
+    vFinishParams = aFinishParams;
     gl_Position = uViewProj * vec4(aPos, 1.0);
 }
 )";
@@ -44,6 +47,7 @@ in float vMark;
 in vec4 vColor;
 in vec3 vFinishPoint;
 in float vFinish;
+flat in vec4 vFinishParams;
 out vec4 FragColor;
 
 uniform vec3 uBaseColor;
@@ -64,7 +68,8 @@ float valueNoise(vec3 p)
 {
     vec3 cell = floor(p);
     vec3 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
+    // Quintic curve eliminates C1 grid-aligned creases on smooth surfaces.
+    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     float n000 = hash13(cell + vec3(0.0, 0.0, 0.0));
     float n100 = hash13(cell + vec3(1.0, 0.0, 0.0));
     float n010 = hash13(cell + vec3(0.0, 1.0, 0.0));
@@ -77,28 +82,35 @@ float valueNoise(vec3 p)
                mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
 }
 
-/// Three octaves. Enough figure to break up the rings without a texture lookup.
-float woodNoise(vec3 p)
+const mat3 kOctaveRot = mat3(
+     0.80, -0.48,  0.36,
+     0.48,  0.88,  0.00,
+    -0.36,  0.00,  0.93
+);
+
+/// Three rotated octaves: breaks up grid alignment for fine grain and pores.
+float fbm3(vec3 p)
 {
     float total = 0.0;
     float amplitude = 0.5;
+    p += vec3(17.3, 31.7, 11.1);
     for (int i = 0; i < 3; ++i) {
         total += amplitude * valueNoise(p);
-        p *= 2.03;
+        p = kOctaveRot * (p * 2.04) + vec3(1.7, 3.1, 5.3);
         amplitude *= 0.5;
     }
     return total;
 }
 
-/// Five octaves for broad tonal ranges: weathered clay, poured concrete and the
-/// slow colour drift of a board.
+/// Five rotated octaves for broad tonal ranges without axis-aligned artifacts.
 float fbm5(vec3 p)
 {
     float total = 0.0;
     float amplitude = 0.5;
+    p += vec3(17.3, 31.7, 11.1);
     for (int i = 0; i < 5; ++i) {
         total += amplitude * valueNoise(p);
-        p = p * 2.03 + vec3(1.7, 3.1, 5.3);
+        p = kOctaveRot * (p * 2.03) + vec3(2.9, 5.1, 7.7);
         amplitude *= 0.5;
     }
     return total;
@@ -127,151 +139,153 @@ float cueStipple(vec2 frag)
     return 1.0 - smoothstep(radius, radius + 0.8, length(bricked - (cell + 0.5) * finePitch));
 }
 
-/// One board function with the tone and figure of the species the finish names.
-/// The figure is a function of the solid's own space alone: the log axis is
-/// fixed in that space, so every face of one solid samples the same board and
-/// the grain runs unbroken across their shared edges instead of restarting per
-/// face. The CPU normalises that space by the solid's size, so the figure keeps
-/// its proportion whether the object is millimetres or metres across.
+/// Unified 3D timber function: the solid's primary axis (from CPU) sets the
+/// grain direction along boards, posts, and cubes, and cross-grain scaling
+/// keeps growth rings proportional even on thin planks and trim.
 ///
-/// A board is a slab cut off-centre from that log, so the growth rings reach the
-/// face as arcs (the cathedral figure) rather than circles. Long grain carries
-/// the rings, sparse knots and fine pores stretched along the board; a face cut
-/// across the log shows the end grain, where the same rings close around the
-/// pith. Species set the two tones, how tightly the rings run, how strongly the
-/// figure wanders, and how hard the latewood line reads.
-///
-/// Fine figure is faded by the pixel footprint before it can shimmer: a face
-/// several metres away keeps its broad rings and loses only the tooth.
-vec3 woodColor(vec3 p, vec3 normal, float code)
+/// Both long-grain and end-grain faces sample the exact same 3D cylindrical
+/// growth-ring field, so every ring meets seamlessly across shared edges.
+vec3 woodColor(vec3 p, vec3 normal, float code, vec4 params)
 {
     vec3 light;
     vec3 dark;
     float ringScale;
     float figure;
     float hardness;
+    float poreStrength;
+    float knotStrength;
+    float rayStrength;
     if (code < 1.5) {           // oak
-        light = vec3(0.80, 0.64, 0.41);
-        dark = vec3(0.47, 0.31, 0.16);
-        ringScale = 9.0;
-        figure = 0.75;
-        hardness = 0.58;
-    } else if (code < 2.5) {    // walnut
-        light = vec3(0.52, 0.36, 0.24);
-        dark = vec3(0.19, 0.11, 0.07);
-        ringScale = 12.0;
-        figure = 0.48;
-        hardness = 0.52;
-    } else if (code < 3.5) {    // pine
-        light = vec3(0.91, 0.78, 0.55);
-        dark = vec3(0.62, 0.44, 0.24);
-        ringScale = 7.0;
-        figure = 0.90;
-        hardness = 0.40;
-    } else {                    // mahogany
-        light = vec3(0.64, 0.29, 0.21);
-        dark = vec3(0.26, 0.09, 0.06);
-        ringScale = 10.0;
-        figure = 0.38;
+        light = vec3(0.83, 0.68, 0.46);
+        dark = vec3(0.49, 0.33, 0.18);
+        ringScale = 8.5;
+        figure = 0.65;
         hardness = 0.62;
+        poreStrength = 0.24;
+        knotStrength = 0.45;
+        rayStrength = 0.14;
+    } else if (code < 2.5) {    // walnut
+        light = vec3(0.55, 0.39, 0.27);
+        dark = vec3(0.20, 0.11, 0.07);
+        ringScale = 10.5;
+        figure = 0.50;
+        hardness = 0.50;
+        poreStrength = 0.16;
+        knotStrength = 0.28;
+        rayStrength = 0.04;
+    } else if (code < 3.5) {    // pine
+        light = vec3(0.92, 0.80, 0.58);
+        dark = vec3(0.64, 0.44, 0.22);
+        ringScale = 6.8;
+        figure = 0.82;
+        hardness = 0.46;
+        poreStrength = 0.07;
+        knotStrength = 0.90;
+        rayStrength = 0.03;
+    } else {                    // mahogany
+        light = vec3(0.66, 0.30, 0.20);
+        dark = vec3(0.27, 0.09, 0.06);
+        ringScale = 11.0;
+        figure = 0.35;
+        hardness = 0.56;
+        poreStrength = 0.22;
+        knotStrength = 0.12;
+        rayStrength = 0.05;
     }
 
-    float pixel = pixelFootprint(p);
-    float fine = 1.0 - smoothstep(0.003, 0.018, pixel);
-    float mid = 1.0 - smoothstep(0.018, 0.060, pixel);
-
-    vec3 axis = normalize(vec3(0.86, 0.50, 0.0));
-    vec3 acrossA = normalize(cross(axis, vec3(0.0, 0.0, 1.0)));
+    vec3 axis = length(params.xyz) > 0.5 ? normalize(params.xyz) : vec3(1.0, 0.0, 0.0);
+    float crossScale = max(params.w, 1.0);
+    vec3 helper = abs(axis.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    vec3 acrossA = normalize(cross(axis, helper));
     vec3 acrossB = cross(axis, acrossA);
-    // The log's centre line is offset from the object's centre, so a board is a
-    // tangential slab: its rings bow across the face instead of circling it.
-    vec3 rel = p - vec3(0.37, -0.21, 0.0);
-    float alongCoord = dot(rel, axis);
-    float u = dot(rel, acrossA);
-    float v = dot(rel, acrossB);
 
-    // A slow drift along the board keeps a face from being one flat tone.
-    float drift = fbm5(vec3(alongCoord * 1.4, u * 0.9, 11.0)) - 0.5;
-    vec3 early = light * (0.95 + 0.12 * drift);
-    vec3 deep = dark * (0.95 + 0.12 * drift);
+    float alongCoord = dot(p, axis);
+    float u = dot(p, acrossA) * crossScale;
+    float v = dot(p, acrossB) * crossScale;
 
-    float pores;
-    vec3 wood;
-    if (abs(dot(normal, axis)) > 0.6) {
-        // End grain: the cut log. Year rings vary in width, the pith is a dark
-        // heart, and fine rays run out from it.
-        float radial = length(vec2(u, v));
-        float wobble = fbm5(vec3(u * 6.0, v * 6.0, 1.0)) - 0.5;
-        float spacing = 0.80 + 0.40 * woodNoise(vec3(u * 2.2, v * 2.2, 21.0));
-        float ringCoord = radial * ringScale * 1.35 * spacing + wobble * 2.0;
-        float growth = floor(ringCoord);
-        float phase = fract(ringCoord);
-        float band = smoothstep(0.42, 0.70, phase) * (1.0 - smoothstep(0.82, 1.0, phase));
-        float crisp = smoothstep(0.78, 0.92, phase) * (1.0 - smoothstep(0.95, 1.0, phase));
+    vec3 grainSpace = vec3(alongCoord, u, v);
+    float pixel = pixelFootprint(grainSpace);
+    float fine = 1.0 - smoothstep(0.004, 0.022, pixel);
+    float mid = 1.0 - smoothstep(0.018, 0.065, pixel);
 
-        // Each year's ring carries its own tone.
-        float yearTone = hash13(vec3(growth, 1.0, 3.0));
-        wood = mix(early, deep, 0.18 + 0.50 * band + 0.30 * hardness * crisp * mid);
-        wood *= 0.96 + 0.08 * yearTone;
+    // Off-centre pith in the cross-section: flat-sawn cathedral arches on long
+    // faces and natural curved annual rings on cut ends.
+    vec2 uvLog = vec2(u, v) - vec2(0.18, -0.34);
+    float radial = length(uvLog);
 
-        float angle = atan(u, v);
-        // Radial rays are fine spokes, broken along their length.
+    // Broad heartwood/sapwood tonal drift along the board.
+    float drift = fbm5(vec3(alongCoord * 0.9, uvLog * 0.7)) - 0.5;
+    float streak = fbm3(vec3(alongCoord * 0.45, uvLog * 3.8)) - 0.5;
+    vec3 early = light * (0.96 + 0.12 * drift + 0.07 * streak);
+    vec3 deep = dark * (0.95 + 0.12 * drift + 0.06 * streak);
+
+    // Rare organic knots: rings deflect smoothly around the knot before the
+    // heart is drawn.
+    vec2 knotCoord = vec2(alongCoord, uvLog.x) / 0.78;
+    vec2 knotCell = floor(knotCoord);
+    vec2 knotLocal = fract(knotCoord) - 0.5;
+    float knotChance = hash13(vec3(knotCell, 19.3));
+    vec2 knotOffset =
+        (vec2(hash13(vec3(knotCell, 1.7)), hash13(vec3(knotCell, 4.3))) - 0.5) * 0.40;
+    float knotDistance = length((knotLocal - knotOffset) * vec2(1.0, 1.55));
+    float knotMask = step(0.88, knotChance) * knotStrength;
+    float knotDeflect = knotMask * 0.11 * exp(-knotDistance * knotDistance * 70.0);
+
+    // Unified 3D ring field shared by both long grain and end grain.
+    float warp = fbm5(vec3(alongCoord * 1.15, uvLog * 2.1)) - 0.5;
+    float spacing = 0.88 + 0.24 * fbm3(vec3(uvLog * 1.6, alongCoord * 0.55));
+    float ringCoord = (radial + knotDeflect) * ringScale * spacing + warp * (0.45 + 0.85 * figure);
+    float growth = floor(ringCoord);
+    float phase = fract(ringCoord);
+
+    // Asymmetric annual ring: wide earlywood -> denser latewood -> sharp boundary.
+    float late = smoothstep(0.50, 0.86, phase) * (1.0 - smoothstep(0.91, 0.99, phase));
+    float crisp = smoothstep(0.80, 0.91, phase) * (1.0 - smoothstep(0.94, 0.985, phase));
+
+    float ringPixel = max(fwidth(ringCoord), 0.001);
+    float ringAA = 1.0 - smoothstep(0.28, 0.85, ringPixel);
+
+    float yearTone = hash13(vec3(growth, 3.1, 7.7));
+    float ringMix = mix(0.32, 0.12 + 0.54 * late + 0.34 * hardness * crisp * mid, ringAA);
+    vec3 wood = mix(early, deep, ringMix);
+    wood *= 0.95 + 0.10 * yearTone * ringAA;
+
+    if (abs(dot(normal, axis)) > 0.65) {
+        // End grain: radial medullary rays, cross-cut pores, and pith heart.
+        float angle = atan(uvLog.y, uvLog.x);
         float spokes =
-            sin(angle * 84.0 + woodNoise(vec3(radial * 9.0, 3.0, 7.0)) * 5.0) * 0.5 + 0.5;
-        wood = mix(wood, early * 1.05, smoothstep(0.84, 0.97, spokes) * 0.12 * mid);
+            sin(angle * 78.0 + fbm3(vec3(radial * 7.0, angle * 2.0, 3.0)) * 4.5) * 0.5 + 0.5;
+        wood = mix(wood, early * 1.06, smoothstep(0.82, 0.96, spokes) * 0.14 * mid);
 
-        // The many thin growth lines a cut log shows between the year rings.
-        float fineRing = fract(ringCoord * 4.0 + 0.35);
+        float fineRing = fract(ringCoord * 3.0 + 0.25);
         float fineBand =
             smoothstep(0.55, 0.85, fineRing) * (1.0 - smoothstep(0.90, 1.0, fineRing));
-        wood *= 1.0 - 0.06 * fineBand * fine;
+        wood *= 1.0 - 0.05 * fineBand * fine * ringAA;
 
-        float pith = 1.0 - smoothstep(0.0, 0.04, radial);
-        wood = mix(wood, deep * 0.50, pith);
-        pores = woodNoise(vec3(radial * 140.0, angle * 6.0, 2.0));
+        float pith = 1.0 - smoothstep(0.0, 0.032, radial);
+        wood = mix(wood, deep * 0.52, pith * 0.85);
+
+        float endPores = valueNoise(vec3(uvLog * 115.0, alongCoord * 4.0));
+        wood *= 0.92 + 0.15 * endPores * fine;
     } else {
-        // Long grain: cathedral arcs, their spacing and path wandering.
-        float radial = length(vec2(u, v * 1.35));
-        float warp = fbm5(vec3(alongCoord * 1.6, radial * 6.0, 4.0)) - 0.5;
+        // Long grain: silky anisotropic fibers, earlywood vessel pores, and rays.
+        float fiber = fbm3(vec3(alongCoord * 3.8, uvLog * 82.0)) - 0.5;
+        wood *= 1.0 + 0.13 * fiber * fine;
 
-        // Sparse knots: one candidate per cell and most cells are empty. The
-        // rings bend towards a knot before its dark eye and halo are drawn.
-        vec2 knotCell = floor(vec2(alongCoord, u) / 0.62);
-        vec2 knotLocal = fract(vec2(alongCoord, u) / 0.62) - 0.5;
-        float knotChance = hash13(vec3(knotCell, 9.0));
-        vec2 knotOffset =
-            (vec2(hash13(vec3(knotCell, 1.0)), hash13(vec3(knotCell, 2.0))) - 0.5) * 0.42;
-        float knotDistance = length((knotLocal - knotOffset) * vec2(1.0, 1.45));
-        float knotMask = step(0.78, knotChance);
-        radial += knotMask * 0.13 * exp(-knotDistance * knotDistance * 55.0);
+        float vesselNoise = valueNoise(vec3(alongCoord * 16.0, uvLog * 130.0));
+        float pores = smoothstep(0.70, 0.88, vesselNoise) * (1.0 - late * 0.75);
+        wood = mix(wood, deep * 0.62, pores * poreStrength * fine);
 
-        float ringCoord = radial * ringScale + warp * (0.8 + figure) * 2.2;
-        float growth = floor(ringCoord);
-        float phase = fract(ringCoord);
-        float band = smoothstep(0.46, 0.72, phase) * (1.0 - smoothstep(0.84, 1.0, phase));
-        float crisp = smoothstep(0.78, 0.92, phase) * (1.0 - smoothstep(0.95, 1.0, phase));
+        float fleck = smoothstep(0.73, 0.90, fbm3(vec3(alongCoord * 18.0, uvLog * 3.2)));
+        wood = mix(wood, early * 1.08, fleck * rayStrength * mid);
 
-        float yearTone = hash13(vec3(growth, 1.0, 3.0));
-        wood = mix(early, deep, 0.16 + 0.48 * band + 0.30 * hardness * crisp * mid);
-        wood *= 0.96 + 0.08 * yearTone;
-
-        // Fine parallel grain inside each growth ring, a fiber layer stretched
-        // along the board, and the light flecks quarter-sawn oak shows.
-        float grain = fract(radial * ringScale * 4.5 + warp * (0.8 + figure) * 5.0);
-        float tooth = smoothstep(0.50, 0.84, grain) * (1.0 - smoothstep(0.88, 1.0, grain));
-        float fiber = woodNoise(vec3(alongCoord * 6.0, u * 95.0, v * 55.0)) - 0.5;
-        float fleck = smoothstep(0.74, 0.92, woodNoise(vec3(alongCoord * 24.0, u * 2.8, 13.0)));
-        wood *= 1.0 - 0.07 * tooth * fine;
-        wood *= 1.0 + 0.10 * fiber * fine;
-        wood = mix(wood, early * 1.06, fleck * 0.10 * mid);
-
-        float eye = knotMask * (1.0 - smoothstep(0.010, 0.045, knotDistance));
-        float halo = knotMask * 0.30 * (1.0 - smoothstep(0.045, 0.16, knotDistance));
-        wood = mix(wood, deep * 0.50, eye * 0.92 + halo);
-
-        pores = woodNoise(vec3(alongCoord * 2.4, u * 52.0, v * 52.0));
+        float eye = knotMask * (1.0 - smoothstep(0.008, 0.036, knotDistance));
+        float bark = knotMask * smoothstep(0.028, 0.040, knotDistance) *
+                     (1.0 - smoothstep(0.040, 0.058, knotDistance));
+        float halo = knotMask * 0.22 * (1.0 - smoothstep(0.040, 0.14, knotDistance));
+        wood = mix(wood, deep * 0.42, clamp(eye * 0.90 + bark * 0.55 + halo, 0.0, 1.0));
     }
-    return wood * (0.91 + 0.16 * pores * mix(0.45, 1.0, mid));
+    return wood;
 }
 
 /// The two axes a flat pattern is laid out on, chosen from the face normal so a
@@ -286,77 +300,85 @@ vec2 faceUv(vec3 p, vec3 normal)
 /// Masonry: courses running across the face, bricks offset every other row, and
 /// mortar as the joint between them. Each brick is its own clay: the tone, the
 /// burn and the hand-made edge vary, and the joint is recessed.
-vec3 brickColor(vec3 p, vec3 normal)
+vec3 brickColor(vec3 p, vec3 normal, float crossScale)
 {
-    vec2 uv = faceUv(p, normal);
+    float scale = clamp(sqrt(max(crossScale, 1.0)), 1.0, 2.8);
+    vec3 sp = p * scale;
+    vec2 uv = faceUv(sp, normal);
     const float course = 0.075;
     const float length = 0.215;
     const float joint = 0.011;
 
-    float pixel = pixelFootprint(p);
+    float pixel = pixelFootprint(sp);
     float fine = 1.0 - smoothstep(0.003, 0.020, pixel);
 
     float row = floor(uv.y / course);
     // Courses sit a little unevenly, so the bond is not a ruler.
     float shift = mod(row, 2.0) * length * 0.5 +
-                  (valueNoise(vec3(row, 2.0, 5.0)) - 0.5) * 0.02;
+                  (valueNoise(vec3(row, 2.0, 5.0)) - 0.5) * 0.018;
     float shifted = uv.x + shift;
     float fy = fract(uv.y / course) * course;
     float fx = fract(shifted / length) * length;
     float edge = min(min(fx, length - fx), min(fy, course - fy));
 
     // A rough edge: fine noise bites into the brick.
-    edge += (woodNoise(p * 110.0) - 0.5) * 0.005;
+    edge += (fbm3(sp * 95.0) - 0.5) * 0.004;
 
-    float mortar = 1.0 - smoothstep(joint, joint + 0.006, edge);
-    float cavity = smoothstep(joint, joint + 0.035, edge);
+    float mortar = 1.0 - smoothstep(joint, joint + 0.0035, edge);
+    float cavity = smoothstep(joint, joint + 0.028, edge);
 
     float brickId = hash13(vec3(row, floor(shifted / length), 3.0));
-    vec3 base = mix(vec3(0.46, 0.19, 0.14), vec3(0.73, 0.38, 0.27), brickId);
+    float kiln = hash13(vec3(row * 1.7, floor(shifted / length), 9.1));
+    vec3 base = mix(vec3(0.45, 0.18, 0.13), vec3(0.74, 0.37, 0.25), brickId);
+    base = mix(base, vec3(0.38, 0.22, 0.18), smoothstep(0.75, 1.0, kiln) * 0.45);
     // Burnt clay varies across one brick as well as between bricks.
-    base *= 0.78 + 0.34 * fbm5(p * 24.0 + vec3(brickId * 17.0));
-    base *= 0.94 + 0.12 * valueNoise(p * 170.0) * fine;
+    base *= 0.80 + 0.32 * fbm5(sp * 22.0 + vec3(brickId * 17.0));
+    base *= 0.94 + 0.12 * valueNoise(sp * 165.0) * fine;
 
-    vec3 grout = vec3(0.78, 0.76, 0.71) * (0.86 + 0.22 * woodNoise(p * 60.0));
+    vec3 grout = vec3(0.77, 0.75, 0.70) * (0.86 + 0.22 * fbm3(sp * 58.0));
     vec3 color = mix(base, grout, mortar);
-    color *= 0.88 + 0.12 * cavity;
+    color *= 0.85 + 0.15 * cavity;
     return color;
 }
 
 /// Poured concrete: broad stains from the pour, the cement's own mottling, and
-/// aggregate chips and air pits. Multi-scale, so it does not read as fog.
-vec3 concreteColor(vec3 p)
+/// aggregate chips and air pits. Rotated octaves avoid grid/symmetry seams.
+vec3 concreteColor(vec3 p, float crossScale)
 {
-    float pixel = pixelFootprint(p);
+    float scale = clamp(sqrt(max(crossScale, 1.0)), 1.0, 2.4);
+    vec3 sp = p * scale;
+    float pixel = pixelFootprint(sp);
     float fine = 1.0 - smoothstep(0.003, 0.020, pixel);
     float mid = 1.0 - smoothstep(0.015, 0.050, pixel);
 
-    float stain = fbm5(p * 2.4 + vec3(2.0));
-    float body = woodNoise(p * 9.0);
+    float stain = fbm5(sp * 2.4 + vec3(4.2, 8.7, 1.9));
+    float body = fbm3(sp * 8.5 + vec3(11.3, 2.1, 6.4));
     vec3 base = vec3(0.60, 0.61, 0.60);
-    base *= 0.80 + 0.32 * stain;
+    base *= 0.82 + 0.30 * stain;
     base *= 0.90 + 0.20 * body;
 
     // Aggregate chips and air pits at three scales: the small stones show as
     // light flecks, the shallower voids as dark pits.
-    float chips = smoothstep(0.82, 0.95, valueNoise(p * 55.0));
+    float chips = smoothstep(0.80, 0.94, valueNoise(sp * 55.0 + vec3(7.1, 3.3, 9.5)));
     base += vec3(0.045, 0.045, 0.040) * chips * mid;
-    float aggregate = valueNoise(p * 130.0);
-    base += vec3(0.06, 0.06, 0.055) * smoothstep(0.74, 0.92, aggregate) * fine;
-    float pits = smoothstep(0.64, 0.86, woodNoise(p * 42.0));
+    float aggregate = valueNoise(sp * 130.0 + vec3(2.5, 14.1, 5.8));
+    base += vec3(0.055, 0.055, 0.050) * smoothstep(0.74, 0.92, aggregate) * fine;
+    float pits = smoothstep(0.65, 0.86, fbm3(sp * 42.0 + vec3(9.2, 4.7, 12.1)));
     base *= 1.0 - 0.24 * pits * mid;
 
     // A little colour temperature keeps it from reading as neutral fog.
-    base += vec3(0.020, 0.012, -0.008) * (woodNoise(p * 3.0) - 0.5);
+    base += vec3(0.020, 0.012, -0.008) * (fbm3(sp * 3.0) - 0.5);
     return base;
 }
 
 /// Checkerboard: 20 cm tiles alternating charcoal and bone, set in grout. Each
 /// tile has its own tone and a slight mottle, and the joint is shaded so the
 /// pattern reads as tiles rather than paint.
-vec3 checkerColor(vec3 p, vec3 normal)
+vec3 checkerColor(vec3 p, vec3 normal, float crossScale)
 {
-    vec2 uv = faceUv(p, normal);
+    float scale = clamp(sqrt(max(crossScale, 1.0)), 1.0, 2.8);
+    vec3 sp = p * scale;
+    vec2 uv = faceUv(sp, normal);
     const float tileSize = 0.20;
     vec2 cell = floor(uv / tileSize);
     vec2 local = fract(uv / tileSize);
@@ -364,16 +386,16 @@ vec3 checkerColor(vec3 p, vec3 normal)
 
     // Distance to the nearest joint, in tile units.
     float edge = min(min(local.x, 1.0 - local.x), min(local.y, 1.0 - local.y));
-    float grout = 1.0 - smoothstep(0.018, 0.040, edge);
-    float cavity = smoothstep(0.018, 0.10, edge);
+    float grout = 1.0 - smoothstep(0.018, 0.036, edge);
+    float cavity = smoothstep(0.018, 0.09, edge);
 
     float tileTone = hash13(vec3(cell, 5.0));
     vec3 bone = vec3(0.87, 0.85, 0.79) * (0.96 + 0.07 * tileTone);
     vec3 charcoal = vec3(0.16, 0.18, 0.22) * (0.92 + 0.12 * tileTone);
     vec3 color = mix(bone, charcoal, dark);
-    color *= 0.95 + 0.09 * valueNoise(p * 26.0);
+    color *= 0.95 + 0.09 * fbm3(sp * 24.0);
 
-    vec3 groutColor = vec3(0.60, 0.58, 0.54) * (0.88 + 0.16 * valueNoise(p * 80.0));
+    vec3 groutColor = vec3(0.60, 0.58, 0.54) * (0.88 + 0.16 * fbm3(sp * 72.0));
     color = mix(color, groutColor, grout);
     color *= 0.84 + 0.16 * cavity;
     return color;
@@ -382,13 +404,15 @@ vec3 checkerColor(vec3 p, vec3 normal)
 /// Diagonal stripes at 45 degrees, in a dark teal on cream. The bands are
 /// measured across the face so they stay the same width on every surface; the
 /// edge wanders a little, as paint does.
-vec3 stripeColor(vec3 p, vec3 normal)
+vec3 stripeColor(vec3 p, vec3 normal, float crossScale)
 {
-    float pixel = pixelFootprint(p);
+    float scale = clamp(sqrt(max(crossScale, 1.0)), 1.0, 2.8);
+    vec3 sp = p * scale;
+    float pixel = pixelFootprint(sp);
     float fine = 1.0 - smoothstep(0.003, 0.020, pixel);
 
-    vec2 uv = faceUv(p, normal);
-    float wobble = (valueNoise(p * 7.0) - 0.5) * 0.004;
+    vec2 uv = faceUv(sp, normal);
+    float wobble = (fbm3(sp * 6.5) - 0.5) * 0.004;
     float coordinate = (uv.x + uv.y + wobble) / 0.13;
     float band = fract(coordinate);
     float ink = smoothstep(0.44, 0.56, band);
@@ -398,34 +422,43 @@ vec3 stripeColor(vec3 p, vec3 normal)
     vec3 teal = vec3(0.13, 0.38, 0.41) * (0.94 + 0.10 * stripeId);
     vec3 tone = mix(cream, teal, ink);
     // A fine canvas tooth under the paint.
-    tone *= 0.95 + 0.10 * valueNoise(p * 80.0) * fine;
-    tone *= 0.94 + 0.10 * valueNoise(p * 22.0);
+    tone *= 0.95 + 0.10 * valueNoise(sp * 80.0 + vec3(3.1)) * fine;
+    tone *= 0.94 + 0.10 * fbm3(sp * 20.0);
     return tone;
 }
 
 /// Herringbone parquet: courses of boards laid diagonally, the direction
 /// flipping every course so the grain meets in a V. Each board has its own
-/// tone and a fine grain running along it, and the seams are recessed.
-vec3 herringboneColor(vec3 p, vec3 normal)
+/// tone and organic wood grain running along it, and the seams are recessed.
+vec3 herringboneColor(vec3 p, vec3 normal, float crossScale)
 {
-    float pixel = pixelFootprint(p);
+    float scale = clamp(sqrt(max(crossScale, 1.0)), 1.0, 2.8);
+    vec3 sp = p * scale;
+    float pixel = pixelFootprint(sp);
     float fine = 1.0 - smoothstep(0.003, 0.020, pixel);
 
-    vec2 uv = faceUv(p, normal);
+    vec2 uv = faceUv(sp, normal);
     float row = floor(uv.y / 0.09);
     float direction = mod(row, 2.0) < 0.5 ? 1.0 : -1.0;
     float across = (uv.x + direction * uv.y) / 0.11;
+    float along = (uv.y - direction * uv.x) / 0.11;
     float board = fract(across);
-    float seam = smoothstep(0.0, 0.03, board) * (1.0 - smoothstep(0.97, 1.0, board));
+    float seam = smoothstep(0.0, 0.028, board) * (1.0 - smoothstep(0.972, 1.0, board));
 
     float boardId = floor(across);
-    float tone = hash13(vec3(boardId, 2.0, 8.0));
-    vec3 face = mix(vec3(0.68, 0.49, 0.30), vec3(0.42, 0.27, 0.15), tone);
-    // Grain runs along the board, with a fine tooth.
-    float grain = fract(across * 12.0 + valueNoise(vec3(uv * 9.0, 3.0)) * 2.0);
-    float tooth = smoothstep(0.55, 0.85, grain) * (1.0 - smoothstep(0.90, 1.0, grain));
-    face *= 1.0 - 0.06 * tooth * fine;
-    face *= 0.92 + 0.14 * valueNoise(p * 30.0);
+    float tone = hash13(vec3(boardId, row * 0.37, 8.0));
+    vec3 lightBoard = vec3(0.72, 0.53, 0.33);
+    vec3 darkBoard = vec3(0.44, 0.28, 0.16);
+    vec3 face = mix(lightBoard, darkBoard, tone);
+
+    // Organic wood grain running along each parquet board.
+    float warp = fbm3(vec3(along * 1.4, across * 2.2, boardId * 5.1)) - 0.5;
+    float ring = fract(across * 2.4 + warp * 1.6 + tone * 3.0);
+    float late = smoothstep(0.50, 0.85, ring) * (1.0 - smoothstep(0.90, 0.99, ring));
+    float fiber = fbm3(vec3(along * 3.5, across * 38.0, boardId * 2.3)) - 0.5;
+    face = mix(face, face * 0.72, late * 0.55);
+    face *= 1.0 + 0.12 * fiber * fine;
+    face *= 0.94 + 0.12 * fbm3(sp * 22.0);
 
     return mix(vec3(0.18, 0.11, 0.07), face, seam);
 }
@@ -443,17 +476,17 @@ void main()
     // colour replaces the default grey. The codes are the FaceFinish enum.
     vec3 base = uBaseColor;
     if (vFinish > 8.5)
-        base = herringboneColor(vFinishPoint, normal);
+        base = herringboneColor(vFinishPoint, normal, vFinishParams.w);
     else if (vFinish > 7.5)
-        base = stripeColor(vFinishPoint, normal);
+        base = stripeColor(vFinishPoint, normal, vFinishParams.w);
     else if (vFinish > 6.5)
-        base = checkerColor(vFinishPoint, normal);
+        base = checkerColor(vFinishPoint, normal, vFinishParams.w);
     else if (vFinish > 5.5)
-        base = concreteColor(vFinishPoint);
+        base = concreteColor(vFinishPoint, vFinishParams.w);
     else if (vFinish > 4.5)
-        base = brickColor(vFinishPoint, normal);
+        base = brickColor(vFinishPoint, normal, vFinishParams.w);
     else if (vFinish > 0.5)
-        base = woodColor(vFinishPoint, normal, vFinish);
+        base = woodColor(vFinishPoint, normal, vFinish, vFinishParams);
     else if (vColor.a > 0.5)
         base = vColor.rgb;
     vec3 color = base * shade;
@@ -555,9 +588,10 @@ bool MeshRenderer::initialize(QOpenGLFunctions_3_3_Core* gl)
     gl->glGenBuffers(1, &markVbo_);
     gl->glBindVertexArray(solidVao_);
     gl->glBindBuffer(GL_ARRAY_BUFFER, solidVbo_);
-    // Position, normal, colour, finish and the finish's sample point are static:
-    // fourteen floats a vertex, with the cue mark in a buffer of its own below.
-    constexpr int stride = 14 * sizeof(float);
+    // Position, normal, colour, finish, finish sample point and finish params
+    // are static: eighteen floats a vertex, with the cue mark in a buffer of
+    // its own below.
+    constexpr int stride = 18 * sizeof(float);
     gl->glEnableVertexAttribArray(0);
     gl->glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
     gl->glEnableVertexAttribArray(1);
@@ -572,6 +606,9 @@ bool MeshRenderer::initialize(QOpenGLFunctions_3_3_Core* gl)
     gl->glEnableVertexAttribArray(5);
     gl->glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, stride,
                               reinterpret_cast<const void*>(11 * sizeof(float)));
+    gl->glEnableVertexAttribArray(6);
+    gl->glVertexAttribPointer(6, 4, GL_FLOAT, GL_FALSE, stride,
+                              reinterpret_cast<const void*>(14 * sizeof(float)));
     gl->glBindBuffer(GL_ARRAY_BUFFER, markVbo_);
     gl->glEnableVertexAttribArray(2);
     gl->glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
@@ -622,7 +659,7 @@ void MeshRenderer::setMesh(QOpenGLFunctions_3_3_Core* gl, const wb::RenderMesh& 
     // Interleave the static attributes for the solid pass. The cue mark is not
     // in here: it changes on every hover and lives in its own buffer.
     std::vector<float> interleaved;
-    interleaved.reserve(mesh.trianglePositions.size() * 14 / 3);
+    interleaved.reserve(mesh.trianglePositions.size() * 18 / 3);
     const int vertices = static_cast<int>(mesh.trianglePositions.size() / 3);
     for (int i = 0; i < vertices; ++i) {
         interleaved.push_back(static_cast<float>(mesh.trianglePositions[i * 3 + 0] - reference.x));
@@ -649,6 +686,17 @@ void MeshRenderer::setMesh(QOpenGLFunctions_3_3_Core* gl, const wb::RenderMesh& 
             i * 3 + 2 < static_cast<int>(mesh.triangleFinishPoints.size());
         for (int axis = 0; axis < 3; ++axis)
             interleaved.push_back(hasFinishPoint ? mesh.triangleFinishPoints[i * 3 + axis] : 0.0f);
+        const bool hasFinishParams =
+            i * 4 + 3 < static_cast<int>(mesh.triangleFinishParams.size());
+        if (hasFinishParams) {
+            for (int k = 0; k < 4; ++k)
+                interleaved.push_back(mesh.triangleFinishParams[i * 4 + k]);
+        } else {
+            interleaved.push_back(1.0f);
+            interleaved.push_back(0.0f);
+            interleaved.push_back(0.0f);
+            interleaved.push_back(1.0f);
+        }
     }
 
     solidVertexCount_ = vertices;
