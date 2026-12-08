@@ -22,6 +22,11 @@ struct RenderMesh {
     /// space of the connected solid the face belongs to (its longest side is
     /// one unit, centred on the solid). Empty when no face carries a finish.
     std::vector<float> triangleFinishPoints;
+    /// 4 floats per vertex: the solid's primary grain axis (xyz, unit vector)
+    /// and cross-grain scale factor (w >= 1.0, compensating for thin/elongated
+    /// shapes so grain rings and patterns stay well-proportioned). Empty when
+    /// no face carries a finish.
+    std::vector<float> triangleFinishParams;
     std::vector<int> triangleFaces;         // face index per triangle, for highlighting
     std::vector<double> linePositions;      // 3 doubles per vertex, two vertices per edge
 

@@ -1442,6 +1442,91 @@ int main(int argc, char** argv)
         }
     }
 
+    // --- Size and aspect-ratio independence: 40 mm cube, 40 m cube, thin plank
+    for (double size : {0.04, 40.0}) {
+        wb::Document doc;
+        doc.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(size, 0.0, 0.0),
+                     wb::Vec3(size, size, 0.0), wb::Vec3(0.0, size, 0.0)});
+        doc.extrudeFace(0, size);
+        std::vector<int> faces;
+        for (int f = 0; f < doc.mesh().faceCount(); ++f) faces.push_back(f);
+        doc.applyMaterial(faces, wb::Material::finishOf(wb::FaceFinish::Oak));
+
+        Camera cam;
+        cam.setViewport(kWidth, kHeight);
+        cam.setOrthographic(true);
+        cam.focus({size * 0.5, size * 0.5, size * 0.5}, size * 0.85);
+
+        meshRenderer.setMesh(&gl, wb::triangulate(doc.mesh()));
+        meshRenderer.setOverlay(&gl, {});
+        renderFrame(gl, grid, cam, &meshRenderer);
+        const QImage frame = fbo.toImage().convertToFormat(QImage::Format_RGB32);
+
+        int warm = 0;
+        int hi = 0;
+        int lo = 255;
+        for (int y = 0; y < kHeight; ++y) {
+            const auto* line = reinterpret_cast<const QRgb*>(frame.constScanLine(y));
+            for (int x = 0; x < kWidth; ++x) {
+                const QRgb pixel = line[x];
+                if (qRed(pixel) - qBlue(pixel) < 35) continue;
+                ++warm;
+                const int lum = luminance(pixel);
+                hi = std::max(hi, lum);
+                lo = std::min(lo, lum);
+            }
+        }
+        std::printf("render_smoke: %.2f m oak cube %d warm px, luminance %d..%d\n", size, warm, lo,
+                    hi);
+        if (warm < 80000 || hi - lo < 25) {
+            std::printf("render_smoke: %.2f m oak cube lost its grain or warmth\n", size);
+            ok = false;
+        }
+    }
+
+    {
+        wb::Document plankDoc;
+        plankDoc.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                          wb::Vec3(2.0, 0.16, 0.0), wb::Vec3(0.0, 0.16, 0.0)});
+        plankDoc.extrudeFace(0, 0.04);
+        std::vector<int> faces;
+        for (int f = 0; f < plankDoc.mesh().faceCount(); ++f) faces.push_back(f);
+        plankDoc.applyMaterial(faces, wb::Material::finishOf(wb::FaceFinish::Oak));
+
+        Camera plankCam;
+        plankCam.setViewport(kWidth, kHeight);
+        plankCam.setOrthographic(true);
+        plankCam.setTarget({1.0, 0.08, 0.02});
+        plankCam.setDistance(1.2);
+
+        meshRenderer.setMesh(&gl, wb::triangulate(plankDoc.mesh()));
+        meshRenderer.setOverlay(&gl, {});
+        renderFrame(gl, grid, plankCam, &meshRenderer);
+        const QImage plankFrame = fbo.toImage().convertToFormat(QImage::Format_RGB32);
+        plankFrame.save(QStringLiteral("render_plank.png"));
+
+        int warm = 0;
+        int hi = 0;
+        int lo = 255;
+        for (int y = 0; y < kHeight; ++y) {
+            const auto* line = reinterpret_cast<const QRgb*>(plankFrame.constScanLine(y));
+            for (int x = 0; x < kWidth; ++x) {
+                const QRgb pixel = line[x];
+                if (qRed(pixel) - qBlue(pixel) < 35) continue;
+                ++warm;
+                const int lum = luminance(pixel);
+                hi = std::max(hi, lum);
+                lo = std::min(lo, lum);
+            }
+        }
+        std::printf("render_smoke: 2.0x0.16x0.04 m oak plank %d warm px, luminance %d..%d\n", warm,
+                    lo, hi);
+        if (warm < 20000 || hi - lo < 25) {
+            std::printf("render_smoke: elongated oak plank has no grain\n");
+            ok = false;
+        }
+    }
+
     std::printf("render_smoke: %s\n", ok ? "PASS" : "FAIL");
     std::fflush(stdout);
     return ok ? 0 : 1;

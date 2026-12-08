@@ -2,6 +2,36 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 222 — realistic, coherent, size- and aspect-independent procedural finishes
+
+- **Geometry-aligned grain axis & cross-grain scaling (`src/kernel/triangulate.h`, `src/kernel/triangulate.cpp`):**
+  `RenderMesh` now carries `triangleFinishParams` (`vec4`: solid's principal grain axis `xyz` and
+  cross-grain scale factor `w`). `finishSpaces` computes the connected solid's longest axis via
+  3x3 covariance PCA (falling back to the AABB longest axis on cubic/symmetric solids) and
+  derives `crossScale` from the solid's mid-to-longest aspect ratio (clamped to `[1, 12.5]`).
+  Elongated planks, beams, posts, and thin strips now orient their grain along their length and
+  keep proportional growth rings and patterns regardless of object size or aspect ratio.
+- **Unified 3D wood shader & surface improvements (`src/render/MeshRenderer.cpp`):**
+  - Replaced the separate end-grain / long-grain ring formulas with a single unified 3D cylindrical
+    growth-ring field so every ring on a long-grain face meets its exact ring on the cut end-grain
+    across shared edges.
+  - Upgraded to quintic `valueNoise`, rotated-octave `fbm3` / `fbm5` with non-zero domain offsets
+    (eliminating the centre symmetry / grid-crease artifacts visible on concrete), asymmetric
+    earlywood-to-latewood ring profiles, anisotropic wood fibers, earlywood vessel pores, rare
+    organic knots, and `fwidth(ringCoord)` ring antialiasing.
+  - Refined brick (crisper mortar joints, recessed cavity shading, kiln variation), concrete
+    (grid-free rotated FBM), checker, stripes, and herringbone parquet (organic along-board wood
+    grain instead of uniform stripes), with aspect-preserving `sqrt(crossScale)` compensation on
+    thin faces.
+
+**Verified:** build clean, no warnings; `ctest -E render_smoke` **8/8** and `render_smoke` **PASS**
+(with X display). Added `kernel_test::testFinishScaleFollowsTheObject` checks for horizontal
+plank and vertical post `triangleFinishParams`, and `render_smoke` checks for 0.04 m vs 40.0 m
+oak cubes and a 2.0 x 0.16 x 0.04 m elongated oak plank; visually inspected rendered PNGs.
+
+**Limits:** not judged interactively in the live `workbench` window; `render_smoke` requires an X
+connection (`xvfb-run -a`).
+
 ## Session 221 — point-axis alignment inference and unified L-shaped push/pull
 
 - **Axis alignment with existing vertices/points:** `wb::infer` now checks when an `OnEdge` or

@@ -1908,6 +1908,31 @@ void testFinishScaleFollowsTheObject()
     // A model with no finish keeps the buffer empty instead of paying for it.
     check(wb::triangulate(wb::makeBox(1.0)).triangleFinishPoints.empty(),
           "an unfinished model has no finish points");
+    check(wb::triangulate(wb::makeBox(1.0)).triangleFinishParams.empty(),
+          "an unfinished model has no finish params");
+
+    // Elongated solids orient the grain along their longest axis and scale
+    // cross-grain coordinates so thin planks and posts keep their rings.
+    {
+        wb::Mesh plank = wb::makeBox(wb::Vec3(0.0), wb::Vec3(2.0, 0.15, 0.03));
+        for (int face = 0; face < plank.faceCount(); ++face)
+            plank.setFaceFinish(face, wb::FaceFinish::Oak);
+        const wb::RenderMesh render = wb::triangulate(plank);
+        check(render.triangleFinishParams.size() == (render.trianglePositions.size() / 3) * 4,
+              "plank carries 4 finish params per vertex");
+        check(std::abs(render.triangleFinishParams[0]) > 0.99f &&
+                  render.triangleFinishParams[3] > 5.0f,
+              "horizontal plank aligns grain along X with cross-grain compensation");
+    }
+    {
+        wb::Mesh post = wb::makeBox(wb::Vec3(0.0), wb::Vec3(0.10, 0.10, 2.40));
+        for (int face = 0; face < post.faceCount(); ++face)
+            post.setFaceFinish(face, wb::FaceFinish::Oak);
+        const wb::RenderMesh render = wb::triangulate(post);
+        check(std::abs(render.triangleFinishParams[2]) > 0.99f &&
+                  render.triangleFinishParams[3] > 5.0f,
+              "vertical post aligns grain along Z with cross-grain compensation");
+    }
 }
 
 /// A seeded run of pushes, on whatever face the sequence lands on. Every

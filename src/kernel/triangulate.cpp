@@ -231,7 +231,93 @@ std::vector<std::array<int, 3>> earClip(const std::vector<Point2>& polygon)
 struct FinishSpace {
     Vec3 center{0.0};
     double extent = 1.0;
+    Vec3 axis{1.0, 0.0, 0.0};
+    double crossScale = 1.0;
 };
+
+/// Principal axis of a 3x3 symmetric covariance matrix via Jacobi rotations.
+/// Returns the unit eigenvector of the largest eigenvalue, or `fallback` when
+/// the shape has no clear dominant direction (such as a cube).
+Vec3 principalAxis(const std::array<double, 6>& cov, const Vec3& fallback, double* maxSpanOut,
+                   double* midSpanOut)
+{
+    // cov stores [xx, yy, zz, xy, xz, yz]
+    double a[3][3] = {
+        {cov[0], cov[3], cov[4]},
+        {cov[3], cov[1], cov[5]},
+        {cov[4], cov[5], cov[2]},
+    };
+    double v[3][3] = {
+        {1.0, 0.0, 0.0},
+        {0.0, 1.0, 0.0},
+        {0.0, 0.0, 1.0},
+    };
+    for (int iter = 0; iter < 15; ++iter) {
+        int p = 0, q = 1;
+        double best = std::abs(a[0][1]);
+        if (std::abs(a[0][2]) > best) {
+            best = std::abs(a[0][2]);
+            p = 0;
+            q = 2;
+        }
+        if (std::abs(a[1][2]) > best) {
+            best = std::abs(a[1][2]);
+            p = 1;
+            q = 2;
+        }
+        if (best <= 1e-18) break;
+        const double diff = a[q][q] - a[p][p];
+        const double t =
+            (std::abs(diff) <= 1e-18)
+                ? 1.0
+                : std::copysign(1.0, diff) /
+                      (std::abs(diff) / (2.0 * a[p][q]) +
+                       std::sqrt(1.0 + (diff * diff) / (4.0 * a[p][q] * a[p][q])));
+        const double c = 1.0 / std::sqrt(1.0 + t * t);
+        const double s = t * c;
+        const double app = a[p][p];
+        const double aqq = a[q][q];
+        const double apq = a[p][q];
+        a[p][p] = app - t * apq;
+        a[q][q] = aqq + t * apq;
+        a[p][q] = a[q][p] = 0.0;
+        for (int r = 0; r < 3; ++r) {
+            if (r == p || r == q) continue;
+            const double arp = a[r][p];
+            const double arq = a[r][q];
+            a[r][p] = a[p][r] = c * arp - s * arq;
+            a[r][q] = a[q][r] = s * arp + c * arq;
+        }
+        for (int r = 0; r < 3; ++r) {
+            const double vrp = v[r][p];
+            const double vrq = v[r][q];
+            v[r][p] = c * vrp - s * vrq;
+            v[r][q] = s * vrp + c * vrq;
+        }
+    }
+
+    int order[3] = {0, 1, 2};
+    std::sort(order, order + 3, [&a](int i, int j) { return a[i][i] > a[j][j]; });
+    const double l0 = std::max(0.0, a[order[0]][order[0]]);
+    const double l1 = std::max(0.0, a[order[1]][order[1]]);
+    if (maxSpanOut) *maxSpanOut = std::sqrt(l0);
+    if (midSpanOut) *midSpanOut = std::sqrt(l1);
+
+    if (l0 <= 1e-18 || l0 <= 1.08 * l1) return fallback;
+    Vec3 dir(v[0][order[0]], v[1][order[0]], v[2][order[0]]);
+    const double len = glm::length(dir);
+    if (len <= 1e-12) return fallback;
+    dir /= len;
+    // Canonical sign so flipped normals or vertex order do not flip the axis.
+    if (std::abs(dir.x) >= std::abs(dir.y) && std::abs(dir.x) >= std::abs(dir.z)) {
+        if (dir.x < 0.0) dir = -dir;
+    } else if (std::abs(dir.y) >= std::abs(dir.z)) {
+        if (dir.y < 0.0) dir = -dir;
+    } else if (dir.z < 0.0) {
+        dir = -dir;
+    }
+    return dir;
+}
 
 std::vector<FinishSpace> finishSpaces(const Mesh& mesh, bool* anyFinish)
 {
@@ -279,6 +365,26 @@ std::vector<FinishSpace> finishSpaces(const Mesh& mesh, bool* anyFinish)
         }
     }
 
+    // Covariance around each component's bounding-box centre for rotated solids.
+    std::vector<std::array<double, 6>> cov(static_cast<std::size_t>(faces),
+                                           {0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+    for (int face = 0; face < faces; ++face) {
+        const int component = root(face);
+        const Vec3 center =
+            0.5 * (minimum[static_cast<std::size_t>(component)] +
+                   maximum[static_cast<std::size_t>(component)]);
+        for (int vertex : mesh.faceLoop(face)) {
+            const Vec3 d = mesh.vertices()[static_cast<std::size_t>(vertex)].position - center;
+            auto& c = cov[static_cast<std::size_t>(component)];
+            c[0] += d.x * d.x;
+            c[1] += d.y * d.y;
+            c[2] += d.z * d.z;
+            c[3] += d.x * d.y;
+            c[4] += d.x * d.z;
+            c[5] += d.y * d.z;
+        }
+    }
+
     for (int face = 0; face < faces; ++face) {
         const int component = root(face);
         const Vec3& minimumCorner = minimum[static_cast<std::size_t>(component)];
@@ -291,6 +397,25 @@ std::vector<FinishSpace> finishSpaces(const Mesh& mesh, bool* anyFinish)
         // A degenerate solid must not divide by zero; one unit leaves it as it
         // was before the finish had an object space.
         if (!std::isfinite(space.extent) || space.extent <= 1e-6) space.extent = 1.0;
+
+        Vec3 fallbackAxis(1.0, 0.0, 0.0);
+        if (size.y > size.x && size.y >= size.z)
+            fallbackAxis = Vec3(0.0, 1.0, 0.0);
+        else if (size.z > size.x && size.z > size.y)
+            fallbackAxis = Vec3(0.0, 0.0, 1.0);
+
+        double maxSpan = 0.0;
+        double midSpan = 0.0;
+        space.axis =
+            principalAxis(cov[static_cast<std::size_t>(component)], fallbackAxis, &maxSpan, &midSpan);
+
+        double sorted[3] = {size.x, size.y, size.z};
+        std::sort(sorted, sorted + 3);
+        double aspect = (sorted[1] > 1e-6 * space.extent) ? (sorted[1] / space.extent) : 1.0;
+        if (maxSpan > 1e-9 && midSpan > 1e-6 * maxSpan)
+            aspect = std::min(aspect, midSpan / maxSpan);
+        aspect = std::clamp(aspect, 0.08, 1.0);
+        space.crossScale = 1.0 / aspect;
     }
     return spaces;
 }
@@ -367,6 +492,10 @@ RenderMesh triangulate(const Mesh& mesh)
                     out.triangleFinishPoints.push_back(static_cast<float>(sample.x));
                     out.triangleFinishPoints.push_back(static_cast<float>(sample.y));
                     out.triangleFinishPoints.push_back(static_cast<float>(sample.z));
+                    out.triangleFinishParams.push_back(static_cast<float>(space.axis.x));
+                    out.triangleFinishParams.push_back(static_cast<float>(space.axis.y));
+                    out.triangleFinishParams.push_back(static_cast<float>(space.axis.z));
+                    out.triangleFinishParams.push_back(static_cast<float>(space.crossScale));
                 }
             }
         }
