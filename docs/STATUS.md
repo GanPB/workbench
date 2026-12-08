@@ -32,6 +32,12 @@ Windows takes a program's file, Start-menu and shortcut icon from the `.exe` res
 threshold, which caught a faint line above the head and left the mark 52 px from the top against
 21 px from the bottom at 256, so the bounds now come from real ink. Measured in the shipped file:
 42/43 px left and right against 22/21 px top and bottom at 256, and 21/21 against 11/11 at 128.
+- The startup tile had the same fault from the other side. `StartWindow` found the mark with
+`qGray < 96`, which caught little more than the ear and the nose, so the light fur lines fell outside
+the crop and the mark sat 3 px from the top against 1 px from the bottom of its 46 px tile, touching
+the bottom edge. It now uses the same any-ink threshold as the icons. Measured on a rendered window:
+the ink sits 7/7 px from the left and right and 4/4 px from the top and bottom, sharing the tile's
+centre to the half pixel.
 - Linux desktop integration, so the same mark reaches the application menu, the dock and a Wayland
 session: `resources/linux/workbench.desktop` (`Icon=workbench`, `Categories=Graphics;3DGraphics;`,
 `Exec=workbench %f`, `StartupWMClass=Workbench` — the WM_CLASS class Qt builds from the application
@@ -49,7 +55,8 @@ orbits instead of zooming, Shift + it pans, Ctrl + it zooms. A/B against the pre
 fails the first two; the Ctrl check passes either way, because the wheel path zooms with any
 modifier, so it guards the outcome rather than the cause. The icons were extracted from the shipped
 files and looked at (the `.ico` at 256 and the hicolor PNGs at 256 and 32), but none were seen in
-Windows, or in a Linux menu or dock.
+Windows, or in a Linux menu or dock. The startup tile was rendered through `ui_test`'s own window
+(`QWidget::grab()` under the offscreen platform) and measured before and after the crop change.
 
 **Limits:** nothing here was tried on Windows hardware or a real touchpad; the touchpad diagnosis
 rests on Qt's Windows plugin source and Microsoft's precision-touchpad documentation. The new `.rc`
@@ -58,7 +65,9 @@ Windows build runs. Forty pixels to the notch is still a choice, not a measureme
 be brisker or slower than Linux, and the camera speeds in Preferences scale it. The desktop entry
 and icons were validated and installed into a temporary prefix, not into a session's data directory,
 so no menu, dock or Wayland compositor has actually looked them up; whether a dock groups the window
-under the entry rests on the desktop matching `StartupWMClass` or the app id.
+under the entry rests on the desktop matching `StartupWMClass` or the app id. The startup tile was
+judged offscreen at a device pixel ratio of one; on a scaled display the 46 px pixmap is upscaled by
+Qt, which is pre-existing and was not looked at.
 
 ## Session 230 — commit check
 
