@@ -27,7 +27,10 @@ forty pixels of gesture travel to the notch — and is now named `kSwipePixelsPe
 with the mark cropped out of its white margins the way the startup tile crops it) and
 `resources/windows/workbench.rc`, compiled into the executable for `WIN32` in `CMakeLists.txt`.
 Windows takes a program's file, Start-menu and shortcut icon from the `.exe` resource and never from
-`setWindowIcon()`, which only reaches the window and the running app's taskbar button.
+`setWindowIcon()`, which only reaches the window and the running app's taskbar button. The `.rc`
+names its icon by a bare file name, and since `windres` resolves that against the `.rc`'s own
+directory while `rc.exe` resolves it against the working directory (the build tree), the build hands
+the directory over explicitly rather than relying on either behaviour.
 - The crop is centred on the mark's own bounds. The first pass took those at a nearly-white
 threshold, which caught a faint line above the head and left the mark 52 px from the top against
 21 px from the bottom at 256, so the bounds now come from real ink. Measured in the shipped file:

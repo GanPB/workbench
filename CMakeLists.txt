@@ -99,7 +99,14 @@ workbench_warnings(workbench)
 # setWindowIcon() alone leaves them showing the default application icon.
 if (WIN32)
     set_target_properties(workbench PROPERTIES WIN32_EXECUTABLE TRUE)
-    target_sources(workbench PRIVATE resources/windows/workbench.rc)
+    set(WORKBENCH_RESOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/resources/windows")
+    target_sources(workbench PRIVATE ${WORKBENCH_RESOURCE_DIR}/workbench.rc)
+    # The .rc names its icon by a bare file name. windres resolves that against
+    # the .rc's own directory, but rc.exe resolves it against the working
+    # directory, which is the build tree, so the directory is handed over
+    # explicitly and both compilers find the file.
+    set_source_files_properties(${WORKBENCH_RESOURCE_DIR}/workbench.rc
+        PROPERTIES INCLUDE_DIRECTORIES ${WORKBENCH_RESOURCE_DIR})
 endif()
 
 target_include_directories(workbench PRIVATE src)
