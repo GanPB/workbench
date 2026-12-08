@@ -2,6 +2,31 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 224 — the eraser takes the border with the face
+
+**Reported:** drag-erasing did not remove everything it marked; sometimes a border was left.
+
+**Cause:** `Document::deleteEntities` re-adds the border of every removed face as drawn lines when
+no remaining face uses those segments (`keepFaceBorder`). That is deliberate for Delete on a
+selection — the outline stays to draw on. The eraser used the same call, so erasing a free-standing
+plate left its four edges and erasing a solid face by face left its twelve-edge wireframe.
+Box-select + Delete never showed this because it also selects the border edges and passes their
+segments as exclusions; the eraser skips edges whose face is marked (so a rim does not take the
+wall behind it), so it excluded nothing.
+
+**Fix:** `deleteEntities(ids, keepBorders = true)`; the eraser passes false and its faces take their
+outline with them. Nothing else moves: a face of a solid shares each border with a neighbour, so
+erasing one still leaves the solid standing, and Delete on a selection keeps its outline.
+
+**Verified:** build clean, no warnings; `ctest` **9/9**. New
+`tools_test::eraserDeletesTheBordersOfWhatItErases` (a plate erased by a click leaves no lines; a
+cube erased face by face leaves no faces and no wireframe) fails against the previous sources with
+"its border is gone with it, got 4 lines left" and "no wireframe of the box is left, got 12 lines
+left". `eraserRemovesGeometry` asserted the old kept border and now expects none.
+
+**Limits:** not seen on a display. Delete on a selection still leaves the outline of a lone erased
+face, which is intentional but now differs from what the eraser does.
+
 ## Session 223 — visible eraser mark feedback during drag-erasing
 
 - **Crimson danger mark on faces (`src/render/MeshRenderer.h`, `src/render/MeshRenderer.cpp`, `src/render/Viewport.cpp`):**

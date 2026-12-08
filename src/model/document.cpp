@@ -1264,7 +1264,7 @@ bool Document::deleteSelection()
     return deleteEntities(selectionIds());
 }
 
-bool Document::deleteEntities(const SelectionIds& ids)
+bool Document::deleteEntities(const SelectionIds& ids, bool keepBorders)
 {
     // Labels have no stable id to carry: they are indices into a list only this
     // edit shortens, and it erases them from the back like points and lines.
@@ -1375,13 +1375,15 @@ bool Document::deleteEntities(const SelectionIds& ids)
 
     // Faces go by id: every removal renumbers the faces that follow. The border
     // of each one is noted first, because an edge no remaining face uses would
-    // otherwise go with the face; keeping it leaves the outline to draw on.
+    // otherwise go with the face; keeping it leaves the outline to draw on. The
+    // eraser is not offered that outline: what it erases goes whole.
     for (int faceId : ids.faces) {
         const int face = mesh_.faceIndexById(faceId);
         if (face < 0) continue;
-        const std::vector<Segment> border = faceBorderSegments(face);
+        const std::vector<Segment> border = keepBorders ? faceBorderSegments(face)
+                                                       : std::vector<Segment>{};
         if (mesh_.removeFace(face)) {
-            keepFaceBorder(border, deletedEdgeSegments);
+            if (keepBorders) keepFaceBorder(border, deletedEdgeSegments);
             changed = true;
         }
     }

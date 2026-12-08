@@ -2681,7 +2681,9 @@ bool EraserTool::endStroke()
 
     stroking_ = false;
     hasStrokeScreen_ = false;
-    const bool changed = document_.deleteEntities(ids);
+    // No kept border: an erased face takes its outline with it, so erasing a
+    // plate or a whole solid does not leave a wireframe of it behind.
+    const bool changed = document_.deleteEntities(ids, /*keepBorders=*/false);
     activate();
     return changed;
 }

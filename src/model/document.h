@@ -239,9 +239,11 @@ public:
 
     /// Eraser on a set of entities, as one undo step. The drag eraser collects
     /// everything its stroke crosses and removes it at once, so the whole drag
-    /// is a single undo. A removed face leaves the border it used on its own as
-    /// a drawn edge, so a wireframe is still there to draw on again.
-    bool deleteEntities(const SelectionIds& ids);
+    /// is a single undo. With `keepBorders` a removed face leaves the border it
+    /// used on its own as a drawn edge, so a wireframe is still there to draw on
+    /// again; the eraser passes false, because what it takes it takes whole
+    /// rather than leaving the outline of an erased object behind.
+    bool deleteEntities(const SelectionIds& ids, bool keepBorders = true);
 
     /// Copies selected faces by `delta` in one undoable edit. The copies are
     /// independent topology and become the new selection.

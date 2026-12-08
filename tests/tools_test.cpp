@@ -665,14 +665,15 @@ void eraserRemovesGeometry()
     check(eraser.click(queryAt(camera, document, wb::Vec3(2.0, 1.5, 0.0))),
           "clicking erases the face");
     check(document.mesh().faceCount() == 0, "the face is gone");
-    // A face takes only its surface; its border stays as drawn lines, so the
-    // outline is still there to draw on again.
-    check(document.looseEdges().size() == 4, "its four border lines are left, got " +
-                                                 std::to_string(document.looseEdges().size()));
+    // The eraser takes the surface and the border it had to itself, so no
+    // outline of the erased face is left behind as drawn lines.
+    check(document.looseEdges().empty(), "its border is gone with it, got " +
+                                             std::to_string(document.looseEdges().size()) +
+                                             " lines left");
 
     check(document.undo(), "the erase is undoable");
     check(document.mesh().faceCount() == 1 && document.looseEdges().empty(),
-          "undo brings the face back without the kept border");
+          "undo brings the face back");
 
     // A line drawn in empty space can be erased too.
     document.addEdge(wb::Vec3(9.0, 0.0, 0.0), wb::Vec3(11.0, 0.0, 0.0));
@@ -789,6 +790,60 @@ void erasingAFaceKeepsItsBorder()
           "only the edge the two deleted faces shared is left loose, got " +
               std::to_string(box.looseEdges().size()));
     checkValid(box, "after two faces of a cube are erased");
+}
+
+/// What the eraser takes, it takes whole. Erasing a face with the eraser has to
+/// remove the border that face had to itself, instead of leaving its outline as
+/// drawn lines the way a Delete on a selection does.
+void eraserDeletesTheBordersOfWhatItErases()
+{
+    wb::Document plate;
+    Camera camera = testCamera();
+    const std::vector<wb::Vec3> square = {wb::Vec3(9.0, 0.0, 0.0), wb::Vec3(11.0, 0.0, 0.0),
+                                          wb::Vec3(11.0, 2.0, 0.0), wb::Vec3(9.0, 2.0, 0.0)};
+    check(plate.addFace(square), "the plate is built");
+
+    wb::EraserTool eraser(plate);
+    eraser.activate();
+    check(eraser.click(queryAt(camera, plate, wb::Vec3(10.0, 1.0, 0.0), 8.0)),
+          "the eraser takes the plate's face");
+    check(plate.mesh().faceCount() == 0, "the face is gone");
+    check(plate.looseEdges().empty(),
+          "its border is gone with it, got " +
+              std::to_string(plate.looseEdges().size()) + " lines left");
+    checkValid(plate, "after the eraser takes a plate");
+
+    // A face of a solid shares every border with a neighbour, so erasing one
+    // still leaves the rest of the solid standing.
+    wb::Document box;
+    check(box.addFace({{0.0, 0.0, 0.0}, {4.0, 0.0, 0.0}, {4.0, 4.0, 0.0}, {0.0, 4.0, 0.0}}),
+          "the cube's base is built");
+    check(box.extrudeFace(0, 2.0) >= 0, "the base becomes a cube");
+
+    wb::EraserTool boxEraser(box);
+    boxEraser.activate();
+    int erased = 0;
+    for (int guard = 0; guard < 24 && box.mesh().faceCount() > 0; ++guard) {
+        // The face nearest the eye is the one on the outside of the solid, so a
+        // click at its centre is a click the viewport could make.
+        int nearest = 0;
+        double depth = std::numeric_limits<double>::max();
+        for (int face = 0; face < box.mesh().faceCount(); ++face) {
+            const double here = glm::distance(camera.eye(), box.mesh().faceCenter(face));
+            if (here < depth) {
+                depth = here;
+                nearest = face;
+            }
+        }
+        if (!boxEraser.click(queryAt(camera, box, box.mesh().faceCenter(nearest), 8.0))) break;
+        ++erased;
+    }
+    check(box.mesh().faceCount() == 0,
+          "every face of the box can be erased, " + std::to_string(erased) + " taken");
+    check(box.looseEdges().empty(),
+          "no wireframe of the box is left, got " +
+              std::to_string(box.looseEdges().size()) + " lines left");
+    checkValid(box, "after erasing a solid with the eraser");
 }
 
 /// Selecting an object with a drag box selects its faces and border edges, and
@@ -6656,6 +6711,7 @@ int main()
     guideIsSelectableAlongItsWholeLine();
     eraserDragMarksAndDeletesItsWholePath();
     erasingAFaceKeepsItsBorder();
+    eraserDeletesTheBordersOfWhatItErases();
     boxSelectDeletesObjectWithItsBorder();
     rectangleFillsATiltedOpening();
     edgeSnapAlignsWithVertexBelow();
