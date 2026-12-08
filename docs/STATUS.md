@@ -52,10 +52,14 @@ passing after the merge. Both branches are pushed.
 **Next move:** the SignPath application was submitted on 8 December 2026, so the code side is waiting
 on their review. When the acceptance email arrives, work through *After acceptance, in order* in
 `docs/CODE_SIGNING.md`; every step there is a checkbox and the order matters, because adding
-`SIGNPATH_ORGANIZATION_ID` before the dashboard exists makes pushes to `main` fail. Worth checking in
-the meantime, from the run on `db1202d`: whether the `installer` job compiled `resources/windows/workbench.rc`
-— that is the only change in the batch that has never been executed anywhere, and it is the first
-`rc.exe` compile of the icon.
+`SIGNPATH_ORGANIZATION_ID` before the dashboard exists makes pushes to `main` fail. Nothing else is
+waiting on the code side.
+
+**Verified by CI (the run on `db1202d`, reported by the maintainer):** the `linux`, `windows`,
+`installer` and `sanitizers` jobs all passed. That closes the one change in this batch that had never
+been executed anywhere: `rc.exe` compiled `resources/windows/workbench.rc`, so the icon resource
+builds with the `INCLUDE_DIRECTORIES` fix, and the whole Windows path — Qt deploy, CPack, NSIS — runs
+green. What is still unseen is the icon's appearance in Explorer, the taskbar and a Linux dock.
 
 **Release glob fixed:** the two intermediate signing artifacts are named `signpath-*`, not
 `workbench-*`. The `release` job publishes every artifact matching `workbench-*`, so the old names
@@ -127,8 +131,8 @@ Windows, or in a Linux menu or dock. The startup tile was rendered through `ui_t
 
 **Limits:** nothing here was tried on Windows hardware or a real touchpad; the touchpad diagnosis
 rests on Qt's Windows plugin source and Microsoft's precision-touchpad documentation. The new `.rc`
-is not compiled on this machine (no Windows toolchain), so the icon resource is unverified until a
-Windows build runs. Forty pixels to the notch is still a choice, not a measurement: Windows may now
+could not be compiled on this machine (no Windows toolchain); CI compiled it afterwards, so the
+resource builds, but the icon has not been looked at in Explorer, the taskbar or a dock. Forty pixels to the notch is still a choice, not a measurement: Windows may now
 be brisker or slower than Linux, and the camera speeds in Preferences scale it. The desktop entry
 and icons were validated and installed into a temporary prefix, not into a session's data directory,
 so no menu, dock or Wayland compositor has actually looked them up; whether a dock groups the window
