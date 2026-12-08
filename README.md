@@ -43,6 +43,7 @@ See [Building Workbench](docs/BUILDING.md) for Linux instructions and the
 
 - [User Guide](docs/USER_GUIDE.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Code signing policy](docs/CODE_SIGNING.md)
 
 ## License
 

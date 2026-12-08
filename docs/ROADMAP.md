@@ -228,7 +228,8 @@ acceptable for a project that tags a release by hand anyway. Fall back to Certum
 certificate if unattended signing becomes necessary, and to Azure Artifact Signing only through a
 registered company in an eligible country.
 
-**Where.** `.github/workflows/ci.yml` (`installer` job), `docs/RELEASING.md`.
+**Where.** `.github/workflows/ci.yml` (`installer` job), `docs/RELEASING.md`. The policy statement
+the application asks for is already written: `docs/CODE_SIGNING.md`.
 
 **Verify.** `signtool verify /pa /v` on the built installer in the job, and a download that no longer
 shows the warning — the second half can only be checked by hand over the following releases, since

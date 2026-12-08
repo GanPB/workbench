@@ -25,9 +25,14 @@ individuals only in the US and Canada), SSL.com OV with eSigner (~$309 in year o
 Store listing (free, no warnings for Store installs only). The recommendation is SignPath Foundation
 first, with Certum as the fallback if unattended signing becomes necessary.
 
+`docs/CODE_SIGNING.md` was added afterwards: it is the policy statement the SignPath application asks
+for (what is signed, who approves each request, how to verify a download, and the rules that keep a
+key out of this repository). It states plainly that the builds are unsigned until the application is
+accepted.
+
 **Verified:** documentation only, no code changed and no build or test run this session. The signing
-facts come from Microsoft's code-signing and distribution-status pages and the vendors' own pricing
-pages, read on 8 December 2026.
+facts come from Microsoft's code-signing and distribution-status pages, SignPath's terms and
+SignPath's GitHub integration documentation, all read on 8 December 2026.
 
 ## Session 231 — Windows touchpad swipes, and the program's own icon
 
