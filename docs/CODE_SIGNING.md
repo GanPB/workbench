@@ -53,7 +53,8 @@ that is missing, or one that names anyone else, is not a Workbench build.
 
 - No build is signed that is not produced by this repository's CI from a commit in the repository.
 - No telemetry, no update check, no network access of any kind: Workbench does not send data
-  anywhere, so there is nothing to declare to a user and nothing to switch off.
+  anywhere, so there is nothing to declare to a user and nothing to switch off. `docs/PRIVACY.md`
+  spells out what stays on the machine.
 - No third-party binaries are re-signed. The Qt libraries that `windeployqt` puts beside the
   executable keep whatever signatures they ship with.
 

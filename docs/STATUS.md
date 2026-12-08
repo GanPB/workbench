@@ -40,6 +40,15 @@ conduct, MFA), the dashboard configuration, and the two approvals each signed re
 workflow parses (checked with `js-yaml`); its steps were not run, since this machine has no Windows
 runner and no SignPath account.
 
+**Privacy statement:** `docs/PRIVACY.md` answers the privacy policy URL the same application asks
+for. It says nothing leaves the machine and names the four things kept locally — project files and
+their `.wb.bak` recovery copy, the recent list, the preferences, and the cached previews — with where
+each lives and how to delete it. The claim holds because `src/` contains no socket, HTTP client,
+`QUrl` or `QDesktopServices` call at all (searched).
+
+**Branches:** `dev` was merged into `main` with `--no-ff` (`a449dba`), and `main` builds clean with 9/9
+passing after the merge. Neither branch is pushed yet.
+
 **Verified:** documentation only, no code changed and no build or test run this session. The signing
 facts come from Microsoft's code-signing and distribution-status pages, SignPath's terms and
 SignPath's GitHub integration documentation, all read on 8 December 2026.
