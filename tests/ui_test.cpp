@@ -687,6 +687,30 @@ int main(int argc, char** argv)
         wheel(QPoint(0, 0), QPoint(0, 120));
         check(!sameDistance(mouseStart), "a mouse's wheel notch zooms");
 
+        // A Windows precision touchpad reports no pixel delta at all: its
+        // scroll arrives as a stream of single-unit angle deltas, where a
+        // notch is 120. Read as a wheel, every such event did a 1/120th of a
+        // notch of work, so the view barely moved, Shift quartered that to
+        // almost nothing, and Ctrl was dropped by the wheel path entirely.
+        canvas->setSwipeAction(Viewport::SwipeAction::Orbit);
+        canvas->camera().setDistance(10.0);
+        const glm::dvec3 fineEye = canvas->camera().eye();
+        wheel(QPoint(0, 0), QPoint(0, 1));
+        check(sameDistance(10.0) &&
+                  glm::distance(canvas->camera().eye(), fineEye) > 1e-6,
+              "a fine angle stream is read as a swipe, not a wheel notch");
+
+        canvas->camera().setDistance(10.0);
+        const glm::dvec3 fineShiftTarget = canvas->camera().target();
+        wheel(QPoint(0, 0), QPoint(0, 1), Qt::ShiftModifier);
+        check(sameDistance(10.0) &&
+                  glm::distance(canvas->camera().target(), fineShiftTarget) > 1e-9,
+              "Shift + a fine angle stream pans");
+
+        canvas->camera().setDistance(10.0);
+        wheel(QPoint(0, 0), QPoint(0, 1), Qt::ControlModifier);
+        check(!sameDistance(10.0), "Ctrl + a fine angle stream zooms");
+
         // A touchpad's unmodified swipe does what Preferences says. Orbit is the
         // default: it turns the view and leaves the distance alone.
         canvas->setPointerDevice(Viewport::PointerDevice::Touchpad);

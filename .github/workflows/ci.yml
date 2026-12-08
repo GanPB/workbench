@@ -150,6 +150,11 @@ jobs:
       || (github.event_name == 'push' && github.ref == 'refs/heads/main')
       || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-2022
+    # Read the artefact that is sent for signing, and nothing else: the signing
+    # action downloads the uploaded zip from the run.
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -185,11 +190,86 @@ jobs:
       - name: Build
         run: cmake --build build-release
 
+      # --- Code signing -----------------------------------------------------
+      # Off until the SignPath values exist (docs/CODE_SIGNING.md): every step
+      # below is skipped while the organisation id is unset, so the job keeps
+      # producing an unsigned installer exactly as before. A request has to
+      # start from an uploaded artefact, because SignPath pulls the file from
+      # the run rather than from this machine, and each request waits for the
+      # maintainer to approve it in the SignPath dashboard.
+      - name: Upload the application for signing
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        id: unsigned-program
+        uses: actions/upload-artifact@v4
+        with:
+          name: workbench-program-unsigned
+          path: build-release/workbench.exe
+          if-no-files-found: error
+
+      - name: Sign the application
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_PROGRAM_ARTIFACT_CONFIG }}
+          github-artifact-id: ${{ steps.unsigned-program.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-program
+
+      # Back over the built binary, so the copy CPack installs into the
+      # installer and the portable zip is the signed one.
+      - name: Take the signed application
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        run: |
+          $exe = Get-ChildItem signed-program -Filter 'workbench.exe' -Recurse |
+            Select-Object -First 1
+          if (-not $exe) { throw 'the signing step produced no workbench.exe' }
+          Copy-Item $exe.FullName build-release/workbench.exe -Force
+
       # cpack writes beside itself, so it runs inside the build directory.
       - name: Package
         run: |
           cd build-release
           cpack
+
+      - name: Upload the installer for signing
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        id: unsigned-installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: workbench-installer-unsigned
+          path: build-release/Workbench-*-win64.exe
+          if-no-files-found: error
+
+      - name: Sign the installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_CONFIG }}
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+
+      # Replace the built installer in place, so the upload below carries the
+      # signed copy whether or not signing ran. A signature that is missing or
+      # invalid fails the job here rather than reaching a download page.
+      - name: Verify the signature
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        run: |
+          $exe = Get-ChildItem signed-installer -Filter 'Workbench-*-win64.exe' -Recurse |
+            Select-Object -First 1
+          if (-not $exe) { throw 'the signing step produced no installer' }
+          $signature = Get-AuthenticodeSignature $exe.FullName
+          if ($signature.Status -ne 'Valid') { throw "signature is $($signature.Status)" }
+          $signature.SignerCertificate.Subject
+          Copy-Item $exe.FullName "build-release/$($exe.Name)" -Force
 
       # The artifact is zipped by the runner, so the download holds the
       # installer and the portable ZIP side by side.

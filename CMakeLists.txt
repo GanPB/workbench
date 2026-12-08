@@ -94,8 +94,19 @@ workbench_warnings(workbench)
 
 # Mark the GUI target as a Windows application rather than a console
 # application, so launching the installed program does not open a terminal.
+# The executable also carries the icon resource: Windows reads the icon of a
+# file, a Start-menu entry or a pinned shortcut from the .exe itself, so
+# setWindowIcon() alone leaves them showing the default application icon.
 if (WIN32)
     set_target_properties(workbench PROPERTIES WIN32_EXECUTABLE TRUE)
+    set(WORKBENCH_RESOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/resources/windows")
+    target_sources(workbench PRIVATE ${WORKBENCH_RESOURCE_DIR}/workbench.rc)
+    # The .rc names its icon by a bare file name. windres resolves that against
+    # the .rc's own directory, but rc.exe resolves it against the working
+    # directory, which is the build tree, so the directory is handed over
+    # explicitly and both compilers find the file.
+    set_source_files_properties(${WORKBENCH_RESOURCE_DIR}/workbench.rc
+        PROPERTIES INCLUDE_DIRECTORIES ${WORKBENCH_RESOURCE_DIR})
 endif()
 
 target_include_directories(workbench PRIVATE src)
@@ -132,6 +143,22 @@ install(FILES
     docs/USER_GUIDE.md
     DESTINATION ${CMAKE_INSTALL_DOCDIR}/docs
 )
+
+# Linux desktop integration. The window icon set at startup only reaches the
+# X11 title bar; the application menu, the dock and a Wayland session find an
+# icon through a desktop entry and the icon theme beside it, so both are
+# installed under their standard names.
+if (UNIX AND NOT APPLE)
+    install(FILES resources/linux/workbench.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+    )
+    foreach (icon_size 32 48 64 128 256)
+        install(FILES
+            resources/linux/icons/hicolor/${icon_size}x${icon_size}/apps/workbench.png
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${icon_size}x${icon_size}/apps
+        )
+    endforeach()
+endif()
 
 set(CPACK_PACKAGE_NAME "Workbench")
 set(CPACK_PACKAGE_VENDOR "GanPB")

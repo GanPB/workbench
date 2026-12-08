@@ -457,9 +457,12 @@ StartWindow::StartWindow(QWidget* parent)
     const QImage logoImage(QStringLiteral(":/docs/images/logo.png"));
     if (!logoImage.isNull()) {
         // The supplied square artwork has generous white margins around the
-        // dark figure. Find the figure on a small thumbnail, then crop the
-        // original at full resolution so the mark, rather than the canvas, is
-        // centered and legible in the startup tile.
+        // figure. Find the figure on a small thumbnail, then crop the original
+        // at full resolution so the mark, rather than the canvas, is centered
+        // and legible in the startup tile. Any ink counts: reading only the
+        // near-black strokes found little more than the ear and the nose, which
+        // put the light fur lines outside the crop and left the mark low in the
+        // tile, touching its bottom edge.
         const QImage thumbnail = logoImage.scaled(256, 256, Qt::IgnoreAspectRatio,
                                                   Qt::SmoothTransformation)
                                      .convertToFormat(QImage::Format_RGB32);
@@ -467,7 +470,7 @@ StartWindow::StartWindow(QWidget* parent)
         for (int y = 0; y < thumbnail.height(); ++y) {
             const QRgb* row = reinterpret_cast<const QRgb*>(thumbnail.constScanLine(y));
             for (int x = 0; x < thumbnail.width(); ++x) {
-                if (qGray(row[x]) < 96) figureBounds |= QRect(x, y, 1, 1);
+                if (qGray(row[x]) < 240) figureBounds |= QRect(x, y, 1, 1);
             }
         }
 

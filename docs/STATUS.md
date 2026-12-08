@@ -2,6 +2,118 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 232 — the roadmap, and the unsigned builds
+
+**Asked:** a review of the program (what to improve, what to add) written down as tasks future
+sessions can pick up, and specifically what can be done about the SmartScreen warning on the unsigned
+Windows builds.
+
+**Changes:** new `docs/ROADMAP.md` — fourteen numbered items with the order, why each one matters,
+the files it lands in and how it is verified. It is required reading in `AGENTS.md` and linked from
+the README. Its ordering rule is that correctness and the feedback loop come before content: atomic
+saves, a shell screenshot check, a large-model performance guard, the `addFace` false positive
+recorded in sessions 214 and 216, and the rectangle that crosses its face's edge, all ahead of
+export, file association, dimensions, section planes and component instancing.
+
+**Signing finding:** an EV certificate no longer bypasses SmartScreen. Microsoft's Trusted Root
+Program dropped the EV-specific OID in 2024, so reputation now accrues from the file hash and a
+consistent publisher identity instead of from the certificate class; unsigned files rebuild it for
+every new hash. `docs/RELEASING.md` records this, and task 10 compares the options — SignPath
+Foundation (free for OSS projects, their name on the signature, manual approval per release),
+Certum's open-source certificate (~€49–69 a year), Azure Artifact Signing (~$9.99 a month, but
+individuals only in the US and Canada), SSL.com OV with eSigner (~$309 in year one) and a Microsoft
+Store listing (free, no warnings for Store installs only). The recommendation is SignPath Foundation
+first, with Certum as the fallback if unattended signing becomes necessary.
+
+`docs/CODE_SIGNING.md` was added afterwards: it is the policy statement the SignPath application asks
+for (what is signed, who approves each request, how to verify a download, and the rules that keep a
+key out of this repository). It states plainly that the builds are unsigned until the application is
+accepted.
+
+**Signing wiring:** the `installer` job now signs through SignPath Foundation — it uploads
+`workbench.exe`, has it signed, copies the signed file back before CPack so both the installer and
+the portable zip carry it, then signs the NSIS installer and fails the job when the signature is
+missing or invalid. All six signing steps are conditional on `vars.SIGNPATH_ORGANIZATION_ID`, so the job
+behaves exactly as before until the dashboard exists and the values listed in `docs/CODE_SIGNING.md`
+are set. What cannot be done from a session: the application itself (real name, email, code of
+conduct, MFA), the dashboard configuration, and the two approvals each signed release needs. The
+workflow parses (checked with `js-yaml`); its steps were not run, since this machine has no Windows
+runner and no SignPath account.
+
+**Verified:** documentation only, no code changed and no build or test run this session. The signing
+facts come from Microsoft's code-signing and distribution-status pages, SignPath's terms and
+SignPath's GitHub integration documentation, all read on 8 December 2026.
+
+## Session 231 — Windows touchpad swipes, and the program's own icon
+
+**Reported:** on Windows the touchpad is far slower than on Linux and "barely moves"; Shift + swipe
+and Ctrl + swipe do nothing there; and the supplied logo does not appear as the program's icon in
+Windows.
+
+**Cause (touchpad):** Qt's Windows plugin never fills `QWheelEvent::pixelDelta()`. It passes an empty
+pixel delta and the raw `WM_MOUSEWHEEL` distance as `angleDelta` (in
+`qwindowspointerhandler.cpp`, `translateMouseWheelEvent`). A Windows precision touchpad then reports
+its scroll as a stream of single-unit angle deltas, with a notch being 120 — Microsoft documents
+that stream as the default "ultra-high precision" behaviour. Session 227's smooth-gesture detection
+keyed on `pixelDelta()` alone, so on Windows the touchpad never reached the swipe path: each event
+zoomed by a 1/120th of a notch ("barely moves"), Shift quartered that to almost nothing, and the
+wheel path below ignores Ctrl, so the modified swipes did nothing at all.
+
+**Changes:**
+
+- `Viewport::wheelEvent` also reads an angle delta that is not a whole number of notches as a smooth
+gesture, so a Windows touchpad takes the swipe mapping (the base action from Preferences, Shift and
+Ctrl for the other two) even when the device preference is left at Mouse. The rate is unchanged —
+forty pixels of gesture travel to the notch — and is now named `kSwipePixelsPerNotch`.
+- Windows icon: `resources/windows/workbench.ico` (16 to 256, built from `docs/images/logo.png`
+with the mark cropped out of its white margins the way the startup tile crops it) and
+`resources/windows/workbench.rc`, compiled into the executable for `WIN32` in `CMakeLists.txt`.
+Windows takes a program's file, Start-menu and shortcut icon from the `.exe` resource and never from
+`setWindowIcon()`, which only reaches the window and the running app's taskbar button. The `.rc`
+names its icon by a bare file name, and since `windres` resolves that against the `.rc`'s own
+directory while `rc.exe` resolves it against the working directory (the build tree), the build hands
+the directory over explicitly rather than relying on either behaviour.
+- The crop is centred on the mark's own bounds. The first pass took those at a nearly-white
+threshold, which caught a faint line above the head and left the mark 52 px from the top against
+21 px from the bottom at 256, so the bounds now come from real ink. Measured in the shipped file:
+42/43 px left and right against 22/21 px top and bottom at 256, and 21/21 against 11/11 at 128.
+- The startup tile had the same fault from the other side. `StartWindow` found the mark with
+`qGray < 96`, which caught little more than the ear and the nose, so the light fur lines fell outside
+the crop and the mark sat 3 px from the top against 1 px from the bottom of its 46 px tile, touching
+the bottom edge. It now uses the same any-ink threshold as the icons. Measured on a rendered window:
+the ink sits 7/7 px from the left and right and 4/4 px from the top and bottom, sharing the tile's
+centre to the half pixel.
+- Linux desktop integration, so the same mark reaches the application menu, the dock and a Wayland
+session: `resources/linux/workbench.desktop` (`Icon=workbench`, `Categories=Graphics;3DGraphics;`,
+`Exec=workbench %f`, `StartupWMClass=Workbench` — the WM_CLASS class Qt builds from the application
+name) and `workbench.png` at 32, 48, 64, 128 and 256 in the hicolor theme, installed to
+`share/applications` and `share/icons/hicolor/<size>/apps` for `UNIX AND NOT APPLE`. `main.cpp`
+also sets `QGuiApplication::setDesktopFileName("workbench.desktop")` on Linux, the app id a
+Wayland session and a KDE or GNOME dock use to find the entry and group the window under it.
+
+**Verified:** build clean, no warnings; `ctest` **9/9**, `render_smoke` included (this session had an
+X connection). `desktop-file-validate` is clean, and `cmake --install` into an empty prefix lays out
+`bin/workbench`, `share/applications/workbench.desktop` and the five icon sizes.
+
+Three new `ui_test` checks drive a single-unit angle stream while the device is set to Mouse: it
+orbits instead of zooming, Shift + it pans, Ctrl + it zooms. A/B against the previous `wheelEvent`
+fails the first two; the Ctrl check passes either way, because the wheel path zooms with any
+modifier, so it guards the outcome rather than the cause. The icons were extracted from the shipped
+files and looked at (the `.ico` at 256 and the hicolor PNGs at 256 and 32), but none were seen in
+Windows, or in a Linux menu or dock. The startup tile was rendered through `ui_test`'s own window
+(`QWidget::grab()` under the offscreen platform) and measured before and after the crop change.
+
+**Limits:** nothing here was tried on Windows hardware or a real touchpad; the touchpad diagnosis
+rests on Qt's Windows plugin source and Microsoft's precision-touchpad documentation. The new `.rc`
+is not compiled on this machine (no Windows toolchain), so the icon resource is unverified until a
+Windows build runs. Forty pixels to the notch is still a choice, not a measurement: Windows may now
+be brisker or slower than Linux, and the camera speeds in Preferences scale it. The desktop entry
+and icons were validated and installed into a temporary prefix, not into a session's data directory,
+so no menu, dock or Wayland compositor has actually looked them up; whether a dock groups the window
+under the entry rests on the desktop matching `StartupWMClass` or the app id. The startup tile was
+judged offscreen at a device pixel ratio of one; on a scaled display the 46 px pixmap is upscaled by
+Qt, which is pre-existing and was not looked at.
+
 ## Session 230 — commit check
 
 Rebuilt the application successfully. `ctest --test-dir build --output-on-failure` passed 8/9 tests;

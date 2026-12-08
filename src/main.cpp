@@ -62,6 +62,13 @@ int main(int argc, char** argv)
     QApplication::setApplicationName(QStringLiteral("Workbench"));
     QApplication::setApplicationVersion(QStringLiteral(WORKBENCH_VERSION));
     QApplication::setOrganizationName(QStringLiteral("Workbench"));
+#ifdef Q_OS_LINUX
+    // Ties the window to the desktop entry installed beside the program, so a
+    // dock, a task switcher and a Wayland session can find its icon and group
+    // its windows. It also names the file, rather than the executable, that
+    // KDE and GNOME are asked to look up.
+    QGuiApplication::setDesktopFileName(QStringLiteral("workbench.desktop"));
+#endif
     const QIcon appIcon(QStringLiteral(":/docs/images/logo.png"));
     app.setWindowIcon(appIcon);
 

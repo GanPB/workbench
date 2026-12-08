@@ -1,0 +1,6 @@
+// Explorer, the Start menu and a pinned shortcut take a program's icon from the
+// resource compiled into the .exe, not from QGuiApplication::setWindowIcon().
+// CMake compiles this file into the Windows build; the icon next to it is the
+// same mark the application draws in its own windows.
+#define IDI_WORKBENCH 101
+IDI_WORKBENCH ICON "workbench.ico"

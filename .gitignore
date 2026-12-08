@@ -8,4 +8,5 @@ Testing/
 *.so
 *.png
 !docs/**/*.png
+!resources/**/*.png
 .cache/

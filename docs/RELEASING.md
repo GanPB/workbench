@@ -62,8 +62,14 @@ costs nothing but the run.
 ## Known gaps
 
 - **The binaries are unsigned.** Windows SmartScreen shows a warning on first
-  run for anyone who downloads the installer, and there is no code-signing
-  certificate in the pipeline. The download page has to say so.
+  run for anyone who downloads the installer. The pipeline can sign through the
+  SignPath Foundation, but its steps are skipped until the repository values in
+  `docs/CODE_SIGNING.md` are set, so the artefacts are still unsigned. The
+  download page has to say so either way. Note that an EV
+  certificate no longer bypasses SmartScreen (Microsoft removed the EV-specific
+  OID in 2024), so reputation now accrues from the file hash and a consistent
+  publisher identity rather than from the certificate class. The options and
+  their costs are in `docs/ROADMAP.md`, task 10.
 - **macOS is not built.** The project is Qt and would configure on a Mac, but no
   CI job tries it and no bundle is produced; `CPACK_GENERATOR` falls through to
   `TGZ` there.
