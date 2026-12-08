@@ -4,8 +4,10 @@ What Workbench signs, with whom, and how a download can be checked. This page is
 code-signing policy statement: it is what the [SignPath Foundation](https://signpath.org) application
 asks for, and it is meant to be read by anyone who downloads a build.
 
-**Current state:** the builds are unsigned. The policy below describes what the project is applying
-for; `docs/ROADMAP.md` task 10 tracks it.
+**Current state:** the application to the SignPath Foundation was submitted on 8 December 2026 and is
+under review. The builds are unsigned until it is accepted, but the CI wiring is already in place and
+inert. When the acceptance email arrives, follow [After acceptance](#after-acceptance-in-order).
+`docs/ROADMAP.md` task 10 tracks the rest.
 
 ## What is signed
 
@@ -82,6 +84,48 @@ Each request waits for approval in the dashboard, so a signed release has two pa
 build, for the executable, and one after `cpack`, for the installer. The two approvals are the
 release's manual gate, and the job fails rather than publishing an artefact whose signature is
 missing or invalid.
+
+## After acceptance, in order
+
+The steps are ordered because the last ones depend on the first: setting the repository variables
+before the dashboard exists makes every push to `main` fail at the signing step.
+
+**In the dashboard** (`app.signpath.io`):
+
+- [ ] Accept the organisation invitation from the acceptance email
+- [ ] Copy the **Organization ID** (a GUID) from *Organization settings*
+- [ ] Create the project: slug `workbench`
+- [ ] Create the signing policy `release-signing` with the maintainer as approver
+- [ ] Create the artifact configuration for the executable (suggested slug `programs`): upload a
+      built `workbench.exe` as the sample and let SignPath **generate** it, then check that it selects
+      `workbench.exe` and signs it
+- [ ] Create the artifact configuration for the installer (suggested slug `installer`): same, with a
+      built `Workbench-<version>-win64.exe` — the one on the Releases page will do
+- [ ] Connect the trusted build system: GitHub.com, repository `GanPB/Workbench`
+- [ ] Create the CI user and generate an API token
+
+**In this repository** (Settings → Secrets and variables → Actions):
+
+- [ ] Add the secret `SIGNPATH_API_TOKEN`
+- [ ] Add the five variables from the table above. Adding `SIGNPATH_ORGANIZATION_ID` is what switches
+      signing on, so add it last
+
+**Prove it works**, before involving a release:
+
+- [ ] Actions → *build* → *Run workflow* on `dev`
+- [ ] Approve the two signing requests as they arrive in the dashboard
+- [ ] Download the `workbench-windows` artifact and run
+      `signtool verify /pa /v Workbench-*-win64.exe`; expect `Status: Valid` and SignPath Foundation
+- [ ] If a signing step complains that it produced no file, the action returned the signed copy at a
+      different path: fix the two `Get-ChildItem` steps in the `installer` job (they look in
+      `signed-program/` and `signed-installer/`) and run again
+
+**Then nothing changes about releasing**, except that the artefacts are signed:
+
+- [ ] Bump `project(Workbench VERSION …)` in `CMakeLists.txt` when there is something to release
+- [ ] Commit, tag `v<version>` matching it exactly, push the tag
+- [ ] The `release` job publishes the signed installer and the portable zip, whose `workbench.exe` is
+      signed because the signature is applied before `cpack` runs
 
 ## Reporting a problem
 

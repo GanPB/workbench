@@ -49,6 +49,14 @@ each lives and how to delete it. The claim holds because `src/` contains no sock
 **Branches:** `dev` was merged into `main` with `--no-ff` (`a449dba`), and `main` builds clean with 9/9
 passing after the merge. Both branches are pushed.
 
+**Next move:** the SignPath application was submitted on 8 December 2026, so the code side is waiting
+on their review. When the acceptance email arrives, work through *After acceptance, in order* in
+`docs/CODE_SIGNING.md`; every step there is a checkbox and the order matters, because adding
+`SIGNPATH_ORGANIZATION_ID` before the dashboard exists makes pushes to `main` fail. Worth checking in
+the meantime, from the run on `db1202d`: whether the `installer` job compiled `resources/windows/workbench.rc`
+— that is the only change in the batch that has never been executed anywhere, and it is the first
+`rc.exe` compile of the icon.
+
 **Release glob fixed:** the two intermediate signing artifacts are named `signpath-*`, not
 `workbench-*`. The `release` job publishes every artifact matching `workbench-*`, so the old names
 would have put the unsigned installer and the unsigned `workbench.exe` on the release page beside the
