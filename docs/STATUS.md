@@ -2,6 +2,32 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 226 — the wood shader fits inside an MSVC literal
+
+**Reported:** the `windows` CI job failed with `MeshRenderer.cpp(452): error C2026: string too
+big, trailing characters truncated`, while Linux and the sanitizer job were green.
+
+**Cause:** MSVC caps one string literal at 16,380 single-byte characters; GCC and Clang do not.
+`kSolidFragmentShader` in `src/render/MeshRenderer.cpp` had grown to 19,316 bytes during the
+wood-and-finish rework and crossed that limit. A portability gap in one file, not a behaviour
+bug.
+
+**Fix (`src/render/MeshRenderer.cpp`):**
+
+- The fragment shader is now three adjacent raw string literals of 9,799 / 4,499 / 5,018 bytes,
+  split at GLSL function boundaries (`faceUv` | `brickColor`…`checkerColor` | `stripeColor` onward).
+  The compiler joins them before parsing, so the shader source is byte-identical — checked by
+  extracting the literal before and after and comparing the concatenation.
+- Audited every other raw literal in the file in the same pass: `kSolidVertexShader` is 962 bytes
+  and the edge, overlay and grid shaders are all smaller still, so none is near the ceiling.
+
+**Verified:** Debug build from a clean configure, no warnings; `ctest` **9/9** (`render_smoke`
+included, so the split shaders compile and link in a real GL context). The local `build/` cache
+still pointed at the pre-rename `/home/gan/Workbench`, so it was regenerated from scratch.
+
+**Limits:** the fix is aimed at MSVC's limit but was only built with GCC — there is no MSVC here,
+so the `windows` job is the actual confirmation.
+
 ## Session 225 — the benchmark knows when it is instrumented
 
 **Reported:** the repository had to pass every GitHub check before it could be released.

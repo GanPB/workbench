@@ -296,7 +296,7 @@ vec2 faceUv(vec3 p, vec3 normal)
 {
     return abs(normal.z) > 0.7 ? p.xy : (abs(normal.x) > 0.7 ? p.zy : p.xz);
 }
-
+)" R"(
 /// Masonry: courses running across the face, bricks offset every other row, and
 /// mortar as the joint between them. Each brick is its own clay: the tone, the
 /// burn and the hand-made edge vary, and the joint is recessed.
@@ -400,7 +400,7 @@ vec3 checkerColor(vec3 p, vec3 normal, float crossScale)
     color *= 0.84 + 0.16 * cavity;
     return color;
 }
-
+)" R"(
 /// Diagonal stripes at 45 degrees, in a dark teal on cream. The bands are
 /// measured across the face so they stay the same width on every surface; the
 /// edge wanders a little, as paint does.
