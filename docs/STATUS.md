@@ -2,6 +2,41 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 225 — the benchmark knows when it is instrumented
+
+**Reported:** the repository had to pass every GitHub check before it could be released.
+
+**Cause:** `perf_test` compares wall-clock times against fixed ceilings, and the CI `sanitizers` job
+runs the whole suite under ASan/UBSan, which slows the same code four to five times over. The
+check was 16.5 s against a 4 s ceiling there. The plain Linux job was nearly as bad for a different
+reason: the first check measured 2.97 s locally against its 4 s ceiling, which is 1.3x on a fast
+machine and far less than that on a shared two-core runner. So two of the three test jobs would go
+red on a timing guard that says nothing about correctness under either condition.
+
+**Fix (`tests/perf_test.cpp`):**
+
+- The build detects its own instrumentation (`__has_feature(address_sanitizer)` /
+  `undefined_behavior_sanitizer`, or `__SANITIZE_ADDRESS__` / `__SANITIZE_UNDEFINED__`) and, when it
+  is instrumented, prints every measured value but does not compare it to a ceiling, with a line at
+the top of the log saying so. The correctness checks in the file — all 600 quads added, 600 faces
+held, 4000-face grid, every pick hits — still run and still fail the test.
+- The two tight ceilings are now the "several times the measured Debug figures" the file has always
+  claimed to use: 600 faces 2970 ms against 15000 ms (was 4000), and 200 picks 690 ms against
+  6000 ms (was 3000). The welded-mesh check was already loose at 24 ms against 1000 ms and is
+  unchanged. A return to scanning the whole model per call is orders of magnitude, not a few times,
+  so the guard still catches what it exists for.
+
+**Verified:** plain Debug build clean, no warnings; `ctest` **9/9**. ASan/UBSan build (the CI job's
+flags) clean, no warnings; `ctest` **9/9** with no sanitizer or undefined-behaviour report, `perf_test`
+now printing the instrumented note and passing at 16.5 s / 4.1 s / 0.12 s.
+
+**Limits:** the `windows` job was not run — there is no Windows machine or MSVC here, so the raised
+first ceiling (15 s) is the only thing standing between a slow `/Od` build and a red job, and that
+margin is a guess. `xvfb-run` is not installed locally either; the sanitizer suite ran against the
+existing X display rather than under a fresh virtual one. The `linux-package`, `installer` and
+`release` jobs only run on tags or `main`, so they were not exercised; the release job requires the
+tag to equal the project version, which is now **1.0.2**.
+
 ## Session 224 — the eraser takes the border with the face
 
 **Reported:** drag-erasing did not remove everything it marked; sometimes a border was left.
