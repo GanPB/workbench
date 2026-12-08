@@ -137,6 +137,22 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_DOCDIR}/docs
 )
 
+# Linux desktop integration. The window icon set at startup only reaches the
+# X11 title bar; the application menu, the dock and a Wayland session find an
+# icon through a desktop entry and the icon theme beside it, so both are
+# installed under their standard names.
+if (UNIX AND NOT APPLE)
+    install(FILES resources/linux/workbench.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+    )
+    foreach (icon_size 32 48 64 128 256)
+        install(FILES
+            resources/linux/icons/hicolor/${icon_size}x${icon_size}/apps/workbench.png
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${icon_size}x${icon_size}/apps
+        )
+    endforeach()
+endif()
+
 set(CPACK_PACKAGE_NAME "Workbench")
 set(CPACK_PACKAGE_VENDOR "GanPB")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "A native desktop 3D sketching tool")
