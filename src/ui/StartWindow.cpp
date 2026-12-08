@@ -422,6 +422,8 @@ StartWindow::StartWindow(QWidget* parent)
         "#startWindow { background: @window; color: @ink; }"
         "#startWindow QLabel { color: @ink; }"
         "QLabel#startTitle { color: @ink; font-size: 30px; font-weight: 600; }"
+        "QLabel#startLogo { background: @surface; border: 1px solid @border;"
+        "  border-radius: 13px; padding: 5px; }"
         "QLabel#startSubtitle { color: @muted; font-size: 14px; }"
         "QLabel#startSection { color: @hint; font-size: 11px; font-weight: 600;"
         "  letter-spacing: 1px; }"
@@ -445,10 +447,52 @@ StartWindow::StartWindow(QWidget* parent)
     heading->setSpacing(1);
     auto* title = new QLabel(tr("Workbench"), this);
     title->setObjectName(QStringLiteral("startTitle"));
+    auto* titleRow = new QHBoxLayout();
+    titleRow->setSpacing(14);
+    auto* logo = new QLabel(this);
+    logo->setObjectName(QStringLiteral("startLogo"));
+    logo->setFixedSize(58, 58);
+    logo->setAlignment(Qt::AlignCenter);
+    logo->setAccessibleName(tr("Workbench logo"));
+    const QImage logoImage(QStringLiteral(":/docs/images/logo.png"));
+    if (!logoImage.isNull()) {
+        // The supplied square artwork has generous white margins around the
+        // dark figure. Find the figure on a small thumbnail, then crop the
+        // original at full resolution so the mark, rather than the canvas, is
+        // centered and legible in the startup tile.
+        const QImage thumbnail = logoImage.scaled(256, 256, Qt::IgnoreAspectRatio,
+                                                  Qt::SmoothTransformation)
+                                     .convertToFormat(QImage::Format_RGB32);
+        QRect figureBounds;
+        for (int y = 0; y < thumbnail.height(); ++y) {
+            const QRgb* row = reinterpret_cast<const QRgb*>(thumbnail.constScanLine(y));
+            for (int x = 0; x < thumbnail.width(); ++x) {
+                if (qGray(row[x]) < 96) figureBounds |= QRect(x, y, 1, 1);
+            }
+        }
+
+        if (!figureBounds.isNull()) {
+            const double scaleX = static_cast<double>(logoImage.width()) / thumbnail.width();
+            const double scaleY = static_cast<double>(logoImage.height()) / thumbnail.height();
+            QRect sourceBounds(qFloor(figureBounds.left() * scaleX),
+                               qFloor(figureBounds.top() * scaleY),
+                               qCeil(figureBounds.width() * scaleX),
+                               qCeil(figureBounds.height() * scaleY));
+            const int side = qCeil(qMax(sourceBounds.width(), sourceBounds.height()) * 1.2);
+            const QPoint center = sourceBounds.center();
+            const QRect crop = QRect(center.x() - side / 2, center.y() - side / 2, side, side)
+                                   .intersected(logoImage.rect());
+            logo->setPixmap(QPixmap::fromImage(logoImage.copy(crop))
+                                .scaled(46, 46, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        }
+    }
+    titleRow->addWidget(logo, 0, Qt::AlignVCenter);
+    titleRow->addWidget(title, 0, Qt::AlignVCenter);
+    titleRow->addStretch(1);
     auto* subtitle = new QLabel(tr("Sketch in 3D: draw a shape, then push it into a solid."),
                                 this);
     subtitle->setObjectName(QStringLiteral("startSubtitle"));
-    heading->addWidget(title);
+    heading->addLayout(titleRow);
     heading->addWidget(subtitle);
     outer->addLayout(heading);
 

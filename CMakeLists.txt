@@ -86,6 +86,10 @@ set(WORKBENCH_SOURCES
 )
 
 qt_add_executable(workbench ${WORKBENCH_SOURCES})
+qt_add_resources(workbench "workbench_logo"
+    PREFIX "/"
+    FILES docs/images/logo.png
+)
 workbench_warnings(workbench)
 
 # Mark the GUI target as a Windows application rather than a console

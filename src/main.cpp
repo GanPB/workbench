@@ -2,6 +2,7 @@
 #include <QDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QPoint>
 #include <QRect>
 #include <QScreen>
@@ -61,6 +62,8 @@ int main(int argc, char** argv)
     QApplication::setApplicationName(QStringLiteral("Workbench"));
     QApplication::setApplicationVersion(QStringLiteral(WORKBENCH_VERSION));
     QApplication::setOrganizationName(QStringLiteral("Workbench"));
+    const QIcon appIcon(QStringLiteral(":/docs/images/logo.png"));
+    app.setWindowIcon(appIcon);
 
     // Before any widget exists: Qt asks the translator for a string when the
     // widget is built, so a language installed after this point would only reach

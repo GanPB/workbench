@@ -3086,7 +3086,13 @@ void Viewport::wheelEvent(QWheelEvent* event)
     // two motions: Shift is orbit unless orbit is the base (then pan), and Ctrl
     // is whichever of the three is left over, so all of them stay reachable
     // without leaving the pad.
-    if (pointerDevice_ == PointerDevice::Touchpad) {
+    // High-resolution wheels and Windows precision touchpads can report only
+    // pixelDelta(). Treat those as smooth gestures even when the user has left
+    // the device preference at Mouse; otherwise the mouse path below discards
+    // them. The explicit Touchpad preference also covers devices which report
+    // their fine-grained motion through angleDelta() only.
+    const bool smoothScroll = !event->pixelDelta().isNull();
+    if (pointerDevice_ == PointerDevice::Touchpad || smoothScroll) {
         QPointF swipe = event->pixelDelta();
         if (swipe.isNull()) swipe = QPointF(event->angleDelta()) * (40.0 / 120.0);
         if (swipe.isNull()) {

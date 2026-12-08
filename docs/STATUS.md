@@ -2,6 +2,47 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 230 — commit check
+
+Rebuilt the application successfully. `ctest --test-dir build --output-on-failure` passed 8/9 tests;
+`render_smoke` could not create a GL context because this environment has no display server or
+`xvfb-run`. The project requires this check and all other tests to pass before a commit, so no
+commit was created. `git diff --check` passed.
+
+## Session 229 — center the visible logo mark
+
+The source logo is a large white square with the dark figure occupying only part of the canvas.
+The startup window now finds the figure on a small thumbnail, crops the original image around its
+visible bounds with breathing room, and scales that crop into the logo tile. This centers the mark
+instead of the mostly empty source canvas. The first build caught a C++ temporary-expression
+syntax error in the crop calculation; it was corrected. `cmake --build build -j2` now passes. The
+startup window was not visually checked.
+
+## Session 228 — startup logo
+
+Added the bundled logo to the startup window header, to the left of the Workbench title. It sits in
+a small rounded surface tile and scales smoothly while preserving the source image's aspect ratio.
+No build or UI check was run in this session.
+
+## Session 227 — smooth scroll detection and application logo
+
+**Reported:** touchpad navigation feels less smooth on Windows than on Linux, and the application
+needs the supplied `docs/images/logo.png` as its icon.
+
+**Input finding:** `Viewport::wheelEvent()` only used its smooth gesture path when Preferences was
+set to Touchpad. In the default Mouse setting, pixel-only wheel events were ignored. This can drop
+Windows precision touchpad motion when Qt reports `pixelDelta()` without an angle delta.
+
+**Changes:**
+
+- Pixel-delta wheel events now use the smooth gesture path automatically. The Touchpad preference
+  continues to enable that path for devices which report fine motion through `angleDelta()` only.
+  Existing camera orbit, pan and zoom speeds still scale the corresponding actions.
+- Bundled `docs/images/logo.png` as a Qt resource and set it as the application/window icon.
+
+**Verified:** not run in this session. Windows hardware behavior remains to be confirmed on the
+reported laptop.
+
 ## Session 226 — the wood shader fits inside an MSVC literal
 
 **Reported:** the `windows` CI job failed with `MeshRenderer.cpp(452): error C2026: string too
