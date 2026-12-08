@@ -30,6 +30,16 @@ for (what is signed, who approves each request, how to verify a download, and th
 key out of this repository). It states plainly that the builds are unsigned until the application is
 accepted.
 
+**Signing wiring:** the `installer` job now signs through SignPath Foundation — it uploads
+`workbench.exe`, has it signed, copies the signed file back before CPack so both the installer and
+the portable zip carry it, then signs the NSIS installer and fails the job when the signature is
+missing or invalid. All six signing steps are conditional on `vars.SIGNPATH_ORGANIZATION_ID`, so the job
+behaves exactly as before until the dashboard exists and the values listed in `docs/CODE_SIGNING.md`
+are set. What cannot be done from a session: the application itself (real name, email, code of
+conduct, MFA), the dashboard configuration, and the two approvals each signed release needs. The
+workflow parses (checked with `js-yaml`); its steps were not run, since this machine has no Windows
+runner and no SignPath account.
+
 **Verified:** documentation only, no code changed and no build or test run this session. The signing
 facts come from Microsoft's code-signing and distribution-status pages, SignPath's terms and
 SignPath's GitHub integration documentation, all read on 8 December 2026.

@@ -231,6 +231,11 @@ registered company in an eligible country.
 **Where.** `.github/workflows/ci.yml` (`installer` job), `docs/RELEASING.md`. The policy statement
 the application asks for is already written: `docs/CODE_SIGNING.md`.
 
+**State.** The workflow is wired and inert: it uploads `workbench.exe`, has it signed, copies the
+signed file back before CPack, then signs and verifies the installer, with every step conditional on
+`vars.SIGNPATH_ORGANIZATION_ID`. What remains is the application, the dashboard setup, the repository
+values and a first approved release.
+
 **Verify.** `signtool verify /pa /v` on the built installer in the job, and a download that no longer
 shows the warning — the second half can only be checked by hand over the following releases, since
 reputation builds slowly.
