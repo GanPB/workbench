@@ -6256,18 +6256,104 @@ void addFaceReportsOnlyWhatItAdds()
           "the plate is built");
     check(document.extrudeFace(0, 2.0) >= 0, "the box is built");
 
-    const std::size_t facesBefore = document.mesh().faceCount();
-    const double areaBefore = area(document);
+    // A shape drawn in the plane of a face it merely touches makes the split
+    // path run over geometry it cannot change. The contract is the same one the
+    // rectangle tool reads: success means the model changed (or the shape was
+    // already a face), never that a shape was quietly left out.
+    const auto reportsWhatItChanged = [&document](const std::vector<wb::Vec3>& polygon,
+                                                 const char* what) {
+        const std::size_t facesBefore = document.mesh().faceCount();
+        const double areaBefore = area(document);
+        const bool added = document.addFace(polygon);
+        const bool changed =
+            static_cast<std::size_t>(document.mesh().faceCount()) != facesBefore ||
+            std::abs(area(document) - areaBefore) > 1e-9;
+        check(added == changed, std::string(what) + " reports exactly what it changed");
+        return changed;
+    };
 
     // In the wall's plane and above the box: it shares the box's top edge with
     // the wall but covers none of it.
-    const bool added = document.addFace({wb::Vec3(0.0, 0.0, 2.0), wb::Vec3(6.0, 0.0, 2.0),
-                                         wb::Vec3(6.0, 0.0, 4.0), wb::Vec3(0.0, 0.0, 4.0)});
-    const bool changed =
-        static_cast<std::size_t>(document.mesh().faceCount()) != facesBefore ||
-        std::abs(area(document) - areaBefore) > 1e-9;
-    check(added == changed, "addFace reports exactly what it changed");
+    reportsWhatItChanged({wb::Vec3(0.0, 0.0, 2.0), wb::Vec3(6.0, 0.0, 2.0),
+                          wb::Vec3(6.0, 0.0, 4.0), wb::Vec3(0.0, 0.0, 4.0)},
+                         "a shape above the box");
     checkValid(document, "after adding a shape beside a face");
+
+    // Beside the wall, sharing one of its vertical edges and none of its area.
+    // That edge already carries the wall and the box's side, so a third face on
+    // it cannot be added; the refusal has to be reported as one.
+    reportsWhatItChanged({wb::Vec3(4.0, 0.0, 0.0), wb::Vec3(6.0, 0.0, 0.0),
+                          wb::Vec3(6.0, 0.0, 2.0), wb::Vec3(4.0, 0.0, 2.0)},
+                         "a shape sharing an edge with the wall");
+    checkValid(document, "after adding a shape on the wall's edge");
+
+    // Crossing the wall's top edge. Creating that shape is roadmap item 5;
+    // reporting which of the two happened is this item, and it must hold here.
+    reportsWhatItChanged({wb::Vec3(0.0, 0.0, 1.0), wb::Vec3(6.0, 0.0, 1.0),
+                          wb::Vec3(6.0, 0.0, 3.0), wb::Vec3(0.0, 0.0, 3.0)},
+                         "a shape crossing the wall's edge");
+    checkValid(document, "after a shape crossing a face's edge");
+}
+
+/// Two segments eyedropped to the same length come out exactly equal. A picked
+/// endpoint that inference left free lands on a whole millimetre of the
+/// project's drawing unit, so a run of equal walls does not drift by a hair per
+/// segment; a point snapped to real geometry is never moved, and a typed length
+/// is never rounded either.
+void eyeballedLengthsLandOnWholeMillimetres()
+{
+    // Lines drawn on open ground are loose edges, not mesh geometry, so their
+    // lengths are read where they live.
+    const auto segmentLengths = [](const wb::Document& document) {
+        std::vector<double> lengths;
+        for (const wb::Segment& segment : document.looseEdges())
+            lengths.push_back(glm::length(segment.b - segment.a));
+        return lengths;
+    };
+
+    wb::Document document;
+    Camera camera = testCamera();
+    const auto commitLine = [&](bool rounds, const wb::Vec3& from, const wb::Vec3& to) {
+        wb::LineTool line(document);
+        line.setLengthRounding(rounds);
+        line.activate();
+        line.click(queryAt(camera, document, from, 4.0));
+        line.click(queryAt(camera, document, to, 4.0));
+    };
+
+    // Off, which is how the tool starts: the endpoint stays exactly where the
+    // cursor put it, so drawing by feel is unchanged.
+    commitLine(false, wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(0.03097, 0.0, 0.0));
+    const std::vector<double> untrimmed = segmentLengths(document);
+    check(untrimmed.size() == 1 && near(untrimmed.front(), 0.03097, 1e-6),
+          "with rounding off the picked length is left as drawn, got " +
+              std::to_string(untrimmed.empty() ? 0.0 : untrimmed.front()));
+
+    // On: two segments eyedropped to the same length come out identical.
+    commitLine(true, wb::Vec3(0.2, 0.0, 0.0), wb::Vec3(0.23122, 0.0, 0.0));
+    commitLine(true, wb::Vec3(0.4, 0.0, 0.0), wb::Vec3(0.43097, 0.0, 0.0));
+    int atThirtyOne = 0;
+    for (double length : segmentLengths(document))
+        if (near(length, 0.031, 1e-9)) ++atThirtyOne;
+    check(atThirtyOne == 2, "both eyeballed segments are exactly 31 mm, got " +
+                                std::to_string(atThirtyOne));
+    checkValid(document, "after three drawn segments");
+
+    // A line drawn to a point the user placed keeps the point's exact position:
+    // rounding may never move geometry that is already there.
+    wb::Document placed;
+    check(placed.addPoint(wb::Vec3(1.031234, 0.0, 0.0)) >= 0, "the point is placed");
+    wb::LineTool toPoint(placed);
+    toPoint.setLengthRounding(true);
+    toPoint.activate();
+    toPoint.click(queryAt(camera, placed, wb::Vec3(0.0, 0.0, 0.0), 4.0));
+    toPoint.click(queryAt(camera, placed, wb::Vec3(1.031234, 0.0, 0.0), 6.0));
+
+    const std::vector<double> snapped = segmentLengths(placed);
+    check(snapped.size() == 1 && near(snapped.front(), 1.031234, 1e-9),
+          "a line to a placed point keeps its exact length, got " +
+              std::to_string(snapped.empty() ? 0.0 : snapped.front()));
+    checkValid(placed, "after a line to a placed point");
 }
 
 /// A small face is picked by its middle. Its own corners and edges used to take
@@ -6693,6 +6779,7 @@ int main()
     rectangleFromASharedCornerStaysOnTheFace();
     rectangleStartedFromAHoveredFaceStaysOnIt();
     addFaceReportsOnlyWhatItAdds();
+    eyeballedLengthsLandOnWholeMillimetres();
     aSmallFaceIsPickedByItsMiddle();
     aThinFaceIsPickedByItsMiddle();
     linesCutEveryStackedWallBand();

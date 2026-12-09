@@ -684,8 +684,25 @@ int main(int argc, char** argv)
         const double mouseStart = canvas->camera().distance();
         wheel(QPoint(0, 40), QPoint(0, 0));
         check(sameDistance(mouseStart), "a mouse ignores a scroll that only comes in pixels");
+        // The direction matters, not just that the distance moved: a sign
+        // flipped anywhere in the chain would still "zoom", the wrong way.
         wheel(QPoint(0, 0), QPoint(0, 120));
-        check(!sameDistance(mouseStart), "a mouse's wheel notch zooms");
+        const double afterNotchUp = canvas->camera().distance();
+        check(afterNotchUp < mouseStart, "a wheel notch up zooms in");
+        wheel(QPoint(0, 0), QPoint(0, -120));
+        check(canvas->camera().distance() > afterNotchUp, "a wheel notch down zooms out");
+
+        // A whole notch zooms even with Touchpad selected: the wheel is a
+        // mouse, and someone who uses both a pad and a mouse leaves that
+        // preference set for the pad. Read as a swipe there, the wheel orbited
+        // or panned instead of zooming.
+        canvas->setPointerDevice(Viewport::PointerDevice::Touchpad);
+        canvas->setSwipeAction(Viewport::SwipeAction::Orbit);
+        canvas->camera().setDistance(10.0);
+        wheel(QPoint(0, 0), QPoint(0, 120));
+        check(canvas->camera().distance() < 10.0,
+              "a wheel notch zooms even with the Touchpad device selected");
+        canvas->setPointerDevice(Viewport::PointerDevice::Mouse);
 
         // A Windows precision touchpad reports no pixel delta at all: its
         // scroll arrives as a stream of single-unit angle deltas, where a
@@ -710,6 +727,42 @@ int main(int argc, char** argv)
         canvas->camera().setDistance(10.0);
         wheel(QPoint(0, 0), QPoint(0, 1), Qt::ControlModifier);
         check(!sameDistance(10.0), "Ctrl + a fine angle stream zooms");
+
+        // A stream with no pixels is read at one angle unit to the pixel: the
+        // rate the pixel path uses, so a Windows swipe moves the view as far as
+        // the same travel does on a platform that reports pixels. Reading it at
+        // forty pixels to the notch made every sample a third of a pixel, which
+        // a swipe shrugged off when it orbited and did not when it panned or
+        // zoomed.
+        const auto swipeOver = [&wheel](Qt::KeyboardModifiers mods, bool inPixels) {
+            for (int i = 0; i < 30; ++i)
+                wheel(inPixels ? QPoint(0, 30) : QPoint(0, 0),
+                      inPixels ? QPoint(0, 0) : QPoint(0, 30), mods);
+        };
+        const auto panOver = [canvas, &swipeOver](bool inPixels) {
+            const glm::dvec3 before = canvas->camera().target();
+            swipeOver(Qt::ShiftModifier, inPixels);
+            return glm::distance(canvas->camera().target(), before);
+        };
+        const auto zoomOver = [canvas, &swipeOver](bool inPixels) {
+            canvas->camera().setTarget(glm::dvec3(0.0));
+            canvas->camera().setDistance(10.0);
+            swipeOver(Qt::ControlModifier, inPixels);
+            return canvas->camera().distance();
+        };
+
+        const double finePan = panOver(false);
+        const double pixelPan = panOver(true);
+        check(finePan > 0.0 && std::abs(finePan - pixelPan) <= 1e-9 * pixelPan,
+              "a pixel-less swipe pans as far as the same travel in pixels");
+
+        const double fineZoom = zoomOver(false);
+        const double pixelZoom = zoomOver(true);
+        check(std::abs(fineZoom - pixelZoom) <= 1e-9 * pixelZoom,
+              "a pixel-less swipe zooms as far as the same travel in pixels");
+
+        canvas->camera().setTarget(glm::dvec3(0.0));
+        canvas->camera().setDistance(10.0);
 
         // A touchpad's unmodified swipe does what Preferences says. Orbit is the
         // default: it turns the view and leaves the distance alone.
@@ -808,6 +861,15 @@ int main(int argc, char** argv)
             swipe->setCurrentIndex(swipe->findData(QStringLiteral("pan")));
             check(pointerDialog.settings().swipe == QStringLiteral("pan"),
                   "choosing Pan is what the dialog returns");
+
+            auto* rounding = pointerDialog.findChild<QCheckBox*>(QStringLiteral("lengthRounding"));
+            check(rounding != nullptr, "the drawing page offers length rounding");
+            if (rounding) {
+                check(!rounding->isChecked(), "length rounding starts off");
+                rounding->setChecked(true);
+                check(pointerDialog.settings().lengthRounding,
+                      "choosing length rounding is what the dialog returns");
+            }
         }
     }
 

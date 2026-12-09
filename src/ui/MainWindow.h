@@ -75,6 +75,9 @@ private slots:
     void openDocument();
     bool saveDocument();
     bool saveDocumentAs();
+    /// Writes the model out as STL or OBJ. Export only: there is no importer,
+    /// so the project stays the document.
+    void exportGeometry();
     void makeGroup();
     void makeComponent();
     void resetView();
@@ -205,6 +208,7 @@ private:
     QAction* openAct_ = nullptr;
     QAction* saveAct_ = nullptr;
     QAction* saveAsAct_ = nullptr;
+    QAction* exportAct_ = nullptr;
     QAction* undoAct_ = nullptr;
     QAction* redoAct_ = nullptr;
     QAction* exitAct_ = nullptr;

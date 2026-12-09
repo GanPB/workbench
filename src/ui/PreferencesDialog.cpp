@@ -158,7 +158,8 @@ PreferencesDialog::PreferencesDialog(const Settings& current, QWidget* parent)
     if (chosenPointer >= 0) pointer_->setCurrentIndex(chosenPointer);
     pointer_->setObjectName(QStringLiteral("pointerDevice"));
     pointer_->setToolTip(tr("A touchpad sends smooth scrolling instead of wheel notches, so it "
-                            "is read at a gentler rate."));
+                            "is read at a gentler rate.\n"
+                            "A whole wheel notch always zooms, whatever is chosen here."));
     pointerForm->addRow(tr("Device:"), pointer_);
 
     // What the pad's base gesture does. Shift and Ctrl each take one of the two
@@ -187,6 +188,22 @@ PreferencesDialog::PreferencesDialog(const Settings& current, QWidget* parent)
     showSwipe(pointer_->currentIndex());
     connect(pointer_, &QComboBox::currentIndexChanged, this, showSwipe);
 
+    // A drawing rule rather than a pointer one: the line tool places a point
+    // picked by eye, and two such points drawn to the same length rarely land
+    // on the same millimetre. Turning this on makes repeated lengths identical;
+    // geometry the user snapped to is never moved either way.
+    auto* drawingBox = new QGroupBox(tr("Drawing"), cameraTab);
+    auto* drawingLayout = new QVBoxLayout(drawingBox);
+    lengthRounding_ = new QCheckBox(tr("Round picked line lengths to whole millimetres"),
+                                    drawingBox);
+    lengthRounding_->setChecked(current.lengthRounding);
+    lengthRounding_->setObjectName(QStringLiteral("lengthRounding"));
+    lengthRounding_->setToolTip(
+        tr("Two segments drawn to the same length by eye then come out identical.\n"
+           "A point snapped to a vertex, edge or guide keeps its exact position either\n"
+           "way, and a typed length is never rounded."));
+    drawingLayout->addWidget(lengthRounding_);
+
     auto* cameraNote = new QLabel(
         tr("Middle-drag orbits, Shift + middle-drag pans and the wheel zooms. These speeds "
            "scale each gesture; they do not change which gesture does what."),
@@ -194,6 +211,7 @@ PreferencesDialog::PreferencesDialog(const Settings& current, QWidget* parent)
     cameraNote->setWordWrap(true);
     cameraLayout->addWidget(cameraBox);
     cameraLayout->addWidget(pointerBox);
+    cameraLayout->addWidget(drawingBox);
     cameraLayout->addWidget(cameraNote);
     cameraLayout->addStretch(1);
 
@@ -423,6 +441,7 @@ void PreferencesDialog::restoreDefaults()
     cursorDot_->setChecked(false);
     if (pointer_) pointer_->setCurrentIndex(0);
     if (swipe_) swipe_->setCurrentIndex(0);
+    if (lengthRounding_) lengthRounding_->setChecked(false);
     if (cues_) cues_->setCurrentIndex(0);
     if (theme_) theme_->setCurrentIndex(theme_->findData(themeKey(kDefaultThemeChoice)));
     if (chromeTranslucency_) chromeTranslucency_->setValue(kDefaultChromeTranslucency);
@@ -458,6 +477,7 @@ PreferencesDialog::Settings PreferencesDialog::settings() const
                                                     : kDefaultChromeTranslucency;
     chosen.theme = theme_ ? themeKey(themeChoiceFromKey(theme_->currentData().toString()))
                           : themeKey(kDefaultThemeChoice);
+    chosen.lengthRounding = lengthRounding_ && lengthRounding_->isChecked();
     chosen.pointer = pointer_ && !pointer_->currentData().toString().isEmpty()
                          ? pointer_->currentData().toString()
                          : QStringLiteral("mouse");

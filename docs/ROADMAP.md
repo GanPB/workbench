@@ -5,7 +5,8 @@ what it cost; this file records what is planned, in what order, and how each ite
 
 **How to use it.** Take the first unchecked item. Move it to `docs/STATUS.md` when it lands and
 delete it here; if it changes shape, edit it here first so the next session inherits the reasoning,
-not just the title.
+not just the title. A landed item is deleted rather than renumbered, so the numbers left below keep
+the meaning they had in `docs/STATUS.md`.
 
 **The ordering rule.** Correctness and the feedback loop come before content. Anything that puts
 more of a user's work into our own files (the save format, export) needs the durability to match
@@ -13,105 +14,20 @@ before it ships.
 
 | # | Task | Kind | Effort |
 |---|---|---|---|
-| 1 | Atomic document saves | correctness | S |
-| 2 | A screenshot check for the shell | feedback loop | M |
-| 3 | A large-model performance guard | feedback loop | S |
-| 4 | `Document::addFace` reports faces it did not add | correctness | M |
 | 5 | A rectangle that crosses its face's edge is refused | kernel | L |
-| 6 | Export STL and OBJ | product | S |
-| 7 | Register the `.wb` file type | packaging | S |
 | 8 | Dimensions as model entities | product | M |
 | 9 | Section planes | product | M |
 | 10 | Sign the Windows builds | distribution | S–M |
-| 11 | Publish checksums with each release | distribution | S |
 | 12 | Component instancing | product decision | L |
 | 13 | Undo deltas and picking acceleration | performance | L |
-| 14 | Raster assets at the display's pixel ratio | polish | S |
-
----
-
-## 1. Atomic document saves — P0
-
-**Why.** `saveDocumentFile` opens the target with `std::ios::trunc`, so from the first byte written
-until the last, the only copy of the document is incomplete. Auto-save writes to the live file every
-few minutes by default, which puts that window on a timer rather than on a deliberate Save.
-`MainWindow::keepPreviousVersion` copies the file to `.bak` before an auto-save, so a corrupted
-write is survivable — but manual saves make no backup, and nothing in the File menu reaches the one
-that exists.
-
-**What.** Write to `path + ".tmp"` in the same directory, then rename over `path`. On NTFS and POSIX
-alike that is an atomic replace, and the truncation window disappears. Keep the `.bak` copy on
-auto-save; consider taking it on manual saves too, or (better) offer `File > Recover Previous
-Version…` so the copy that already exists can be found without a file manager.
-
-**Where.** `src/io/document_io.cpp` (`saveDocumentFile`), `tests/io_test.cpp`,
-`src/ui/MainWindow.cpp` (`saveCurrent`, `autoSave`, `keepPreviousVersion`).
-
-**Verify.** `io_test`: saving over an existing file leaves the old content intact when the write
-fails part-way (inject a failure or write to a directory made read-only), and the document reloads
-byte-identically afterwards. No Qt needed for the first half.
-
----
-
-## 2. A screenshot check for the shell — P0
-
-**Why.** The most repeated sentence in `docs/STATUS.md` is some form of "not judged on a display". The
-startup logo is the proof: it was misaligned for three sessions of code review and only showed up
-when it was rendered (session 231). Every UI change currently ships unseen.
-
-**What.** A check that renders the shell offscreen and writes PNGs: the start window, the main window
-with a small document, the properties and collections panels, a preferences page. Compare against
-stored goldens (a tolerance of a few levels per channel, since antialiasing shifts between Qt
-versions), or — as a first step, if goldens prove noisy — just keep the PNGs as CI artifacts so a
-human can look. `ui_test` already builds both windows and calls `QWidget::grab()`; a temporary
-version of this produced the startup-tile measurement in session 231.
-
-**Where.** New `tests/screenshot_check.cpp` (or a section of `tests/ui_test.cpp`), `CMakeLists.txt`,
-`.github/workflows/ci.yml` (`upload-artifact`).
-
-**Verify.** The check fails when a golden differs and passes on a no-op change. Seed the goldens from
-a run that was actually looked at.
-
----
-
-## 3. A large-model performance guard — P0
-
-**Why.** `perf_test` adds faces to a bare grid, which is the cheapest case there is. Picking still
-scans every face and undo keeps one deep copy of the whole model per edit, so both costs are linear
-in the model and neither is measured at a size a user would notice.
-
-**What.** A scene of a few thousand faces (a grid of boxes is enough), with ceilings on: adding one
-face, picking one face, one undo step, and one push/pull. Print the numbers, as `perf_test` already
-does, so a trend is visible in CI logs. Keep the ceilings loose — this is a tripwire, not a target.
-
-**Where.** `tests/perf_test.cpp`.
-
-**Verify.** The suite fails if any of the four doubles. Record the first numbers in `docs/STATUS.md` so
-the next session has a baseline.
-
----
-
-## 4. `Document::addFace` reports faces it did not add — P0
-
-**Why.** Recorded as still open in sessions 214 and 216: a rectangle lying in a wall's plane above a
-box is reported as added while the face count and total area stay the same, and the split path
-accepts a face it only touches along an edge. That is what hid a missing face from the rectangle
-tool and sent a user into a hole.
-
-**What.** Make `addFace` honest: it returns true only when the model gained a face (or an existing
-one genuinely covers the patch), and the split path refuses an edge-only contact.
-
-**Where.** `src/model/document.cpp` (`addFace`, `splitFaceByPolygon`), `tests/tools_test.cpp`.
-
-**Verify.** A tool test for the wall-plane rectangle: the call reports failure, or the face exists
-afterwards. Assert the face count and total area, not just the return value.
 
 ---
 
 ## 5. A rectangle that crosses its face's edge is refused — P1
 
-**Why.** Session 213 made the refusal honest, but the shape is still not created. Drawing a
-rectangle past the edge of the face it started on is an ordinary modelling move.
+**Why.** Session 213 made the refusal honest and session 236 widened the test for it, but the shape
+is still not created. Drawing a rectangle past the edge of the face it started on is an ordinary
+modelling move: today `addFace` says so and leaves the model alone.
 
 **What.** Split the face along the crossing edge and add the outside part, which is `mergeCoplanar`
 plus `splitFaceByPolygon` work in the kernel.
@@ -119,46 +35,9 @@ plus `splitFaceByPolygon` work in the kernel.
 **Where.** `src/kernel/mesh.cpp`, `src/model/document.cpp`, `src/tools/tools.cpp`
 (`RectangleTool`).
 
-**Verify.** `tools_test`: a rectangle half on a face and half off it produces two coplanar faces
-whose areas add up, and `validate` stays clean.
-
----
-
-## 6. Export STL and OBJ — P1
-
-**Why.** Today geometry cannot leave Workbench except as a screenshot. For a tool whose whole loop is
-draw → extrude, exporting for a 3D printer or another program is the payoff, and it is the cheapest
-real feature on this list: `wb::triangulate()` already hands back triangles.
-
-**What.** `File > Export…` with STL (binary) and OBJ. Export the whole model, in metres, with the
-option to export only the selection later. Export-only keeps the project clear of the "not a
-parametric CAD system" line — no importer.
-
-**Where.** New `src/io/export_mesh.h/.cpp` (Qt-free, stream-based like `document_io`),
-`src/ui/MainWindow.cpp`, `tests/io_test.cpp`.
-
-**Verify.** `io_test` writes a two-face model to STL and OBJ, parses the bytes back, and checks the
-triangle count and that the bounding box matches `Document::bounds`. A round trip through a
-throwaway parser is enough; no external library.
-
----
-
-## 7. Register the `.wb` file type — P1
-
-**Why.** `startupProject()` already opens a path handed to it on the command line, and the Linux
-desktop entry exists, but nothing tells either operating system that a `.wb` file belongs to us. So
-double-clicking a project does nothing, which reads as "unfinished" more loudly than a missing tool.
-
-**What.** A MIME definition (`application/x-workbench`) installed on Linux with `MimeType=` added to
-the desktop entry and `Exec=workbench %f`; on Windows, registry keys in the NSIS installer (ProgID,
-`.wb` extension, default icon from the exe) with the uninstaller removing them.
-
-**Where.** New `resources/linux/workbench.xml`, `resources/linux/workbench.desktop`, `CMakeLists.txt`
-(install rules and `CPACK_NSIS_*`), `docs/USER_GUIDE.md`.
-
-**Verify.** On Linux: `xdg-mime query default application/x-workbench` after `cmake --install`.
-On Windows: right-click a `.wb` file and check the Open With entry, then uninstall and check it is
-gone.
+**Verify.** `tools_test`'s `addFaceReportsOnlyWhatItAdds` already feeds the crossing shape and checks
+that refusal is reported as refusal; the new case asserts the call succeeds, the two coplanar faces'
+areas add up, and `validate` stays clean.
 
 ---
 
@@ -243,20 +122,6 @@ reputation builds slowly.
 
 ---
 
-## 11. Publish checksums with each release — P1
-
-**Why.** Until the binaries are signed, a checksum file is the only thing a cautious user can check,
-and it costs one line in the release job. `docs/RELEASING.md` names the gap.
-
-**What.** `sha256sum` every artefact into `SHA256SUMS.txt` and upload it beside them; link it from
-the README next to the download links.
-
-**Where.** `.github/workflows/ci.yml` (`release` job), `README.md`.
-
-**Verify.** The file is in the Release, and its hashes match the downloaded artefacts.
-
----
-
 ## 12. Component instancing — decision, not a task
 
 **Why.** `Component` is currently an alias for `Group` (`src/model/document.h`), and
@@ -280,20 +145,8 @@ bite once a model has a few thousand faces.
 **What.** Per-command undo deltas (the command already knows what it changed), and a picking
 acceleration structure (uniform grid or BVH over faces).
 
-**Verify.** The ceilings from task 3, tightened once the work lands.
-
----
-
-## 14. Raster assets at the display's pixel ratio — polish
-
-**Why.** The startup tile renders a 46 px pixmap into a 58 px label at a device pixel ratio of 1, so
-on a scaled display Qt upscales it and the mark softens. The window icons and cursor bitmaps are in
-the same position.
-
-**What.** Render each raster asset at `devicePixelRatio` (and rebuild on `screenChanged`), or use the
-vector source where one exists.
-
-**Verify.** A screenshot check (task 2) run at a device pixel ratio of 2.
+**Verify.** The ceilings from task 3, tightened once the work lands. `perf_test` now measures the
+four costs on a 1,020-face model (session 235), so there is a baseline to tighten against.
 
 ---
 

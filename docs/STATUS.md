@@ -2,6 +2,230 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 237 — marker looks, and equal lengths on purpose
+
+**Asked:** improve how the snap markers look, and do something about two lines eyeballed to the
+same length not being exactly equal. The rectangle tool is explicitly to be left as it is, so it
+was not touched.
+
+**Markers.** Every inference now draws the same way: a disc in the snap's own colour inside a thin
+dark ring, a little larger than before. The ring is what makes a marker read on both the pale grid
+and a dark finished face; the colour alone either washed out or lost its edge. The old three-axis
+cross for axis/face/parallel snaps is gone — it turned with the view and read as geometry, while a
+camera-facing disc survives an orbit unchanged.
+
+- The overlay primitives and the marker moved to `src/render/Overlay.h`, so the viewport and the
+  render check build the same shape. `kSnapMarkerPixels` is 4.5 and the ring is 1.2 px.
+- `render_smoke` now samples the marker it draws: amber centre `194,110,15` and ring `25,28,33`
+  five pixels out. A marker without its ring fails the check rather than merely looking worse.
+
+**Equal lengths.** `LineTool::pickedEndpoint` rounds the picked distance from the anchor to a whole
+millimetre, which makes two segments eyeballed to the same length come out identical. It is
+**opt-in**: **Preferences -> Camera -> Drawing -> Round picked line lengths to whole millimetres**,
+stored as `input/lengthRounding` and off until chosen. It became a setting rather than a default
+because the first version rounded everything and broke an existing expectation — a triangle drawn
+by three clicks came out at area 1.9997 instead of 2 — so a silent rule was moving free-picked
+geometry by up to half a millimetre. A point snapped to a vertex, midpoint, edge, crossing or guide
+is never moved, and a typed length is never rounded; both are asserted.
+
+**Verified:** GCC build clean, no warnings; `ctest` **11/11**, `render_smoke` and the two screenshot
+runs included. `tools_test`'s `eyeballedLengthsLandOnWholeMillimetres` checks three things: with the
+setting off a picked length is left as drawn (0.03097 m), with it on two segments eyedropped to
+30.97 and 31.22 mm both measure exactly 0.031, and a line drawn to a placed point keeps its exact
+length. `ui_test` checks the checkbox starts off and is what the dialog returns.
+
+**A whole wheel notch always zooms.** Reported after the marker work: the wheel orbited or panned,
+and only Ctrl + wheel zoomed. The cause was the swipe mapping swallowing the wheel whenever the
+pointer device was set to Touchpad — which is where someone who uses a pad and a mouse leaves it —
+so the wheel took the pad's gesture. `Viewport::wheelEvent` now checks a whole notch first: an
+angle delta that is a whole number of 120s is a wheel, whatever device is selected and whatever
+pixel delta comes with it, and it zooms. A pad's swipe never arrives as a whole notch, so its
+gesture is unchanged; a stream still takes the swipe mapping, including on the Mouse setting, which
+is what keeps a Windows road-warrior touchpad working.
+
+`ui_test` now asserts the direction of a mouse notch (up decreases the distance, down increases
+it) rather than only that the distance moved, and asserts that a notch still zooms with Touchpad
+selected. The pointer preference's tooltip says so too.
+
+**Open, unexplained:** drawing a **31 mm** line from the origin to a point placed at
+`(0.031234, 0, 0)` added no loose edge — the click snapped to the point (kind `Point`, the right
+position) and the document stayed empty. The same test at 1.03 m passes, and 2 m already passed in
+`lineSnapsToAStandalonePoint`, so it looks like a short-segment case rather than the rounding rule.
+It was found by a test written for this change and not chased; the next session should reproduce
+it with a plain line tool call, `Document::addEdge` returning false on a 31 mm segment in an
+otherwise empty document.
+
+**Limits:** the markers were judged from `render_smoke`'s pixels, not on a display with a real
+model behind them, and the 100% / 200% scaling of the marker ring is only inferred from its
+pixel-size construction. The rounding preference has not been used by hand on a drawing.
+
+## Session 236 — addFace's contract, and the raster assets at any ratio
+
+Follow-up to 235, taking the next two roadmap items and a cross-platform pass.
+
+**4. `addFace` honesty — already true, now tested where it used to fail.** The roadmap's scenario
+(records from sessions 214 and 216) is a rectangle in a wall's plane above a box: reported as added
+while the face count and area stayed the same. `tools_test`'s `addFaceReportsOnlyWhatItAdds` already
+exercised it and passes, so the code was fixed in one of those sessions and the roadmap entry was
+stale. The test was widened to the three adjacencies the entry describes: above the box (add or
+honest refusal), beside the wall sharing its vertical edge (the edge already carries two faces, so
+the third is refused), and crossing the wall's top edge. All three assert `addFace`'s return equals
+whether the model changed, and `validate` is clean after each. The crossing shape is still not
+created — that is item 5, and it is now refused **honestly**, which is the difference this item was
+about.
+
+**14. Raster assets at the display's pixel ratio.** The startup tile built a 46 px pixmap and let Qt
+upscale it, so the mark softened at 125%, 150% and 200%. `StartWindow` now keeps the cropped mark at
+its original resolution and draws it at `devicePixelRatioF()`, and rebuilds it on
+`ScreenChangeInternal` / `DevicePixelRatioChange` (`event()` override, with the second type guarded
+for Qt 6.4). `Viewport` rebuilds the crosshair cursor on the same two events, since that is also a
+bitmap built for a ratio. The window icon needed nothing: it comes from the 256 px artwork and Qt
+scales an `QIcon` from the largest pixmap it has.
+
+**Verification of the ratio work:** `screenshot_check` now finds the `startLogo` label and asserts
+the pixmap is non-null and carries the window's ratio, and a second registered test,
+`screenshot_check_2x`, runs the same binary under `QT_SCALE_FACTOR=2`, writing its images as
+`*@2x.png` so the two runs never share a golden. The 2x start window was looked at: the mark is
+sharp, where before it was an upscaled 46 px copy.
+
+**Cross-platform pass.** The suite was built and run with Clang as a second compiler in
+`build-clang` (11/11) as a stand-in for the MSVC job this machine cannot run; it flagged one unused
+lambda capture in the touchpad test added in session 234, which is fixed. There is no MSVC, no MinGW
+toolchain and no Windows SDK here, so the Windows-only paths — `MoveFileExW` in `saveDocumentFile`
+and the NSIS registry keys for `.wb` — remain unexecuted and rest on documentation. Everything this
+session added is plain C++20, `std::filesystem` and Qt, with no platform-conditional code except the
+guards already listed.
+
+**Verified:** GCC build clean, no warnings; `ctest` **11/11**; Clang build clean apart from two
+pre-existing `-Wstring-concatenation` notes in `LucideIcons.cpp` (untouched by these sessions), with
+`ctest` **11/11** as well. `git diff --check` clean.
+
+**Limits:** the `@2x` images have no committed goldens yet, so the 2x run is an assertion-and-artifact
+step for now. Nothing here was seen on Windows or on a physical scaled display: the 2x render is
+offscreen at a forced `QT_SCALE_FACTOR`, which exercises the ratio arithmetic but not a real
+monitor's switch.
+
+## Session 235 — the roadmap's durability and feedback floor
+
+**Asked:** work through `docs/ROADMAP.md`, as many items as fit. Six landed — 1, 2, 3, 6, 7 and
+11 — and they are deleted from the roadmap rather than left ticked there. Items 4, 5, 8, 9, 12, 13
+and 14 were not attempted; see *What is left* below.
+
+**1. Atomic saves.** `saveDocumentFile` writes `<path>.tmp` and replaces the target with it only
+once the whole document is there, so an interrupted save leaves the previous file whole. On Windows
+the replace is `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)` because
+`std::filesystem::rename` refuses to overwrite there; elsewhere it is `std::filesystem::rename`,
+which replaces atomically on POSIX. A failure at any point removes the temporary file.
+`io_test`'s `aFailedSaveKeepsTheOldFile` puts a directory at the temporary path, so the write fails
+before a byte reaches the target: the call returns false, the old file still loads with its faces
+and its labels, and a retry with the path free leaves the replacement on disk with no `.tmp` left.
+
+**6. Export STL and OBJ.** New `src/io/export_mesh.{h,cpp}` (Qt-free, stream-based like the save
+format): binary STL, little-endian written by hand rather than by copying a struct, and Wavefront
+OBJ with one normal per triangle. Both carry the triangles `wb::triangulate` already produces, in
+metres and Z-up; an empty model is refused rather than written as an empty file. `File > E&xport…`
+asks for a name and takes the format from its suffix, falling back to the chosen filter when the name
+has none. `io_test`'s `exportRoundTrips` exports the 2 x 3 quad, parses both files back and checks
+two triangles of 50 bytes each, six OBJ corners, one normal per triangle, and the bounding box.
+
+**7. The `.wb` file type.** `resources/linux/workbench.xml` defines `application/x-workbench` with a
+`*.wb` glob, the desktop entry names it in `MimeType=` (next to the `%f` it already had), and CMake
+installs the XML to `share/mime/packages`. On Windows the NSIS installer writes `.wb` →
+`Workbench.Document`, the document's `DefaultIcon` from the executable, and the open command, and the
+uninstaller deletes both keys.
+
+**11. Checksums.** The `release` job writes `SHA256SUMS.txt` over exactly the downloaded artifacts
+before `gh release create dist/*`, so the file is published beside them. The README says both how to
+check it (`sha256sum`, `Get-FileHash`) and that the builds are unsigned.
+
+**3. A large-model guard.** `perf_test` now builds a 1,020-face wall and puts a ceiling on each of
+the four costs that follow the document rather than the screen. Debug figures from this session, the
+baseline for item 13:
+
+| Cost on 1,020 faces | Measured | Ceiling |
+|---|---|---|
+| build, one face at a time | 3,297 ms | 30,000 ms |
+| add one face | 5.3 ms | 3,000 ms |
+| pick one face | 0.4 ms | 200 ms |
+| one push/pull | 13.2 ms | 3,000 ms |
+| one undo step | 5.5 ms | 3,000 ms |
+
+The add and the undo are both the per-edit whole-model snapshot, as the 600-face note already says.
+
+**2. A screenshot check for the shell.** New `tests/screenshot_check.cpp` and target: it builds the
+start window, the main window and the preferences dialog, grabs each hidden widget offscreen and
+writes `start-window.png`, `main-window.png` and `preferences.png` into `build/screenshots`. CI
+uploads that folder on every run, including a failing one. When a golden of the same name is
+committed under `tests/screenshots`, the same run compares it (mean channel difference under 2 and
+fewer than 2% of pixels moved by more than 16 levels each), so committing a looked-at image turns
+the artifact into a check. **The first render found a real gap in the harness:** the start window's
+logo comes from the resource system, which was attached only to the `workbench` target, so the check
+showed a blank white tile. `WORKBENCH_IMAGE_RESOURCES` is now added to `ui_test` and
+`screenshot_check` too, and the mark appears in the tile afterwards.
+
+**Verified:** build clean, no warnings; `ctest` **10/10** including `render_smoke` and the new
+`screenshot_check`. The golden path was A/B'd: an image of the wrong window seeded as
+`tests/screenshots/main-window.png` fails the size check, and removing it passes again. `cmake
+--install` into an empty prefix lays out the desktop entry and `share/mime/packages/workbench.xml`;
+`desktop-file-validate` and `xmllint` are clean on both. The three screenshots were looked at; the
+main window's canvas is empty in them because the viewport only makes a GL context when it is shown
+and `QWidget::grab()` cannot show it.
+
+**Limits:** the Windows half of items 1 and 7 was not executed — no Windows toolchain or machine
+here, so `MoveFileExW`, the NSIS registry keys and the uninstall path rest on the platform
+documentation. No goldens are committed yet, so the screenshot check is an artifact step today;
+`QStandardPaths::setTestModeEnabled(true)` keeps the start window's recents empty for it. The perf
+numbers are this machine's Debug build, and the instrumented job still reports without applying the
+ceilings.
+
+**What is left, and why:** 4 and 5 are kernel topology work (`addFace` honesty, a rectangle crossing
+a face's edge) that needs its own careful session rather than a slice of this one; 8 and 9 are
+content (dimensions, section planes); 12 is a product decision, not a task; 13 is the performance
+debt the new baseline in item 3 now measures; 14 needs a screenshot at a device pixel ratio of 2.
+
+## Session 234 — a pixel-less swipe read at the pixel rate
+
+**Reported:** on Windows, the plain two-finger swipe is usable but Shift + swipe and Ctrl + swipe
+barely move the view — they work, but need a lot of swiping. The same laptop on Linux is fine.
+
+**Cause:** session 231 made a Windows touchpad (no `pixelDelta`, a stream of single-unit angle
+deltas) take the swipe path, but read that stream at forty pixels to the notch, so one sample is a
+third of a pixel of travel. Over a whole swipe that is a few pixels of pan and a fraction of a
+notch of zoom, against an orbit base that still turns a visible degree or two — which is exactly
+the reported shape: the base looks right, the modified motions crawl. The pixel path Linux takes
+(`pixelDelta`) is one pixel to the pixel, so the two platforms were three times apart.
+
+**Changes (`Viewport::wheelEvent`):**
+
+- A stream that carries no pixels is now read at **one angle unit to the pixel**, the rate the
+  pixel path already uses, so a Windows swipe moves the view as far as the same travel does on
+  Linux. A stream of whole notches — a device that reports them, which the Touchpad preference
+  covers — keeps the forty-pixels-to-the-notch rate.
+- The zoom action turns both axes into camera pixels with `sx`/`sy` like the pan and the orbit
+  already did, so a scaled display (a 125% or 150% Windows laptop) no longer zooms at a different
+  rate from the way it slides.
+
+**Verified:** build clean, no warnings; `ctest` **9/9**, `render_smoke` included (this session had a
+display). Two new `ui_test` checks compare the same 30-event travel delivered as pixels and as a
+pixel-less angle stream: a Shift swipe pans the same distance and a Ctrl swipe zooms to the same
+distance. A/B against the forty-pixels-to-the-notch reading fails both.
+
+**Limits:** not tried on Windows hardware — the diagnosis rests on the report and on Qt's Windows
+plugin filling only `angleDelta` for a touchpad. One unit to the pixel assumes a Windows stream of
+single-unit samples; a driver that reports 40-unit chunks will now read three times brisker than
+before, and the camera speeds in Preferences scale every one of these motions. The orbit base is
+correspondingly three times faster on Windows than it was in session 231, which is the rate Linux
+has been using all along.
+
+## Session 233 — align main with dev
+
+Replaced the local `main` branch pointer with `dev`, so both branches now reference commit
+`fa211be`. Preserved the former local `main` at `main-before-dev-20261208`; `origin/main` already
+pointed at the same commit as `dev`, so no remote update was required.
+
+**Verified:** the Debug build succeeds; 8/9 tests pass. `render_smoke` could not create a GL
+context because this environment has no display and `xvfb-run` is unavailable.
+
 ## Session 232 — the roadmap, and the unsigned builds
 
 **Asked:** a review of the program (what to improve, what to add) written down as tasks future

@@ -20,6 +20,8 @@ bool loadDocument(Document& document, std::istream& in, std::string* error = nul
 /// File-path convenience wrappers around the two functions above. `path` is
 /// UTF-8, which is what QString::toStdString() produces; on Windows it is
 /// converted to a wide path so a document under an accented name opens.
+/// `saveDocumentFile` writes `<path>.tmp` and replaces the target with it, so an
+/// interrupted save leaves the previous document whole.
 bool saveDocumentFile(const Document& document, const std::string& path,
                       std::string* error = nullptr);
 bool loadDocumentFile(Document& document, const std::string& path,

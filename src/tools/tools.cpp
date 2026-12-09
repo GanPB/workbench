@@ -602,6 +602,12 @@ bool findRightAngleCorner(const Document& document, const Vec3& a, const Vec3& b
 // Line
 // ---------------------------------------------------------------------------
 
+// The shortest length the millimetre-first workflow cares about. A picked
+// endpoint lands on a whole one, so a run of segments drawn to the same length
+// by eye stays exactly equal instead of drifting by a hair per segment. It is a
+// length, not a unit: geometry is stored in metres whatever the project unit.
+constexpr double kPickedLengthStep = 0.001;
+
 void LineTool::activate()
 {
     hasAnchor_ = false;
@@ -655,6 +661,26 @@ Vec3 LineTool::currentDirection() const
     return direction / magnitude;
 }
 
+Vec3 LineTool::pickedEndpoint() const
+{
+    if (!roundLength_) return snap_.point;
+
+    const bool fixed = snap_.kind == SnapKind::Endpoint || snap_.kind == SnapKind::Point ||
+                       snap_.kind == SnapKind::Midpoint || snap_.kind == SnapKind::OnEdge ||
+                       snap_.kind == SnapKind::Intersection || snap_.kind == SnapKind::OnGuide;
+    if (fixed) return snap_.point;
+
+    const Vec3 delta = snap_.point - anchor_;
+    const double length = glm::length(delta);
+    // Closer than half a step is a click on the anchor, which is a point, not a
+    // segment; rounding it would turn that into a zero-length line.
+    if (length < kPickedLengthStep * 0.5) return snap_.point;
+
+    const double rounded = std::round(length / kPickedLengthStep) * kPickedLengthStep;
+    if (rounded <= 0.0) return snap_.point;
+    return anchor_ + delta * (rounded / length);
+}
+
 void LineTool::hover(const InferQuery& query)
 {
     InferQuery local = query;
@@ -679,6 +705,12 @@ void LineTool::hover(const InferQuery& query)
     } else if (!hasAnchor_) {
         lockValid_ = false;
     }
+
+    // A point the inference left free was placed by eye, so its distance from
+    // the anchor lands on a whole millimetre. Points snapped to a vertex,
+    // midpoint, edge, crossing or guide are real geometry and keep their exact
+    // position, and a typed length is never rounded.
+    if (hasAnchor_ && snap_.valid) snap_.point = pickedEndpoint();
 
     updateReferences();
 

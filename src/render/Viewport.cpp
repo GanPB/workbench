@@ -20,6 +20,7 @@
 
 #include "infer/infer.h"
 #include "kernel/triangulate.h"
+#include "render/Overlay.h"
 
 namespace {
 
@@ -38,7 +39,11 @@ constexpr double kSwipePixelsPerNotch = 40.0;
 
 // Screen-space marker sizes, in pixels. Filled markers remain readable at
 // millimetre zoom without turning into large targets.
-constexpr double kSnapMarkerPixels = 4.0;
+constexpr double kSnapMarkerPixels = 4.5;
+// The dark ring drawn under a marker, in pixels. It is what keeps the disc
+// legible on the pale grid and on a dark finished surface alike.
+constexpr double kMarkerRingPixels = 1.2;
+const glm::vec3 kMarkerRingColor(0.10f, 0.11f, 0.13f);
 constexpr double kAnchorMarkerPixels = 3.5;
 constexpr double kVertexMarkerPixels = 4.0;
 constexpr double kPointMarkerPixels = 4.0;
@@ -173,56 +178,6 @@ void appendLine(std::vector<float>& data, const wb::Vec3& origin, const wb::Vec3
         data.push_back(color.r);
         data.push_back(color.g);
         data.push_back(color.b);
-    }
-}
-
-void appendCircle(std::vector<float>& data, const wb::Vec3& origin, const wb::Vec3& center,
-                  double radius, const wb::Vec3& normal, const glm::vec3& color)
-{
-    constexpr int kSegments = 16;
-    const wb::Vec3 helper = std::abs(normal.z) < 0.9 ? wb::Vec3(0.0, 0.0, 1.0)
-                                                     : wb::Vec3(0.0, 1.0, 0.0);
-    const wb::Vec3 u = glm::normalize(glm::cross(normal, helper));
-    const wb::Vec3 v = glm::normalize(glm::cross(normal, u));
-
-    for (int i = 0; i < kSegments; ++i) {
-        const double first = 6.2831853071795864769 * static_cast<double>(i) /
-                             static_cast<double>(kSegments);
-        const double second = 6.2831853071795864769 * static_cast<double>(i + 1) /
-                              static_cast<double>(kSegments);
-        const wb::Vec3 a = center + radius * (std::cos(first) * u + std::sin(first) * v);
-        const wb::Vec3 b = center + radius * (std::cos(second) * u + std::sin(second) * v);
-        appendLine(data, origin, a, b, color);
-    }
-}
-
-void appendDisc(std::vector<float>& data, const wb::Vec3& origin, const wb::Vec3& center,
-                double radius, const wb::Vec3& normal, const glm::vec3& color)
-{
-    constexpr int kSegments = 24;
-    const wb::Vec3 helper = std::abs(normal.z) < 0.9 ? wb::Vec3(0.0, 0.0, 1.0)
-                                                     : wb::Vec3(0.0, 1.0, 0.0);
-    const wb::Vec3 u = glm::normalize(glm::cross(normal, helper));
-    const wb::Vec3 v = glm::normalize(glm::cross(normal, u));
-
-    const auto appendPoint = [&data, &color, &origin](const wb::Vec3& point) {
-        const wb::Vec3 local = point - origin;
-        data.push_back(static_cast<float>(local.x));
-        data.push_back(static_cast<float>(local.y));
-        data.push_back(static_cast<float>(local.z));
-        data.push_back(color.r);
-        data.push_back(color.g);
-        data.push_back(color.b);
-    };
-
-    for (int i = 0; i < kSegments; ++i) {
-        const double first = 6.2831853071795864769 * static_cast<double>(i) /
-                             static_cast<double>(kSegments);
-        const double second = 6.2831853071795864769 * static_cast<double>(i + 1) /
-                              static_cast<double>(kSegments);
-        appendPoint(center);
-        appendPoint(center + radius * (std::cos(first) * u + std::sin(first) * v));
-        appendPoint(center + radius * (std::cos(second) * u + std::sin(second) * v));
     }
 }
 
@@ -1266,6 +1221,22 @@ void Viewport::setCursorDot(bool on)
     applyToolCursor();
 }
 
+bool Viewport::event(QEvent* event)
+{
+    // The drawing cursor is a bitmap built for a device pixel ratio. A window
+    // that moves to another screen, or a screen whose scale changes, needs it
+    // drawn again at the new ratio — otherwise the crosshair is either soft or
+    // the wrong size until the tool changes.
+    const bool screenChanged = event->type() == QEvent::ScreenChangeInternal;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    const bool ratioChanged = event->type() == QEvent::DevicePixelRatioChange;
+#else
+    const bool ratioChanged = false;
+#endif
+    if (screenChanged || ratioChanged) applyToolCursor();
+    return QOpenGLWidget::event(event);
+}
+
 void Viewport::applyToolCursor()
 {
     const bool arrow = tool_ == ToolKind::None || tool_ == ToolKind::Select;
@@ -1559,8 +1530,11 @@ void Viewport::updateOverlay()
                                                                   double size,
                                                                   const wb::Vec3& normal,
                                                                   const glm::vec3& color) {
-        appendDisc(overlayFill, renderReference_, point, size, normal, color);
-        appendCircle(overlay, renderReference_, point, size, normal, color);
+        // A shared builder: the render check draws the same marker, so its
+        // ring and colour are verified against the pixels it produces.
+        const double ring = size + kMarkerRingPixels * camera_.worldPerPixelAt(point);
+        wb::overlay::appendPointMarker(overlay, overlayFill, renderReference_, point, size, ring,
+                                       normal, color, kMarkerRingColor);
     };
     // Dashes are generated in world space at a constant screen size, so a dotted
     // reference line stays dotted at every zoom level.
@@ -1808,24 +1782,13 @@ void Viewport::updateOverlay()
             // cursor and the inference location remain aligned.
             const double size = kSnapMarkerPixels * camera_.worldPerPixelAt(snap.point);
             const glm::vec3 marker = snapColor(snap.kind, snap.axis);
-            const wb::Vec3 point = snap.point;
-            const bool pointSnap =
-                snap.kind == wb::SnapKind::Endpoint || snap.kind == wb::SnapKind::Point ||
-                snap.kind == wb::SnapKind::Midpoint || snap.kind == wb::SnapKind::OnEdge ||
-                snap.kind == wb::SnapKind::Intersection ||
-                snap.kind == wb::SnapKind::OnGuide ||
-                (snap.kind == wb::SnapKind::Parallel && snap.edge >= 0);
-            if (pointSnap) {
-                const wb::Vec3 normal = glm::normalize(camera_.eye() - camera_.target());
-                appendPointMarker(point, size, normal, marker);
-            } else {
-                appendLine(overlay, renderReference_, point - wb::Vec3(size, 0.0, 0.0),
-                           point + wb::Vec3(size, 0.0, 0.0), marker);
-                appendLine(overlay, renderReference_, point - wb::Vec3(0.0, size, 0.0),
-                           point + wb::Vec3(0.0, size, 0.0), marker);
-                appendLine(overlay, renderReference_, point - wb::Vec3(0.0, 0.0, size),
-                           point + wb::Vec3(0.0, 0.0, size), marker);
-            }
+            // Every inference now reads the same way: a ringed disc in the
+            // snap's own colour. The colour identifies the snap, so the marker
+            // does not also have to change shape — and a camera-facing disc
+            // survives an orbit unchanged, where the three-axis cross used to
+            // turn with the view and read like geometry.
+            const wb::Vec3 normal = glm::normalize(camera_.eye() - camera_.target());
+            appendPointMarker(snap.point, size, normal, marker);
         }
     }
 
@@ -3106,12 +3069,29 @@ void Viewport::wheelEvent(QWheelEvent* event)
     // stream takes the swipe mapping even when the device preference is left
     // at Mouse. The explicit Touchpad preference still covers devices that
     // report whole notches in a stream.
+    //
+    // A stream that carries no pixels is read at one angle unit to the pixel,
+    // which is the rate the pixel path uses, so a Windows swipe moves the view
+    // as far as the same travel does on Linux. Reading it at forty pixels to
+    // the notch left every sample a third of a pixel of travel: the orbit base
+    // still turned visibly, because a degree or two reads as motion, but pan
+    // and zoom need tens of pixels and whole notches, so the Shift and Ctrl
+    // swipes crawled. Whole notches keep the notch rate.
+    // A whole wheel notch is a wheel, and it must zoom whatever else the event
+    // carries and whatever Preferences says: the wheel was reading as a swipe
+    // whenever the pointer device was left at Touchpad, which is where someone
+    // who uses both a pad and a mouse leaves it, and there the wheel orbited or
+    // panned instead of zooming. A pad's swipe never arrives as a whole notch —
+    // it is a stream of small samples — so the pad's gesture is untouched.
     const QPoint angle = event->angleDelta();
+    const bool wholeNotch = angle.y() != 0 && angle.y() % 120 == 0 && angle.x() % 120 == 0;
     const bool fineAngle = angle.x() % 120 != 0 || angle.y() % 120 != 0;
     const bool smoothScroll = !event->pixelDelta().isNull() || fineAngle;
-    if (pointerDevice_ == PointerDevice::Touchpad || smoothScroll) {
+    if (!wholeNotch && (pointerDevice_ == PointerDevice::Touchpad || smoothScroll)) {
         QPointF swipe = event->pixelDelta();
-        if (swipe.isNull()) swipe = QPointF(angle) * (kSwipePixelsPerNotch / 120.0);
+        if (swipe.isNull())
+            swipe = fineAngle ? QPointF(angle)
+                              : QPointF(angle) * (kSwipePixelsPerNotch / 120.0);
         if (swipe.isNull()) {
             event->ignore();
             return;
@@ -3153,7 +3133,10 @@ void Viewport::wheelEvent(QWheelEvent* event)
         case SwipeAction::Zoom: {
             glm::dvec3 anchor;
             const bool hasAnchor = zoomAnchorAt(pos, anchor);
-            camera_.zoom(static_cast<double>(swipe.y()) / kSwipePixelsPerNotch,
+            // Both axes are turned into camera pixels first, like the pan and
+            // the orbit above, so a scaled display does not zoom at a
+            // different rate from the way it slides.
+            camera_.zoom(swipe.y() * sy / kSwipePixelsPerNotch,
                          glm::dvec2(pos.x() * sx, pos.y() * sy),
                          hasAnchor ? &anchor : nullptr);
             break;

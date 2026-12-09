@@ -48,6 +48,8 @@ set(WORKBENCH_MODEL_SOURCES
     src/tools/tools.cpp
     src/io/document_io.h
     src/io/document_io.cpp
+    src/io/export_mesh.h
+    src/io/export_mesh.cpp
 )
 
 set(WORKBENCH_SOURCES
@@ -75,6 +77,7 @@ set(WORKBENCH_SOURCES
     src/ui/LucideIcons.cpp
     src/render/Camera.h
     src/render/Camera.cpp
+    src/render/Overlay.h
     src/render/Grid.h
     src/render/Grid.cpp
     src/render/MeshRenderer.h
@@ -86,9 +89,13 @@ set(WORKBENCH_SOURCES
 )
 
 qt_add_executable(workbench ${WORKBENCH_SOURCES})
+# The images the program carries at runtime. The start window reads its logo
+# from the resource system, so anything that builds that window needs them too —
+# a check without them renders a blank tile and sees nothing.
+set(WORKBENCH_IMAGE_RESOURCES docs/images/logo.png)
 qt_add_resources(workbench "workbench_logo"
     PREFIX "/"
-    FILES docs/images/logo.png
+    FILES ${WORKBENCH_IMAGE_RESOURCES}
 )
 workbench_warnings(workbench)
 
@@ -152,6 +159,13 @@ if (UNIX AND NOT APPLE)
     install(FILES resources/linux/workbench.desktop
         DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
     )
+    # The document type the desktop entry names, so a .wb file is known to the
+    # system and the Open With menu has something to offer. A package or a
+    # session runs update-mime-database and update-desktop-database; a bare
+    # `cmake --install` cannot, so it lays the files down for the next update.
+    install(FILES resources/linux/workbench.xml
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages
+    )
     foreach (icon_size 32 48 64 128 256)
         install(FILES
             resources/linux/icons/hicolor/${icon_size}x${icon_size}/apps/workbench.png
@@ -207,6 +221,21 @@ if (WIN32)
         "CreateShortCut '$SMPROGRAMS\\Workbench.lnk' '$INSTDIR\\bin\\workbench.exe'")
     set(CPACK_NSIS_DELETE_ICONS_EXTRA
         "Delete '$SMPROGRAMS\\Workbench.lnk'")
+
+    # The document type, so double-clicking a .wb file opens Workbench and the
+    # extension has its own icon taken from the executable. The installer
+    # elevates, so HKCR is the machine-wide HKEY_LOCAL_MACHINE\Software\Classes;
+    # the uninstaller takes both keys away again.
+    set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS [=[
+        WriteRegStr HKCR ".wb" "" "Workbench.Document"
+        WriteRegStr HKCR "Workbench.Document" "" "Workbench document"
+        WriteRegStr HKCR "Workbench.Document\DefaultIcon" "" "$INSTDIR\bin\workbench.exe,0"
+        WriteRegStr HKCR "Workbench.Document\shell\open\command" "" '"$INSTDIR\bin\workbench.exe" "%1"'
+    ]=])
+    set(CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS [=[
+        DeleteRegKey HKCR "Workbench.Document"
+        DeleteRegKey HKCR ".wb"
+    ]=])
 else()
     # A portable tarball works everywhere; `cpack -G DEB` (or any other
     # generator) can be asked for explicitly where the platform supports it.
@@ -225,6 +254,7 @@ if (BUILD_TESTING)
         tests/render_smoke.cpp
         src/render/Camera.h
         src/render/Camera.cpp
+        src/render/Overlay.h
         src/render/Grid.h
         src/render/Grid.cpp
         src/render/MeshRenderer.h
@@ -372,6 +402,10 @@ if (BUILD_TESTING)
     set(WORKBENCH_SHELL_SOURCES ${WORKBENCH_SOURCES})
     list(REMOVE_ITEM WORKBENCH_SHELL_SOURCES src/main.cpp)
     add_executable(ui_test tests/ui_test.cpp ${WORKBENCH_SHELL_SOURCES})
+    qt_add_resources(ui_test "workbench_logo"
+        PREFIX "/"
+        FILES ${WORKBENCH_IMAGE_RESOURCES}
+    )
     target_include_directories(ui_test PRIVATE src)
     target_compile_definitions(ui_test PRIVATE WORKBENCH_VERSION="${PROJECT_VERSION}")
     target_link_libraries(ui_test PRIVATE
@@ -390,6 +424,48 @@ if (BUILD_TESTING)
     add_test(NAME ui_test COMMAND ui_test)
     set_tests_properties(ui_test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
+    # The shell, rendered: the start window, the main window and a preferences
+    # page, written as PNGs. Without a golden under tests/screenshots it just
+    # writes them, and CI keeps them as an artifact; a golden that is committed
+    # turns the same run into a comparison.
+    add_executable(screenshot_check tests/screenshot_check.cpp ${WORKBENCH_SHELL_SOURCES})
+    qt_add_resources(screenshot_check "workbench_logo"
+        PREFIX "/"
+        FILES ${WORKBENCH_IMAGE_RESOURCES}
+    )
+    target_include_directories(screenshot_check PRIVATE src)
+    target_compile_definitions(screenshot_check PRIVATE
+        WORKBENCH_VERSION="${PROJECT_VERSION}"
+        WORKBENCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    target_link_libraries(screenshot_check PRIVATE
+        Qt6::Widgets
+        Qt6::OpenGL
+        Qt6::OpenGLWidgets
+        OpenGL::GL
+    )
+    workbench_warnings(screenshot_check)
+    if (glm_FOUND)
+        target_link_libraries(screenshot_check PRIVATE glm::glm)
+    else()
+        target_include_directories(screenshot_check PRIVATE ${GLM_INCLUDE_DIR})
+    endif()
+
+    add_test(NAME screenshot_check COMMAND screenshot_check)
+    set_tests_properties(screenshot_check PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+    )
+
+    # The same render at a device pixel ratio of 2. It is the check for the
+    # scaled display the startup tile used to soften on, and it writes its own
+    # @2x images so the two runs never share a golden.
+    add_test(NAME screenshot_check_2x COMMAND screenshot_check)
+    set_tests_properties(screenshot_check_2x PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=2"
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     )
 endif()
 

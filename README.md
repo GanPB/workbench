@@ -33,6 +33,9 @@ Get the latest packages from the [Workbench Releases page](https://github.com/Ga
   warning because the downloads are unsigned.
 - **Linux x86_64:** `.tar.gz` archive. It requires the Qt 6 runtime and an OpenGL 3.3-capable driver.
   Extract it and run `bin/workbench`.
+- **Checksums:** every release publishes a `SHA256SUMS.txt` beside the downloads. Compare a file
+  with `sha256sum <file>` on Linux, or `Get-FileHash <file> -Algorithm SHA256` in PowerShell on
+  Windows.
 
 ## Build from source
 

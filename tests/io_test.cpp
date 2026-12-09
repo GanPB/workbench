@@ -1,13 +1,17 @@
 // Document save/load tests. The format is plain text, so these exercise the
 // writer and reader together with no Qt, no GL and no window.
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <sstream>
 #include <string>
 
 #include "io/document_io.h"
+#include "io/export_mesh.h"
 #include "model/document.h"
 
 namespace {
@@ -367,6 +371,163 @@ void accentedPathRoundTrips()
     std::filesystem::remove(filePath, ignored);
 }
 
+/// A save replaces the document in place, but never by truncating it: the bytes
+/// go to `<path>.tmp` first and are moved over the file only once the whole
+/// document is there. A directory sitting at the temporary path is a write that
+/// fails before a byte reaches the target — the case a half-written file would
+/// otherwise leave behind.
+void aFailedSaveKeepsTheOldFile()
+{
+    const std::filesystem::path filePath =
+        std::filesystem::temp_directory_path() / "workbench-atomic.wb";
+    std::filesystem::path temporary = filePath;
+    temporary += ".tmp";
+    std::error_code ignored;
+    std::filesystem::remove_all(temporary, ignored);
+    std::filesystem::remove(filePath, ignored);
+
+    const wb::Document original = makeDocument();
+    std::string error;
+    check(wb::saveDocumentFile(original, filePath.string(), &error),
+          "the document is written once: " + error);
+    check(!std::filesystem::exists(temporary), "a finished save leaves no temporary file");
+
+    // A different shape, so what is on disk afterwards can be told apart.
+    wb::Document replacement;
+    replacement.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.0, 0.0, 0.0),
+                         wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(0.0, 1.0, 0.0)});
+
+    check(std::filesystem::create_directory(temporary), "the temporary path is blocked");
+    error.clear();
+    check(!wb::saveDocumentFile(replacement, filePath.string(), &error),
+          "a save that cannot write its temporary file fails");
+    check(std::filesystem::exists(filePath), "the failed save leaves the old file in place");
+
+    wb::Document loaded;
+    error.clear();
+    check(wb::loadDocumentFile(loaded, filePath.string(), &error),
+          "the old file still loads: " + error);
+    check(loaded.mesh().faceCount() == original.mesh().faceCount(),
+          "the old file keeps its faces");
+    check(loaded.texts().size() == original.texts().size(), "the old file keeps its labels");
+
+    std::filesystem::remove_all(temporary, ignored);
+    error.clear();
+    check(wb::saveDocumentFile(replacement, filePath.string(), &error),
+          "the save succeeds once the temporary path is free: " + error);
+    wb::Document replaced;
+    check(wb::loadDocumentFile(replaced, filePath.string(), &error),
+          "the replaced file loads: " + error);
+    check(replaced.mesh().faceCount() == 1 && replaced.texts().empty(),
+          "the replacement is what is on disk now");
+
+    std::filesystem::remove(filePath, ignored);
+}
+
+std::uint32_t readLittleEndian(const std::string& bytes, std::size_t offset)
+{
+    return static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[offset])) |
+           static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[offset + 1])) << 8 |
+           static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[offset + 2])) << 16 |
+           static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[offset + 3])) << 24;
+}
+
+float readFloat(const std::string& bytes, std::size_t offset)
+{
+    const std::uint32_t bits = readLittleEndian(bytes, offset);
+    float value = 0.0f;
+    std::memcpy(&value, &bits, sizeof value);
+    return value;
+}
+
+/// The export leaves the project as the document and writes the model out to a
+/// program that opens STL or OBJ. A round trip through a throwaway parser is
+/// enough: the triangle count and the bounding box are what the file has to
+/// carry.
+void exportRoundTrips()
+{
+    const wb::Document document = makeDocument();  // one 2 x 3 quad at z = 0
+    std::string error;
+
+    {
+        std::ostringstream stl(std::ios::binary);
+        check(wb::exportDocument(document, wb::ExportFormat::Stl, stl, &error),
+              "the model exports to STL: " + error);
+        const std::string bytes = stl.str();
+        check(bytes.size() >= 84, "the STL carries its header and triangle count");
+        if (bytes.size() >= 84) {
+            const std::uint32_t triangles = readLittleEndian(bytes, 80);
+            check(triangles == 2,
+                  "a quad exports as two STL triangles, got " + std::to_string(triangles));
+            check(bytes.size() == 84 + 50 * static_cast<std::size_t>(triangles),
+                  "the STL is the size its triangle count says");
+
+            double lowest[3] = {1e9, 1e9, 1e9};
+            double highest[3] = {-1e9, -1e9, -1e9};
+            for (std::uint32_t triangle = 0; triangle < triangles; ++triangle) {
+                const std::size_t base = 84 + 50 * static_cast<std::size_t>(triangle);
+                for (int corner = 0; corner < 3; ++corner) {
+                    for (int axis = 0; axis < 3; ++axis) {
+                        const double value =
+                            readFloat(bytes, base + 12 + 4 * (corner * 3 + axis));
+                        lowest[axis] = std::min(lowest[axis], value);
+                        highest[axis] = std::max(highest[axis], value);
+                    }
+                }
+            }
+            check(near(lowest[0], 0.0) && near(highest[0], 2.0) && near(lowest[1], 0.0) &&
+                      near(highest[1], 3.0) && near(lowest[2], 0.0) && near(highest[2], 0.0),
+                  "the STL covers the face the model holds");
+        }
+    }
+
+    {
+        std::ostringstream obj;
+        check(wb::exportDocument(document, wb::ExportFormat::Obj, obj, &error),
+              "the model exports to OBJ: " + error);
+        std::istringstream lines(obj.str());
+        std::string line;
+        int vertices = 0;
+        int normals = 0;
+        int faces = 0;
+        double lowest[3] = {1e9, 1e9, 1e9};
+        double highest[3] = {-1e9, -1e9, -1e9};
+        while (std::getline(lines, line)) {
+            std::istringstream parts(line);
+            std::string kind;
+            parts >> kind;
+            if (kind == "v") {
+                ++vertices;
+                double values[3] = {0.0, 0.0, 0.0};
+                parts >> values[0] >> values[1] >> values[2];
+                for (int axis = 0; axis < 3; ++axis) {
+                    lowest[axis] = std::min(lowest[axis], values[axis]);
+                    highest[axis] = std::max(highest[axis], values[axis]);
+                }
+            } else if (kind == "vn") {
+                ++normals;
+            } else if (kind == "f") {
+                ++faces;
+            }
+        }
+        check(vertices == 6, "two OBJ triangles carry six corners, got " +
+                                 std::to_string(vertices));
+        check(normals == 2, "each OBJ triangle carries one normal, got " +
+                                std::to_string(normals));
+        check(faces == 2, "the OBJ holds two faces, got " + std::to_string(faces));
+        check(near(lowest[0], 0.0) && near(highest[0], 2.0) && near(lowest[1], 0.0) &&
+                  near(highest[1], 3.0) && near(lowest[2], 0.0) && near(highest[2], 0.0),
+              "the OBJ covers the face the model holds");
+    }
+
+    {
+        wb::Document empty;
+        std::ostringstream nothing(std::ios::binary);
+        check(!wb::exportDocument(empty, wb::ExportFormat::Stl, nothing, &error),
+              "an empty model has nothing to export");
+    }
+}
+
 int main()
 {
     roundTrip();
@@ -376,6 +537,8 @@ int main()
     volumeStandingOnAFaceRoundTrips();
     olderFilesStillLoad();
     accentedPathRoundTrips();
+    aFailedSaveKeepsTheOldFile();
+    exportRoundTrips();
 
     if (g_failures == 0) {
         std::printf("io_test: all checks passed\n");

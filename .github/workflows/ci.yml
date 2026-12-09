@@ -34,6 +34,17 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: xvfb-run -a -s "-screen 0 1280x800x24" ctest --test-dir build --output-on-failure
 
+      # The shell screenshots screenshot_check writes. They are the part of the
+      # UI no other check can judge, so they are kept even when the run fails,
+      # for a human to look at.
+      - name: Keep the shell screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-screenshots
+          path: build/screenshots
+          if-no-files-found: warn
+
   windows:
     runs-on: windows-2022
     steps:
@@ -313,6 +324,15 @@ jobs:
           pattern: workbench-*
           path: dist
           merge-multiple: true
+
+      # Until the binaries are signed, a hash beside them is the only thing a
+      # cautious user can check. It is written here so it covers exactly the
+      # files the release publishes, and `dist/*` uploads it with them.
+      - name: Write the checksums
+        run: |
+          cd dist
+          sha256sum ./* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Publish the release
         env:

@@ -58,6 +58,11 @@ public:
     void setPointerDevice(PointerDevice device) { pointerDevice_ = device; }
     PointerDevice pointerDevice() const { return pointerDevice_; }
 
+    /// Whether a picked line length is rounded to a whole millimetre. Read from
+    /// Preferences and handed to the line tool; off unless the user asks.
+    void setLengthRounding(bool on) { lengthRounding_ = on; lineTool_.setLengthRounding(on); }
+    bool lengthRounding() const { return lengthRounding_; }
+
     /// What an unmodified two-finger swipe does. Shift and Ctrl take the other
     /// two motions: for an orbit base Shift pans and Ctrl zooms, for a pan base
     /// Shift orbits and Ctrl zooms, and for a zoom base Shift orbits and Ctrl
@@ -209,6 +214,7 @@ signals:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    bool event(QEvent* event) override;
     void initializeGL() override;
     void resizeGL(int w, int h) override;
     void paintGL() override;
@@ -325,6 +331,7 @@ private:
     int editComponent_ = -1;
     PointerDevice pointerDevice_ = PointerDevice::Mouse;
     SwipeAction swipeAction_ = SwipeAction::Orbit;
+    bool lengthRounding_ = false;
     bool referenceLines_ = false;
     int axisLock_ = -1;
     bool cursorDot_ = false;

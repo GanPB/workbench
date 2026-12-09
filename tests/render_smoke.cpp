@@ -26,6 +26,7 @@
 #include "render/Camera.h"
 #include "render/Grid.h"
 #include "render/MeshRenderer.h"
+#include "render/Overlay.h"
 #include "tools/tools.h"
 
 namespace {
@@ -890,33 +891,20 @@ int main(int argc, char** argv)
 
         const wb::Vec3 point = pointDocument.points().front().position;
         const wb::Vec3 normal = glm::normalize(pointCamera.eye() - pointCamera.target());
-        const double size = 4.0 * pointCamera.worldPerPixelAt(point);
-        const wb::Vec3 helper = std::abs(normal.z) < 0.9 ? wb::Vec3(0.0, 0.0, 1.0)
-                                                          : wb::Vec3(0.0, 1.0, 0.0);
-        const wb::Vec3 u = glm::normalize(glm::cross(normal, helper));
-        const wb::Vec3 v = glm::cross(normal, u);
+        const double size = 4.5 * pointCamera.worldPerPixelAt(point);
+        const double ring = size + 1.2 * pointCamera.worldPerPixelAt(point);
 
-        constexpr int kMarkerSegments = 24;
-        constexpr double kTwoPiTest = 6.283185307179586476925286766559;
+        // The same builder the viewport uses for every snap marker: an amber
+        // disc inside a thin dark ring. Both are sampled below, so the marker's
+        // look is checked against the pixels it actually produces.
         std::vector<float> fill;
-        const auto push = [&fill](const wb::Vec3& p) {
-            fill.push_back(static_cast<float>(p.x));
-            fill.push_back(static_cast<float>(p.y));
-            fill.push_back(static_cast<float>(p.z));
-            fill.push_back(0.76f);
-            fill.push_back(0.43f);
-            fill.push_back(0.06f);
-        };
-        for (int i = 0; i < kMarkerSegments; ++i) {
-            const double a0 = kTwoPiTest * i / kMarkerSegments;
-            const double a1 = kTwoPiTest * (i + 1) / kMarkerSegments;
-            push(point);
-            push(point + (u * std::cos(a0) + v * std::sin(a0)) * size);
-            push(point + (u * std::cos(a1) + v * std::sin(a1)) * size);
-        }
+        std::vector<float> lines;
+        wb::overlay::appendPointMarker(lines, fill, wb::Vec3(0.0), point, size, ring, normal,
+                                      glm::vec3(0.76f, 0.43f, 0.06f),
+                                      glm::vec3(0.10f, 0.11f, 0.13f));
 
         meshRenderer.setMesh(&gl, wb::triangulate(pointDocument.mesh()));
-        meshRenderer.setOverlay(&gl, {});
+        meshRenderer.setOverlay(&gl, lines);
         meshRenderer.setOverlayFill(&gl, fill);
         renderFrame(gl, grid, pointCamera, &meshRenderer);
 
@@ -936,7 +924,20 @@ int main(int argc, char** argv)
                 std::printf("render_smoke: the point marker is not drawn in amber\n");
                 ok = false;
             }
+
+            // The ring sits just outside the 4.5 px disc, so five pixels out is
+            // inside the dark band. It is what keeps the marker readable on a
+            // pale grid and on a dark finished face alike.
+            const int ringX = std::min(pointX + 5, kWidth - 1);
+            const QRgb ringPixel = pointFrame.pixel(ringX, pointY);
+            std::printf("render_smoke: marker ring rgb %d,%d,%d at (%d,%d)\n",
+                        qRed(ringPixel), qGreen(ringPixel), qBlue(ringPixel), ringX, pointY);
+            if (qGray(ringPixel) > 95) {
+                std::printf("render_smoke: the point marker has no dark ring\n");
+                ok = false;
+            }
         }
+        meshRenderer.setOverlay(&gl, {});
         meshRenderer.setOverlayFill(&gl, {});
     }
 

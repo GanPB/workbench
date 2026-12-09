@@ -449,11 +449,11 @@ StartWindow::StartWindow(QWidget* parent)
     title->setObjectName(QStringLiteral("startTitle"));
     auto* titleRow = new QHBoxLayout();
     titleRow->setSpacing(14);
-    auto* logo = new QLabel(this);
-    logo->setObjectName(QStringLiteral("startLogo"));
-    logo->setFixedSize(58, 58);
-    logo->setAlignment(Qt::AlignCenter);
-    logo->setAccessibleName(tr("Workbench logo"));
+    logo_ = new QLabel(this);
+    logo_->setObjectName(QStringLiteral("startLogo"));
+    logo_->setFixedSize(58, 58);
+    logo_->setAlignment(Qt::AlignCenter);
+    logo_->setAccessibleName(tr("Workbench logo"));
     const QImage logoImage(QStringLiteral(":/docs/images/logo.png"));
     if (!logoImage.isNull()) {
         // The supplied square artwork has generous white margins around the
@@ -485,11 +485,11 @@ StartWindow::StartWindow(QWidget* parent)
             const QPoint center = sourceBounds.center();
             const QRect crop = QRect(center.x() - side / 2, center.y() - side / 2, side, side)
                                    .intersected(logoImage.rect());
-            logo->setPixmap(QPixmap::fromImage(logoImage.copy(crop))
-                                .scaled(46, 46, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            logoMark_ = logoImage.copy(crop);
+            updateLogo();
         }
     }
-    titleRow->addWidget(logo, 0, Qt::AlignVCenter);
+    titleRow->addWidget(logo_, 0, Qt::AlignVCenter);
     titleRow->addWidget(title, 0, Qt::AlignVCenter);
     titleRow->addStretch(1);
     auto* subtitle = new QLabel(tr("Sketch in 3D: draw a shape, then push it into a solid."),
@@ -669,6 +669,33 @@ void StartWindow::fitHeightToCards(int columns)
     fittingHeight_ = true;
     resize(width(), desired);
     fittingHeight_ = false;
+}
+
+void StartWindow::updateLogo()
+{
+    if (!logo_ || logoMark_.isNull()) return;
+    // The tile is 58 logical pixels with a 46 px mark inside it. Rounding the
+    // device size up keeps the mark crisp at 125% and 150% as well as at 200%.
+    const qreal ratio = devicePixelRatioF() > 1.0 ? devicePixelRatioF() : 1.0;
+    const int pixels = qRound(46.0 * ratio);
+    QPixmap pixmap = QPixmap::fromImage(
+        logoMark_.scaled(pixels, pixels, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    pixmap.setDevicePixelRatio(ratio);
+    logo_->setPixmap(pixmap);
+}
+
+bool StartWindow::event(QEvent* event)
+{
+    // A window that moves to another screen, or whose screen changes its scale,
+    // has to draw the mark again: the pixmap carries the ratio it was built for.
+    const bool screenChanged = event->type() == QEvent::ScreenChangeInternal;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    const bool ratioChanged = event->type() == QEvent::DevicePixelRatioChange;
+#else
+    const bool ratioChanged = false;
+#endif
+    if (screenChanged || ratioChanged) updateLogo();
+    return QDialog::event(event);
 }
 
 void StartWindow::populateRecents()

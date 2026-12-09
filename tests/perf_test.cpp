@@ -161,6 +161,62 @@ int main()
         checkTime("200 picks over 4000 faces", elapsed, 6000.0);
     }
 
+    // A model the size a sketch reaches after an afternoon: a wall of quads.
+    // Every edit copies the whole model for undo and every pick walks every
+    // face, so these four costs are the ones that follow the document rather
+    // than the screen. The ceilings are loose and the numbers are printed, so a
+    // regression shows in the log before it is felt.
+    {
+        wb::Document document;
+        constexpr int kRows = 30;
+        constexpr int kColumns = 34;
+        constexpr int kFaces = kRows * kColumns;
+
+        const auto buildStart = Clock::now();
+        for (int row = 0; row < kRows; ++row) {
+            for (int column = 0; column < kColumns; ++column) {
+                const double x = column * 0.05;
+                const double y = row * 0.05;
+                document.addFace({{x, y, 0.0},
+                                  {x + 0.04, y, 0.0},
+                                  {x + 0.04, y + 0.04, 0.0},
+                                  {x, y + 0.04, 0.0}});
+            }
+        }
+        const double built = milliseconds(buildStart, Clock::now());
+        check(document.mesh().faceCount() == kFaces, "the large model holds its faces");
+        checkTime("1020 faces built one at a time", built, 30000.0);
+
+        const auto addStart = Clock::now();
+        const bool added = document.addFace({wb::Vec3(0.0, 0.0, 0.02), wb::Vec3(0.04, 0.0, 0.02),
+                                            wb::Vec3(0.04, 0.04, 0.02),
+                                            wb::Vec3(0.0, 0.04, 0.02)});
+        check(added, "a face can still be added to the large model");
+        checkTime("one face added to 1020", milliseconds(addStart, Clock::now()), 3000.0);
+
+        Camera camera;
+        camera.setViewport(1280, 800);
+        camera.frame(glm::dvec3(0.85, 0.75, 0.0), 3.0);
+        glm::dvec2 screen(0.0);
+        check(camera.project(glm::dvec3(0.85, 0.75, 0.0), screen), "the large model projects");
+        const auto pickStart = Clock::now();
+        int hits = 0;
+        for (int i = 0; i < 20; ++i)
+            if (wb::pickFace(document.mesh(), camera, screen) >= 0) ++hits;
+        check(hits == 20, "every pick found a face of the large model");
+        checkTime("one pick over 1020 faces",
+                  milliseconds(pickStart, Clock::now()) / 20.0, 200.0);
+
+        const auto pushStart = Clock::now();
+        const int top = document.extrudeFace(0, 0.2);
+        check(top >= 0, "a face of the large model pushes");
+        checkTime("one push/pull on 1020 faces", milliseconds(pushStart, Clock::now()), 3000.0);
+
+        const auto undoStart = Clock::now();
+        check(document.undo(), "the push is one undo step");
+        checkTime("one undo step on 1020 faces", milliseconds(undoStart, Clock::now()), 3000.0);
+    }
+
     if (g_failures == 0) {
         std::printf("perf_test: PASS\n");
         return 0;

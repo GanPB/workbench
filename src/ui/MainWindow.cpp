@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 
+#include "io/export_mesh.h"
+
 #include <QAbstractButton>
 #include <QAction>
 #include <QActionGroup>
@@ -584,6 +586,10 @@ void MainWindow::createActions()
     saveAsAct_->setStatusTip(tr("Save the document under a new name."));
     connect(saveAsAct_, &QAction::triggered, this, &MainWindow::saveDocumentAs);
 
+    exportAct_ = new QAction(tr("E&xport…"), this);
+    exportAct_->setStatusTip(tr("Write the model out as STL or OBJ."));
+    connect(exportAct_, &QAction::triggered, this, &MainWindow::exportGeometry);
+
     exitAct_ = new QAction(tr("E&xit"), this);
     exitAct_->setShortcut(QKeySequence::Quit);
     connect(exitAct_, &QAction::triggered, this, &QWidget::close);
@@ -640,6 +646,7 @@ void MainWindow::createMenus()
     fileMenu->addSeparator();
     fileMenu->addAction(saveAct_);
     fileMenu->addAction(saveAsAct_);
+    fileMenu->addAction(exportAct_);
     fileMenu->addSeparator();
     fileMenu->addAction(exitAct_);
 
@@ -866,6 +873,8 @@ void MainWindow::loadPreferences()
             : Viewport::PointerDevice::Mouse);
     viewport_->setSwipeAction(swipeActionFromKey(
         settings.value(QStringLiteral("input/swipeAction"), QStringLiteral("orbit")).toString()));
+    viewport_->setLengthRounding(
+        settings.value(QStringLiteral("input/lengthRounding"), false).toBool());
 
     // The two face cues are a pair from the project palette; the inverted pair
     // is for anyone who cannot separate the bright cyan from the model's grey.
@@ -941,6 +950,7 @@ void MainWindow::savePreferences() const
                           ? QStringLiteral("touchpad")
                           : QStringLiteral("mouse"));
     settings.setValue(QStringLiteral("input/swipeAction"), swipeActionKey(viewport_->swipeAction()));
+    settings.setValue(QStringLiteral("input/lengthRounding"), viewport_->lengthRounding());
     settings.setValue(QStringLiteral("display/chromeTranslucency"), chromeTranslucency_);
     settings.setValue(QStringLiteral("display/theme"), themeKey(themeChoice_));
     settings.setValue(QStringLiteral("document/autoSaveEnabled"), autoSaveEnabled_);
@@ -1073,6 +1083,7 @@ void MainWindow::editPreferences()
                           ? QStringLiteral("touchpad")
                           : QStringLiteral("mouse");
     current.swipe = swipeActionKey(viewport_->swipeAction());
+    current.lengthRounding = viewport_->lengthRounding();
     current.shortcuts = currentToolShortcuts();
     current.defaultShortcuts = defaultToolShortcuts();
 
@@ -1094,6 +1105,7 @@ void MainWindow::editPreferences()
                                     ? Viewport::PointerDevice::Touchpad
                                     : Viewport::PointerDevice::Mouse);
     viewport_->setSwipeAction(swipeActionFromKey(chosen.swipe));
+    viewport_->setLengthRounding(chosen.lengthRounding);
     chromeTranslucency_ = chosen.chromeTranslucency;
     applyChromeTranslucency();
     autoSaveEnabled_ = chosen.autoSaveEnabled;
@@ -1830,6 +1842,38 @@ bool MainWindow::saveDocumentAs()
     capturePreview();
     showStatusMessage(tr("Saved %1").arg(QFileInfo(path).fileName()), 3000);
     return true;
+}
+
+void MainWindow::exportGeometry()
+{
+    const QString filters = tr("STL, binary (*.stl);;Wavefront OBJ (*.obj)");
+    QString selectedFilter;
+    QString path = QFileDialog::getSaveFileName(
+        this, tr("Export Model"),
+        currentPath_.isEmpty() ? QString() : QFileInfo(currentPath_).absolutePath(), filters,
+        &selectedFilter);
+    if (path.isEmpty()) return;
+
+    // The name decides the format when it carries one, so typing model.obj in
+    // the STL filter still writes OBJ; the filter only answers an unnamed file.
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    QString chosen = suffix;
+    if (chosen.isEmpty())
+        chosen = selectedFilter.contains(QStringLiteral("OBJ")) ? QStringLiteral("obj")
+                                                                : QStringLiteral("stl");
+    if (suffix.isEmpty()) path += QLatin1Char('.') + chosen;
+
+    const bool obj = chosen == QLatin1String("obj");
+    std::string error;
+    if (!wb::exportDocumentFile(viewport_->document(),
+                                obj ? wb::ExportFormat::Obj : wb::ExportFormat::Stl,
+                                path.toStdString(), &error)) {
+        QMessageBox::warning(this, tr("Workbench"),
+                             tr("Could not export the model.\n\n%1")
+                                 .arg(QString::fromStdString(error)));
+        return;
+    }
+    showStatusMessage(tr("Exported %1").arg(QFileInfo(path).fileName()), 3000);
 }
 
 bool MainWindow::isModified() const

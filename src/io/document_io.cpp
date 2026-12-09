@@ -2,6 +2,12 @@
 
 #include <filesystem>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -480,14 +486,63 @@ bool loadDocument(Document& document, std::istream& in, std::string* error)
     return true;
 }
 
+namespace {
+
+/// Replaces `target` with `source` in one step. std::filesystem::rename refuses
+/// to overwrite an existing file on Windows, and the replace has to be atomic
+/// there too, so the platform's own call is used where it exists.
+bool replaceFile(const std::filesystem::path& source, const std::filesystem::path& target)
+{
+#ifdef _WIN32
+    return MoveFileExW(source.c_str(), target.c_str(),
+                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    std::error_code failure;
+    std::filesystem::rename(source, target, failure);
+    return !failure;
+#endif
+}
+
+}  // namespace
+
 bool saveDocumentFile(const Document& document, const std::string& path, std::string* error)
 {
-    std::ofstream out(fromUtf8(path), std::ios::binary | std::ios::trunc);
-    if (!out) {
-        if (error) *error = "Could not open " + path + " for writing.";
+    // The document is written beside the target and moved over it once it is
+    // whole, so the file the user already has is never the one being truncated:
+    // a save that fails part-way leaves the previous document intact. The move
+    // is one atomic replace on NTFS and on POSIX alike.
+    const std::filesystem::path target = fromUtf8(path);
+    std::filesystem::path temporary = target;
+    temporary += ".tmp";
+
+    std::error_code ignored;
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            if (error) *error = "Could not open " + path + " for writing.";
+            return false;
+        }
+        if (!saveDocument(document, out, error)) {
+            out.close();
+            std::filesystem::remove(temporary, ignored);
+            return false;
+        }
+        // Every byte has to be in the file the replace publishes.
+        out.flush();
+        if (!out) {
+            out.close();
+            std::filesystem::remove(temporary, ignored);
+            if (error) *error = "Could not write " + path + ".";
+            return false;
+        }
+    }
+
+    if (!replaceFile(temporary, target)) {
+        std::filesystem::remove(temporary, ignored);
+        if (error) *error = "Could not replace " + path + ".";
         return false;
     }
-    return saveDocument(document, out, error);
+    return true;
 }
 
 bool loadDocumentFile(Document& document, const std::string& path, std::string* error)

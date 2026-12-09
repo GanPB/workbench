@@ -1,0 +1,163 @@
+// Renders the shell's windows offscreen and writes them as PNGs, so a change
+// nobody looked at still exists as an image. The startup tile is the reason:
+// it was misaligned for three sessions of code review and only showed up when
+// it was rendered (docs/STATUS.md, session 231).
+//
+// The check is two-sided on purpose. Without a golden it writes the PNGs and
+// passes, which is the first step: CI keeps them as an artifact and a human
+// looks. With a golden of the same name under tests/screenshots, the render is
+// compared and a difference fails, which is what turns it into a check once a
+// run has been inspected and committed.
+//
+// The windows are never shown: the viewport only makes its GL context when it
+// is shown, and QWidget::grab() renders a hidden widget anyway. What is checked
+// is the chrome — palettes, bars, panels, dialogs — not the 3D scene.
+
+#include <QApplication>
+#include <QDir>
+#include <QImage>
+#include <QLabel>
+#include <QPixmap>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+
+#include <cmath>
+#include <cstdio>
+
+#include "model/document.h"
+#include "ui/MainWindow.h"
+#include "ui/PreferencesDialog.h"
+#include "ui/StartWindow.h"
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool condition, const char* what)
+{
+    if (condition) return;
+    std::printf("screenshot_check: FAIL - %s\n", what);
+    ++g_failures;
+}
+
+QString outputDirectory()
+{
+    // ctest runs this in the build directory, so the images land beside the
+    // binaries and CI can pick the folder up as an artifact.
+    return QDir::current().absoluteFilePath(QStringLiteral("screenshots"));
+}
+
+/// Writes `name`.png, and compares it with the committed golden when there is
+/// one. The tolerance is generous because antialiasing and font hinting shift
+/// between Qt versions: a handful of levels of mean difference is noise, a moved
+/// control is not.
+void save(const QString& name, const QPixmap& shot)
+{
+    if (shot.isNull()) {
+        check(false, "the window rendered to a pixmap");
+        return;
+    }
+
+    // A run under QT_SCALE_FACTOR=2 writes its own files, so a 2x render can be
+    // committed as a golden beside the 1x one instead of overwriting it.
+    const QString sized = shot.devicePixelRatio() > 1.5 ? name + QStringLiteral("@2x") : name;
+    const QString path = outputDirectory() + QLatin1Char('/') + sized + QStringLiteral(".png");
+    check(shot.save(path), "the screenshot is written");
+
+    const QString golden =
+        QStringLiteral(WORKBENCH_SOURCE_DIR) + QStringLiteral("/tests/screenshots/") + sized +
+        QStringLiteral(".png");
+    const QImage reference(golden);
+    if (reference.isNull()) {
+        std::printf("screenshot_check: %-16s written, no golden yet\n", qPrintable(name));
+        return;
+    }
+
+    const QImage rendered = shot.toImage().convertToFormat(QImage::Format_RGB32);
+    const QImage expected = reference.convertToFormat(QImage::Format_RGB32);
+    check(rendered.size() == expected.size(), "the golden has the render's size");
+    if (rendered.size() != expected.size()) return;
+
+    double difference = 0.0;
+    long long differing = 0;
+    const long long pixels = static_cast<long long>(rendered.width()) * rendered.height();
+    for (int y = 0; y < rendered.height(); ++y) {
+        const QRgb* left = reinterpret_cast<const QRgb*>(rendered.constScanLine(y));
+        const QRgb* right = reinterpret_cast<const QRgb*>(expected.constScanLine(y));
+        for (int x = 0; x < rendered.width(); ++x) {
+            const int dr = std::abs(qRed(left[x]) - qRed(right[x]));
+            const int dg = std::abs(qGreen(left[x]) - qGreen(right[x]));
+            const int db = std::abs(qBlue(left[x]) - qBlue(right[x]));
+            difference += (dr + dg + db) / 3.0;
+            if (dr + dg + db > 48) ++differing;
+        }
+    }
+    const double mean = pixels > 0 ? difference / static_cast<double>(pixels) : 0.0;
+    const double changed = pixels > 0 ? static_cast<double>(differing) / static_cast<double>(pixels)
+                                      : 0.0;
+    std::printf("screenshot_check: %-16s mean difference %.2f, %.2f%% of pixels moved\n",
+                qPrintable(name), mean, 100.0 * changed);
+
+    check(mean < 2.0, "the render matches its golden");
+    check(changed < 0.02, "no part of the render moved");
+}
+
+}  // namespace
+
+int main(int argc, char** argv)
+{
+    // Redirects the settings and the standard locations to a test area, so the
+    // recents the start window lists are none and a developer's own projects do
+    // not end up in a screenshot.
+    QStandardPaths::setTestModeEnabled(true);
+    QApplication app(argc, argv);
+
+    QTemporaryDir scratch;
+    check(scratch.isValid(), "a scratch directory for the settings");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, scratch.path());
+    QCoreApplication::setApplicationName(QStringLiteral("Workbench"));
+    QCoreApplication::setOrganizationName(QStringLiteral("Workbench"));
+
+    check(QDir().mkpath(outputDirectory()), "the screenshot directory exists");
+
+    {
+        StartWindow start;
+        start.resize(920, 620);
+
+        // The startup tile draws the bundled mark, which is the one raster
+        // asset that had drifted: a 46 px pixmap upscaled on a scaled display
+        // softens. It is now built at the window's ratio, so that is what the
+        // check asks for — at 1 under the default run and at 2 under the
+        // QT_SCALE_FACTOR=2 run.
+        auto* logo = start.findChild<QLabel*>(QStringLiteral("startLogo"));
+        check(logo != nullptr, "the start window has its logo tile");
+        if (logo) {
+            check(!logo->pixmap().isNull(), "the logo tile carries the mark");
+            check(std::abs(logo->pixmap().devicePixelRatio() - start.devicePixelRatioF()) < 1e-6,
+                  "the mark is drawn at the window's pixel ratio");
+        }
+
+        save(QStringLiteral("start-window"), start.grab());
+    }
+
+    {
+        MainWindow window;
+        window.resize(1280, 800);
+        save(QStringLiteral("main-window"), window.grab());
+    }
+
+    {
+        PreferencesDialog dialog(PreferencesDialog::Settings{}, nullptr);
+        dialog.resize(dialog.sizeHint());
+        save(QStringLiteral("preferences"), dialog.grab());
+    }
+
+    if (g_failures == 0) {
+        std::printf("screenshot_check: all checks passed\n");
+        return 0;
+    }
+    std::printf("screenshot_check: %d failure(s)\n", g_failures);
+    return 1;
+}

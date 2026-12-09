@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QImage>
 #include <QString>
 
 class QEvent;
@@ -31,8 +32,14 @@ public:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    bool event(QEvent* event) override;
 
 private:
+    /// Draws the mark in the tile from `logoMark_` at the window's own device
+    /// pixel ratio. The pixmap is built once the window is on a screen and
+    /// rebuilt when the screen or its ratio changes, so a scaled display gets
+    /// the mark at its full resolution instead of an upscaled 46 px copy.
+    void updateLogo();
     void populateRecents();
     void openRecent(QListWidgetItem* item);
     void browseForProject();
@@ -50,6 +57,10 @@ private:
     /// of leaving the lower half empty when there are only one or two projects.
     void fitHeightToCards(int columns);
 
+    /// The mark from the bundled artwork, already cropped to the figure. Held
+    /// at its original resolution so the tile can be drawn at any ratio.
+    QImage logoMark_;
+    QLabel* logo_ = nullptr;
     QListWidget* recentList_ = nullptr;
     QStackedWidget* recentStack_ = nullptr;
     QWidget* emptyPage_ = nullptr;

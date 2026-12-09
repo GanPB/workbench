@@ -95,6 +95,13 @@ public:
     /// argument while a segment is pending.
     Prompt prompt(Unit unit) const;
 
+    /// Whether a picked endpoint's length is rounded to a whole millimetre.
+    /// Off unless Preferences asks for it: geometry picked by eye otherwise
+    /// stays exactly where the cursor put it. Turned on, two segments
+    /// eyeballed to the same length come out identical.
+    void setLengthRounding(bool on) { roundLength_ = on; }
+    bool lengthRounding() const { return roundLength_; }
+
 private:
     /// Direction the preview currently points: the arrow-key axis, else the
     /// Shift-locked one, else the direction the cursor established.
@@ -102,6 +109,11 @@ private:
     /// Captures the preview's direction for a Shift lock. No-op until the anchor
     /// and a non-zero preview exist.
     void captureLockedDirection();
+    /// The endpoint the cursor has picked. With length rounding on, and the
+    /// point left free by inference (ground, face, axis, a parallel
+    /// direction), its distance from the anchor lands on a whole millimetre. A
+    /// point snapped to geometry is always returned untouched.
+    Vec3 pickedEndpoint() const;
     /// Rebuilds the dotted reference lines from the anchor and the snap point.
     void updateReferences();
     /// The perpendicular references implied by one inferred point, as point
@@ -121,6 +133,7 @@ private:
     /// True while the anchor came from a click that has drawn nothing yet, so
     /// abandoning the line leaves a point there.
     bool pendingPoint_ = false;
+    bool roundLength_ = false;
     std::vector<Vec3> reference_;
     bool lockRequested_ = false;
     bool lockValid_ = false;

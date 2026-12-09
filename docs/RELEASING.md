@@ -75,9 +75,10 @@ costs nothing but the run.
   `TGZ` there.
 - **The Linux archive is not self-contained.** The target machine needs Qt 6
   runtime libraries and an OpenGL 3.3-capable driver.
-- **No checksums are published.** The release holds the installer and the ZIP
-  plus the Linux archive; a `sha256sum` file beside them would be one more step
-  in the release job.
+- **Checksums are published but not signed.** The release job writes
+  `SHA256SUMS.txt` over the artefacts before it creates the Release, so a
+  download can be compared against it — but the file itself is not signed, so it
+  only detects a damaged or substituted download, not a compromised release.
 - **The NSIS installer is not verified after it is built.** The job fails when
   the artefacts it uploads are missing, which catches a silent `makensis`
   failure, but no run has installed the result and launched it on a clean

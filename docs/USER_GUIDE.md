@@ -498,9 +498,32 @@ work; it never puts a dialog over the canvas, and a document that has never been
 to write to, so it waits for Save As. Before each background write the version it is about to
 replace is copied beside the document as `<name>.bak`, so the auto-save is never the only copy —
 rename that file back if a write ever lands on work you wanted to keep. A manual save leaves no
-such file.
+such file. A save writes the new document beside the old one and replaces it only once the whole
+file is there, so an interrupted save (a full disk, a closed lid) leaves the previous version
+intact rather than a half-written file.
+
+**File -> Export…** writes the model out for another program: binary STL (`model.stl`) or Wavefront
+OBJ (`model.obj`), every face as triangles, in metres and Z-up as the model is stored. The name's
+suffix picks the format, and a name without one takes the format selected in the dialog. Export
+carries surfaces only — drawn lines, guides and labels are not part of either format — and there is
+no importer, so the `.wb` project remains the document.
+
+A `.wb` file opens by double-clicking it where the system is told the type belongs to Workbench:
+the Linux install lays down the desktop entry and MIME definition, and the Windows installer
+registers the extension with its own icon.
 
 ## Inference and snap labels
+
+Every inference is drawn the same way: a dot in its own colour inside a thin dark ring, which
+keeps it readable on the pale grid and on a dark finished surface alike. The shape is the same
+for all of them, so the colour is what names the snap.
+
+A length picked by eye can be made exact. **Preferences -> Camera -> Drawing -> Round picked line
+lengths to whole millimetres** makes two segments eyedropped to the same length come out
+identical, instead of differing by a fraction of a millimetre. It only moves a point inference
+left free — one snapped to a vertex, midpoint, edge, crossing or guide keeps its exact position
+either way, and a typed length is never rounded. It is off until chosen, so drawing by feel
+behaves as it always has.
 
 The status bar and the viewport label the active inference:
 
@@ -510,12 +533,12 @@ The status bar and the viewport label the active inference:
 | Midpoint | The centre of an edge or loose line | Blue dot |
 | On Edge | A point along an edge | Red dot |
 | Intersection | A line being drawn crosses an edge, or a corner's axis, exactly | Yellow dot |
-| Parallel | The line follows an existing edge's direction | Magenta cross |
-| Perpendicular | The line is at right angles to an existing edge | Magenta cross |
-| On Guide | A point along a tape measure guide | Purple cross |
-| On Axis | The cursor is aligned to, or locked to, the X, Y, or Z axis | Axis-coloured cross |
-| On Face | The cursor is on a face interior | Blue cross |
-| Ground Plane | The fallback XY drawing plane | Neutral cross |
+| Parallel | The line follows an existing edge's direction | Magenta dot |
+| Perpendicular | The line is at right angles to an existing edge | Magenta dot |
+| On Guide | A point along a tape measure guide | Purple dot |
+| On Axis | The cursor is aligned to, or locked to, the X, Y, or Z axis | Axis-coloured dot |
+| On Face | The cursor is on a face interior | Blue dot |
+| Ground Plane | The fallback XY drawing plane | Neutral dot |
 
 Snap tolerance is measured in screen pixels, so inference remains usable while zooming. The
 inference under the cursor is recomputed as the view changes, so the marker stays on the point
@@ -705,6 +728,10 @@ group-level transform.
 - Two fillets that meet at a corner share a face there instead of blending into a rounded one. The
   second fillet goes through while its radius fits the first fillet's arc segments; a larger radius
   is refused. When a fillet is refused, the status line says which limit it hit.
+- Export writes triangles only: drawn lines, guides and labels are not part of an STL or OBJ, and
+there is no way to import one back.
+- A rectangle that reaches past the edge of the face it is drawn on is refused rather than splitting
+that face and extending beyond it.
 - There is no SketchUp file compatibility, parametric history, material library, or web stack.
 
 For architecture and design constraints, see [PROJECT_GUIDE.md](PROJECT_GUIDE.md). For the current

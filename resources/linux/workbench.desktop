@@ -4,6 +4,7 @@ Name=Workbench
 GenericName=3D sketching tool
 Comment=Sketch in 3D: draw a shape, then push it into a solid
 Exec=workbench %f
+MimeType=application/x-workbench;
 Icon=workbench
 Terminal=false
 Categories=Graphics;3DGraphics;
