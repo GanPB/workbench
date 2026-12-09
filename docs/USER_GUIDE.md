@@ -92,9 +92,10 @@ one.
 
 On a laptop with no middle button, **Camera -> Pointer** can be set to **Touchpad**, which reveals
 the **Two-finger swipe mapped to** choice: **Orbit** (the default), **Pan** or **Zoom**. This row is
-hidden while a mouse is chosen. **Mouse (smooth scrolling)** is for a wheel whose driver reports
-fine deltas, or only pixels, instead of whole notches: every scroll then zooms rather than being
-read as a pad's gesture. A whole wheel notch always zooms, whichever device is chosen.
+hidden while **Mouse (wheel)** is chosen. The choice is the rule: a mouse always zooms, including a
+wheel whose driver reports fine deltas or only pixels instead of whole notches, while a touchpad's
+scroll is the gesture above. A whole wheel notch still zooms under Touchpad, so a laptop with a
+mouse plugged in keeps its wheel.
 
 Shift and Ctrl + swipe take the other two motions, so all three stay one gesture apart:
 

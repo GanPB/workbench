@@ -6689,6 +6689,29 @@ void drawingTheMiddleFaceBringsBackItsNeighbours()
     checkValid(document, "after the middle face");
 }
 
+/// Two components with the same name cannot be told apart in the list, so the
+/// document suffixes a duplicate rather than accepting it. A rename obeys the
+/// same rule, and compares without regard to case.
+void componentNamesAreUnique()
+{
+    wb::Document document;
+    document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.0, 0.0, 0.0),
+                      wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(0.0, 1.0, 0.0)});
+    document.addFace({wb::Vec3(3.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                      wb::Vec3(4.0, 1.0, 0.0), wb::Vec3(3.0, 1.0, 0.0)});
+
+    const int first = document.createComponent({0}, "Frame");
+    const int second = document.createComponent({1}, "Frame");
+    check(first >= 0 && second >= 0, "two components are made");
+    check(document.componentName(first) == "Frame", "the first keeps its name");
+    check(document.componentName(second) == "Frame 2",
+          "a duplicate name takes the next free suffix");
+
+    check(document.renameComponent(second, "frame"), "a rename to a taken name is accepted");
+    check(document.componentName(second) == "frame 2",
+          "a rename that collides is suffixed too, case-insensitively");
+}
+
 /// Copy takes the selected faces into an internal clipboard and paste adds them
 /// back as one undo step. The clipboard holds positions, not indices, so it
 /// survives edits between the copy and the paste.
@@ -6755,6 +6778,7 @@ int main()
     eraserRemovesGeometry();
     undoAndRedo();
     copyAndPasteGeometry();
+    componentNamesAreUnique();
     typedLengthDrawsLooseEdge();
     typedValuesPreviewFirst();
     selectionPicksAndBoxes();

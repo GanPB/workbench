@@ -8,7 +8,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QPushButton>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -22,6 +21,7 @@ namespace {
 
 constexpr int kIdRole = Qt::UserRole;
 constexpr int kComponentRole = Qt::UserRole + 1;
+constexpr int kNameRole = Qt::UserRole + 2;
 
 }  // namespace
 
@@ -33,11 +33,10 @@ void CollectionsPanel::applyStyle()
         "QLabel#collectionsTitle { color: @ink; font-size: 14px; font-weight: 600; }"
         "QListWidget { background: @surface; border: 1px solid @border; border-radius: 8px; "
         "color: @ink; font-size: 12px; }"
-        "QPushButton { background: @control; border: 1px solid @border; border-radius: 7px; "
-        "color: @controlText; padding: 4px 10px; }"
-        "QPushButton:hover { background: @hover; }"
-        "QToolButton { border: none; color: @muted; font-size: 16px; padding: 1px 6px; }"
-        "QToolButton:hover { background: @hover; border-radius: 4px; }")));
+        "QListWidget::item { padding: 1px 0; }"
+        "QLabel#collectionRow { color: @ink; background: transparent; }"
+        "QToolButton { border: none; color: @muted; font-size: 13px; padding: 1px 4px; }"
+        "QToolButton:hover { background: @hover; border-radius: 4px; color: @ink; }")));
 }
 
 void CollectionsPanel::restyle()
@@ -81,41 +80,21 @@ CollectionsPanel::CollectionsPanel(QWidget* parent)
     list_->setAlternatingRowColors(true);
     layout->addWidget(list_, 1);
 
-    auto* buttons = new QHBoxLayout();
-    buttons->setContentsMargins(0, 0, 0, 0);
-    auto* selectButton = new QPushButton(tr("Select"), this);
-    auto* renameButton = new QPushButton(tr("Rename…"), this);
-    auto* removeButton = new QPushButton(tr("Remove"), this);
-    buttons->addWidget(selectButton);
-    buttons->addWidget(renameButton);
-    buttons->addWidget(removeButton);
-    buttons->addStretch(1);
-    layout->addLayout(buttons);
-
-    // The two roles every action needs: which collection, and which kind.
-    const auto current = [this](int* id, bool* component) {
-        *id = -1;
-        *component = false;
-        QListWidgetItem* item = list_->currentItem();
-        if (!item) return false;
-        *id = item->data(kIdRole).toInt();
-        *component = item->data(kComponentRole).toBool();
-        return *id >= 0;
-    };
-
-    connect(selectButton, &QPushButton::clicked, this, [this, current] {
-        int id = -1;
-        bool component = false;
-        if (!document_ || !current(&id, &component)) return;
+    // A click selects what the row stands for; a double-click renames it; the
+    // row's own close control removes it. The panel has no buttons of its own,
+    // so the list is the whole interface.
+    connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+        if (!document_ || !item) return;
 
         std::vector<int> faces;
+        const int id = item->data(kIdRole).toInt();
         const auto addFaces = [this, &faces](const std::vector<int>& faceIds) {
             for (int faceId : faceIds) {
                 const int face = document_->mesh().faceIndexById(faceId);
                 if (face >= 0) faces.push_back(face);
             }
         };
-        if (component) {
+        if (item->data(kComponentRole).toBool()) {
             for (const wb::Component& entry : document_->components())
                 if (entry.id == id) addFaces(entry.faceIds);
         } else {
@@ -125,19 +104,12 @@ CollectionsPanel::CollectionsPanel(QWidget* parent)
         emit facesSelected(faces);
     });
 
-    connect(renameButton, &QPushButton::clicked, this, [this, current] {
-        int id = -1;
-        bool component = false;
-        if (!document_ || !current(&id, &component)) return;
+    connect(list_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
+        if (!document_ || !item) return;
 
-        QString oldName;
-        if (component) {
-            for (const wb::Component& entry : document_->components())
-                if (entry.id == id) oldName = QString::fromStdString(entry.name);
-        } else {
-            for (const wb::Group& entry : document_->groups())
-                if (entry.id == id) oldName = QString::fromStdString(entry.name);
-        }
+        const int id = item->data(kIdRole).toInt();
+        const bool component = item->data(kComponentRole).toBool();
+        const QString oldName = item->data(kNameRole).toString();
 
         bool accepted = false;
         const QString name = QInputDialog::getText(
@@ -149,20 +121,6 @@ CollectionsPanel::CollectionsPanel(QWidget* parent)
             document_->renameComponent(id, name.trimmed().toStdString());
         else
             document_->renameGroup(id, name.trimmed().toStdString());
-
-        refresh();
-        emit documentEdited();
-    });
-
-    connect(removeButton, &QPushButton::clicked, this, [this, current] {
-        int id = -1;
-        bool component = false;
-        if (!document_ || !current(&id, &component)) return;
-
-        if (component)
-            document_->removeComponent(id);
-        else
-            document_->removeGroup(id);
 
         refresh();
         emit documentEdited();
@@ -184,22 +142,52 @@ void CollectionsPanel::refresh()
     list_->clear();
     if (!document_) return;
 
+    const auto addRow = [this](const QString& text, const QString& name, int id, bool component) {
+        auto* item = new QListWidgetItem(list_);
+        item->setData(kIdRole, id);
+        item->setData(kComponentRole, component);
+        item->setData(kNameRole, name);
+        item->setToolTip(tr("Click to select, double-click to rename."));
+
+        auto* row = new QWidget(list_);
+        auto* rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(6, 2, 4, 2);
+        rowLayout->setSpacing(4);
+        auto* label = new QLabel(text, row);
+        label->setObjectName(QStringLiteral("collectionRow"));
+        rowLayout->addWidget(label, 1);
+
+        auto* remove = new QToolButton(row);
+        remove->setText(QStringLiteral("✕"));
+        remove->setToolTip(tr("Remove %1").arg(name));
+        remove->setAccessibleName(tr("Remove %1").arg(name));
+        remove->setCursor(Qt::PointingHandCursor);
+        rowLayout->addWidget(remove);
+        connect(remove, &QToolButton::clicked, this, [this, id, component] {
+            if (!document_) return;
+            if (component)
+                document_->removeComponent(id);
+            else
+                document_->removeGroup(id);
+            refresh();
+            emit documentEdited();
+        });
+
+        list_->setItemWidget(item, row);
+    };
+
     for (const wb::Group& group : document_->groups()) {
-        auto* item = new QListWidgetItem(
-            tr("Group · %1 — %n face(s)", nullptr, static_cast<int>(group.faceIds.size()))
-                .arg(QString::fromStdString(group.name)),
-            list_);
-        item->setData(kIdRole, group.id);
-        item->setData(kComponentRole, false);
+        const QString name = QString::fromStdString(group.name);
+        addRow(tr("Group · %1 — %n face(s)", nullptr, static_cast<int>(group.faceIds.size()))
+                   .arg(name),
+               name, group.id, false);
     }
     for (const wb::Component& component : document_->components()) {
-        auto* item = new QListWidgetItem(
-            tr("Component · %1 — %n face(s)", nullptr,
-               static_cast<int>(component.faceIds.size()))
-                .arg(QString::fromStdString(component.name)),
-            list_);
-        item->setData(kIdRole, component.id);
-        item->setData(kComponentRole, true);
+        const QString name = QString::fromStdString(component.name);
+        addRow(tr("Component · %1 — %n face(s)", nullptr,
+                  static_cast<int>(component.faceIds.size()))
+                   .arg(name),
+               name, component.id, true);
     }
 
     if (list_->count() == 0) return;

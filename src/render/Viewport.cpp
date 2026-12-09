@@ -3120,39 +3120,16 @@ void Viewport::wheelEvent(QWheelEvent* event)
     // (then pan), and Ctrl is whichever of the three is left over, so all of
     // them stay reachable without leaving the pad.
     //
-    // Telling a stream from a wheel: platforms with a high-resolution trackpad
-    // report it through pixelDelta(). Qt never sets that on Windows — its
-    // plugin passes an empty pixel delta and the raw WM_MOUSEWHEEL distance as
-    // the angle — and a Windows precision touchpad sends its scroll as a
-    // stream of single-unit angle deltas, where a wheel notch is 120. So an
-    // angle that is not a whole number of notches is a smooth gesture too.
-    // Reading such a stream as notches gave each of its events a 1/120th of a
-    // notch of work, which is why a Windows touchpad barely moved; and the
-    // mouse path below ignores Ctrl and quarters Shift, which is why the
-    // modified swipes did nothing there. Neither is read as a wheel: the
-    // stream takes the swipe mapping even when the device preference is left
-    // at Mouse. The explicit Touchpad preference still covers devices that
-    // report whole notches in a stream.
-    //
-    // A stream that carries no pixels is read at one angle unit to the pixel,
-    // which is the rate the pixel path uses, so a Windows swipe moves the view
-    // as far as the same travel does on Linux. Reading it at forty pixels to
-    // the notch left every sample a third of a pixel of travel: the orbit base
-    // still turned visibly, because a degree or two reads as motion, but pan
-    // and zoom need tens of pixels and whole notches, so the Shift and Ctrl
-    // swipes crawled. Whole notches keep the notch rate.
-    // A whole wheel notch is a wheel, and it must zoom whatever else the event
-    // carries and whatever Preferences says: the wheel was reading as a swipe
-    // whenever the pointer device was left at Touchpad, which is where someone
-    // who uses both a pad and a mouse leaves it, and there the wheel orbited or
-    // panned instead of zooming. A pad's swipe never arrives as a whole notch —
-    // it is a stream of small samples — so the pad's gesture is untouched.
+    // The device choice is the whole rule, with no attempt to tell a pad's
+    // stream from a wheel by the shape of its deltas: the two are not reliably
+    // distinguishable, and guessing wrong turned the wheel into a gesture. A
+    // mouse, which may report notches, fine deltas or only pixels, zooms. A
+    // whole notch zooms even with Touchpad selected, so a laptop with a mouse
+    // plugged in keeps its wheel.
     const QPoint angle = event->angleDelta();
     const bool wholeNotch = angle.y() != 0 && angle.y() % 120 == 0 && angle.x() % 120 == 0;
     const bool fineAngle = angle.x() % 120 != 0 || angle.y() % 120 != 0;
-    const bool smoothScroll = !event->pixelDelta().isNull() || fineAngle;
-    if (!wholeNotch && pointerDevice_ != PointerDevice::SmoothMouse &&
-        (pointerDevice_ == PointerDevice::Touchpad || smoothScroll)) {
+    if (pointerDevice_ == PointerDevice::Touchpad && !wholeNotch) {
         QPointF swipe = event->pixelDelta();
         if (swipe.isNull())
             swipe = fineAngle ? QPointF(angle)
@@ -3223,11 +3200,10 @@ void Viewport::wheelEvent(QWheelEvent* event)
     // a quarter-step zoom for placing points at millimetre distances, where a
     // full notch can overshoot the neighbourhood.
     double steps = static_cast<double>(event->angleDelta().y()) / 120.0;
-    // A smooth-scrolling mouse may report only pixels. The swipe rate is one
-    // pixel to the pixel, so reading a notch's worth of it as a notch's worth
-    // of zoom keeps its speed comparable with a notched wheel's.
-    if (steps == 0.0 && pointerDevice_ == PointerDevice::SmoothMouse)
-        steps = event->pixelDelta().y() / kSwipePixelsPerNotch;
+    // A mouse whose driver reports smooth scrolling may send fine angles, and
+    // some send only pixels. The swipe rate is one pixel to the pixel, so a
+    // notch's worth of it is a notch's worth of zoom.
+    if (steps == 0.0) steps = event->pixelDelta().y() / kSwipePixelsPerNotch;
     if (steps == 0.0) {
         event->ignore();
         return;

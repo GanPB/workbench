@@ -2,6 +2,59 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 242 — component names, and the panels
+
+**Asked:** components should have unique names; the collections card's Select, Rename and Remove
+buttons should go (click selects, double-click renames, a row control removes); a crash when
+creating a component; what Copy with Move is for; and whether groups should be removed now that
+components exist.
+
+**Names.** `Document::uniqueComponentName` suffixes a duplicate with " 2", " 3" ... and compares
+case-insensitively. `createComponent` and `renameComponent` both go through it, so the rule holds
+for the dialog, the save loader and any future caller.
+
+**Card.** The three buttons are gone. A click on a row selects its faces, a double-click opens the
+rename dialog with the current name, and a ✕ control at the right of each row removes that entry.
+The row is a small widget (label plus control) rather than a second column, so the list stays one
+list and the selection highlight still works.
+
+**Crash.** Not reproduced headlessly: `ui_test` calls `Document::createComponent` directly and the
+kernel path is covered. The one structural suspect was the context menu's Make Component action
+opening a modal name dialog from inside `QMenu::exec`'s nested loop; that connection is now
+`Qt::QueuedConnection`, so the menu finishes first. This needs a real report — which action, which
+platform — before it can be called fixed.
+
+**Not done:** removing groups. They are not identical to components: a group is only a named
+selection set, while a component also carries an editing context (`beginComponentEdit`) and its own
+section of the saved file. Components can replace groups everywhere, but deleting groups touches
+the document, save format, selection, panel, menus, translations and tests, and is worth its own
+session.
+
+## Session 241 — two pointer devices again
+
+**Asked:** why the pointer list had two mice, and to keep exactly two devices, mouse and touchpad.
+It had a third, **Mouse (smooth scrolling)**, added in session 240 as an explicit way to say "this
+wheel reports fine deltas, do not read it as a pad's stream". The user is right that it is clutter.
+
+**What changed.** `SmoothMouse` is gone from the enum, the stored keys and the dialog. The device
+choice is now the whole rule expressed in the code: **Mouse** zooms on anything — a whole notch, a
+fine angle, or a pixel-only scroll at the one-notch-per-40-pixels rate — and **Touchpad** reads a
+stream as the two-finger gesture. A whole notch still zooms under Touchpad so a laptop with a mouse
+plugged in keeps its wheel. The delta-shape detection that used to override the setting (a fine
+angle meant swipe even at Mouse) is gone with it: a saved `smoothMouse` value loads as a plain
+mouse.
+
+**The trade, stated plainly.** A Windows precision touchpad sending a stream of 1-unit angle deltas
+is now read as a mouse unless Touchpad is selected, because the two cannot be told apart reliably.
+Previously the heuristic covered that case at the cost of a smooth-scrolling mouse being read as a
+pad; the two errors cannot both be avoided, and the user chose the simpler model. The Windows
+touchpad user must pick Touchpad once; it is saved.
+
+**Verified:** build clean, no warnings; `ctest` **11/11**. `ui_test` now holds the contract that a
+mouse zooms on a notch, on a fine delta and on a pixel-only scroll, that a touchpad's fine and pixel
+streams swipe, that a notch zooms even under Touchpad, and that the dialog offers exactly two
+devices. The manual Windows-touchpad path is not re-tested on hardware here.
+
 ## Session 240 — copy and paste for geometry
 
 **Asked:** the context menu offered Copy but no Paste. Copy there armed the Move tool in copy

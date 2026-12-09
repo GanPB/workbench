@@ -614,6 +614,33 @@ bool Document::removeGroup(int id)
     return true;
 }
 
+std::string Document::uniqueComponentName(const std::string& wanted, int ignoreId) const
+{
+    const auto taken = [this, ignoreId](const std::string& candidate) {
+        for (const Component& component : components_) {
+            if (component.id == ignoreId) continue;
+            if (component.name.size() != candidate.size()) continue;
+            bool same = true;
+            for (std::size_t i = 0; i < candidate.size(); ++i) {
+                if (std::tolower(static_cast<unsigned char>(component.name[i])) !=
+                    std::tolower(static_cast<unsigned char>(candidate[i]))) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) return true;
+        }
+        return false;
+    };
+
+    if (!taken(wanted)) return wanted;
+    for (int suffix = 2; suffix < 1000; ++suffix) {
+        const std::string candidate = wanted + " " + std::to_string(suffix);
+        if (!taken(candidate)) return candidate;
+    }
+    return wanted;
+}
+
 int Document::createComponent(const std::vector<int>& faces, const std::string& name)
 {
     std::vector<int> ids;
@@ -649,7 +676,9 @@ int Document::createComponent(const std::vector<int>& faces, const std::string& 
 
     Component component;
     component.id = nextComponentId_++;
-    component.name = name.empty() ? "Component " + std::to_string(component.id) : name;
+    const std::string wanted =
+        name.empty() ? "Component " + std::to_string(component.id) : name;
+    component.name = uniqueComponentName(wanted, -1);
     component.faceIds = std::move(ids);
     components_.push_back(std::move(component));
     record(before);
@@ -666,9 +695,10 @@ bool Document::renameComponent(int id, const std::string& name)
     if (it == components_.end()) return false;
 
     const std::string cleaned = name.empty() ? "Component " + std::to_string(id) : name;
-    if (it->name == cleaned) return false;
+    const std::string unique = uniqueComponentName(cleaned, id);
+    if (it->name == unique) return false;
     const Snapshot before = snapshot();
-    it->name = cleaned;
+    it->name = unique;
     record(before);
     touch();
     return true;

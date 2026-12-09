@@ -50,18 +50,10 @@ public:
 
     Camera& camera() { return camera_; }
 
-    /// How the pointer reaches the view. A mouse's wheel turns in notches; a
-    /// touchpad sends a smooth stream — pixels, or on Windows a stream of
-    /// sub-notch angle deltas — which has to be read as a gesture, or a
-    /// two-finger scroll either flies across the model or barely moves it.
-    enum class PointerDevice {
-        Mouse,
-        /// A mouse whose driver reports smooth scrolling: its deltas are fine
-        /// and often come with pixels, but they are still a wheel, so every
-        /// scroll zooms rather than being read as a pad's gesture.
-        SmoothMouse,
-        Touchpad,
-    };
+    /// How the pointer reaches the view. A mouse's wheel turns in notches (or,
+    /// with a smooth-scrolling driver, in fine deltas or pixels) and always
+    /// zooms; a touchpad sends a stream that is read as a two-finger gesture.
+    enum class PointerDevice { Mouse, Touchpad };
     void setPointerDevice(PointerDevice device) { pointerDevice_ = device; }
     PointerDevice pointerDevice() const { return pointerDevice_; }
 

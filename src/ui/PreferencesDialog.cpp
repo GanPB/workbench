@@ -152,17 +152,14 @@ PreferencesDialog::PreferencesDialog(const Settings& current, QWidget* parent)
     pointer_ = new QComboBox(pointerBox);
     styleComboBoxPopup(pointer_);
     pointer_->addItem(tr("Mouse (wheel)"), QStringLiteral("mouse"));
-    pointer_->addItem(tr("Mouse (smooth scrolling)"), QStringLiteral("smoothMouse"));
     pointer_->addItem(tr("Touchpad"), QStringLiteral("touchpad"));
     const int chosenPointer =
         pointer_->findData(current.pointer.isEmpty() ? QStringLiteral("mouse") : current.pointer);
     if (chosenPointer >= 0) pointer_->setCurrentIndex(chosenPointer);
     pointer_->setObjectName(QStringLiteral("pointerDevice"));
     pointer_->setToolTip(tr("A touchpad sends smooth scrolling instead of wheel notches, so it "
-                            "is read as a gesture.\n"
-                            "Choose Smooth scrolling for a mouse whose wheel reports small "
-                            "deltas or only pixels instead of notches.\n"
-                            "A whole wheel notch always zooms, whatever is chosen here."));
+                            "is read as a gesture. The wheel of a mouse always zooms, even "
+                            "when it reports fine deltas or only pixels."));
     pointerForm->addRow(tr("Device:"), pointer_);
 
     // What the pad's base gesture does. Shift and Ctrl each take one of the two

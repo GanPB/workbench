@@ -469,6 +469,12 @@ private:
     /// seams it brought back are the last edge of the regions beside it.
     void fillLoopsBeside(int face);
 
+    /// `wanted`, or the same name with " 2", " 3" ... appended until no other
+    /// component uses it. Two components with the same name cannot be told
+    /// apart in the list, so the document makes the names unique rather than
+    /// trusting the caller to.
+    std::string uniqueComponentName(const std::string& wanted, int ignoreId) const;
+
     Mesh mesh_;
     std::vector<Segment> looseEdges_;
     std::vector<Segment> guides_;

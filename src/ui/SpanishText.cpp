@@ -263,7 +263,6 @@ const Entry kSpanish[] = {
     {"Pointer", "Puntero", nullptr},
     {"Device:", "Dispositivo:", nullptr},
     {"Mouse (wheel)", "Ratón (rueda)", nullptr},
-    {"Mouse (smooth scrolling)", "Ratón (desplazamiento suave)", nullptr},
     {"Touchpad", "Panel táctil", nullptr},
     {"Two-finger swipe mapped to:", "Gesto de dos dedos asignado a:", nullptr},
     {"Orbit", "Órbita", nullptr},
@@ -274,10 +273,11 @@ const Entry kSpanish[] = {
      "Mayús + gesto y Ctrl + gesto hacen las otras dos acciones, así que las tres quedan a un "
      "gesto de distancia.",
      nullptr},
-    {"A touchpad sends smooth scrolling instead of wheel notches, so it is read at a gentler "
-     "rate.",
+    {"A touchpad sends smooth scrolling instead of wheel notches, so it is read as a gesture. "
+     "The wheel of a mouse always zooms, even when it reports fine deltas or only pixels.",
      "Un panel táctil envía desplazamiento continuo en lugar de muescas de rueda, así que se "
-     "lee a un ritmo más suave.",
+     "lee como un gesto. La rueda de un ratón siempre hace zoom, aunque informe deltas finos "
+     "o solo píxeles.",
      nullptr},
     {" deg/px", " °/px", nullptr},
     {"How far the view turns for each pixel the middle mouse button is dragged.\nLower is calmer.",

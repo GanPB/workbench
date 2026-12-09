@@ -118,8 +118,6 @@ QString pointerDeviceKey(Viewport::PointerDevice device)
     switch (device) {
     case Viewport::PointerDevice::Touchpad:
         return QStringLiteral("touchpad");
-    case Viewport::PointerDevice::SmoothMouse:
-        return QStringLiteral("smoothMouse");
     case Viewport::PointerDevice::Mouse:
         break;
     }
@@ -129,7 +127,6 @@ QString pointerDeviceKey(Viewport::PointerDevice device)
 Viewport::PointerDevice pointerDeviceFromKey(const QString& key)
 {
     if (key == QStringLiteral("touchpad")) return Viewport::PointerDevice::Touchpad;
-    if (key == QStringLiteral("smoothMouse")) return Viewport::PointerDevice::SmoothMouse;
     return Viewport::PointerDevice::Mouse;
 }
 
@@ -538,7 +535,12 @@ MainWindow::MainWindow(QWidget* parent)
         setPropertiesVisible(true);
     });
     connect(viewport_, &Viewport::makeGroupRequested, this, &MainWindow::makeGroup);
-    connect(viewport_, &Viewport::makeComponentRequested, this, &MainWindow::makeComponent);
+    // Queued: the request comes from a context-menu action, and the name dialog
+    // must not open while that menu is still running its own event loop. That
+    // is the one path that took the dialog out of a nested loop, and it is where
+    // creating a component from the context menu could take the window down.
+    connect(viewport_, &Viewport::makeComponentRequested, this, &MainWindow::makeComponent,
+            Qt::QueuedConnection);
     connect(viewport_, &Viewport::collectionsRequested, this, [this] {
         setCollectionsVisible(true);
     });
