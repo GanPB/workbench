@@ -239,6 +239,19 @@ if (WIN32)
         DeleteRegKey HKCR "Workbench.Document"
         DeleteRegKey HKCR ".wb"
     ]=])
+
+    # CPack writes these values as quoted `set()` arguments in CPackConfig.cmake.
+    # Escape their NSIS backslashes and quotes for that intermediate CMake file;
+    # otherwise CPack's config parser treats paths like `\Workbench` as invalid
+    # escapes, and the embedded registry quotes terminate the value early.
+    foreach(_nsis_setting IN ITEMS
+            CPACK_NSIS_CREATE_ICONS_EXTRA
+            CPACK_NSIS_DELETE_ICONS_EXTRA
+            CPACK_NSIS_EXTRA_INSTALL_COMMANDS
+            CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS)
+        string(REPLACE [[\]] [[\\]] ${_nsis_setting} "${${_nsis_setting}}")
+        string(REPLACE [["]] [[\"]] ${_nsis_setting} "${${_nsis_setting}}")
+    endforeach()
 else()
     # A portable tarball works everywhere; `cpack -G DEB` (or any other
     # generator) can be asked for explicitly where the platform supports it.
