@@ -4,6 +4,9 @@
 [![Qt Widgets](https://img.shields.io/badge/Qt-Widgets-41CD52?logo=qt&logoColor=white)](https://doc.qt.io/qt-6/qtwidgets-index.html)
 [![OpenGL](https://img.shields.io/badge/OpenGL-3.3-5586A4?logo=opengl&logoColor=white)](https://www.khronos.org/opengl/)
 
+**This project is in an early state, expect some bugs. I mainly made it to use it for my woodworking
+journey. This is inspired on how SketchUp works, if you find any issue, please let me know.**
+
 **A native desktop tool for quick, hands-on 3D sketching.** Draw planar shapes, edit faces,
 and build forms with a focused workflow:
 
