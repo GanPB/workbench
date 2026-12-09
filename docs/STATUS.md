@@ -33,8 +33,14 @@ way (raw, hence the need for those escapes), so the local reproduction matches t
 **Landing page images.** `site/workbench/index.html` referenced `images/icon.png`, `images/01.png`
 and `images/02.png`, but no `images/` directory was ever committed, so publishing would have shipped
 a missing favicon, logo and both screenshots. Copied the three from `docs/images/` (`logo.png` used
-as `icon.png`); every local reference in `site/` now resolves. `GanPB.github.io` exists and is still
-empty (`git ls-remote` lists no refs), so only the push and the Pages setting remain.
+as `icon.png`); every local reference in `site/` now resolves.
+
+The site is published from `GanPB/GanPB.github.io` (`main`, Pages "deploy from a branch", root).
+Checked from here: `https://ganpb.github.io/` serves the redirect page, `https://ganpb.github.io/workbench/`
+serves the landing page with its canonical URL, and the two screenshots, the icon, `sitemap.xml`
+and `robots.txt` all return 200. Not done: Search Console / Bing submission, the app repo's
+Website field, and a README link — all account actions. The favicon is still the 5000×5000
+`logo.png` (265 KB).
 
 ## Session 243 — escape NSIS commands in CPack config
 
