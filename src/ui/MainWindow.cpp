@@ -111,6 +111,28 @@ Viewport::SwipeAction swipeActionFromKey(const QString& key)
     return Viewport::SwipeAction::Orbit;
 }
 
+/// The stored spelling of the pointer device. An unknown key is a plain mouse,
+/// which is what the wheel is on every desktop before anyone says otherwise.
+QString pointerDeviceKey(Viewport::PointerDevice device)
+{
+    switch (device) {
+    case Viewport::PointerDevice::Touchpad:
+        return QStringLiteral("touchpad");
+    case Viewport::PointerDevice::SmoothMouse:
+        return QStringLiteral("smoothMouse");
+    case Viewport::PointerDevice::Mouse:
+        break;
+    }
+    return QStringLiteral("mouse");
+}
+
+Viewport::PointerDevice pointerDeviceFromKey(const QString& key)
+{
+    if (key == QStringLiteral("touchpad")) return Viewport::PointerDevice::Touchpad;
+    if (key == QStringLiteral("smoothMouse")) return Viewport::PointerDevice::SmoothMouse;
+    return Viewport::PointerDevice::Mouse;
+}
+
 /// Takes the single-key tool shortcuts away and gives them back. A label can
 /// contain any letter, so they stand down while its box is open — and only then:
 /// selecting the Text tool must still leave every tool key working, or the tool
@@ -866,11 +888,9 @@ void MainWindow::loadPreferences()
         settings.value(QStringLiteral("display/referenceLines"), false).toBool());
     cursorDotAct_->setChecked(
         settings.value(QStringLiteral("display/cursorDot"), false).toBool());
-    viewport_->setPointerDevice(
+    viewport_->setPointerDevice(pointerDeviceFromKey(
         settings.value(QStringLiteral("input/pointerDevice"), QStringLiteral("mouse"))
-                    .toString() == QStringLiteral("touchpad")
-            ? Viewport::PointerDevice::Touchpad
-            : Viewport::PointerDevice::Mouse);
+            .toString()));
     viewport_->setSwipeAction(swipeActionFromKey(
         settings.value(QStringLiteral("input/swipeAction"), QStringLiteral("orbit")).toString()));
     viewport_->setLengthRounding(
@@ -946,9 +966,7 @@ void MainWindow::savePreferences() const
     settings.setValue(QStringLiteral("display/cursorDot"), cursorDotAct_->isChecked());
     settings.setValue(QStringLiteral("display/mutedSelection"), viewport_->mutedSelection());
     settings.setValue(QStringLiteral("input/pointerDevice"),
-                      viewport_->pointerDevice() == Viewport::PointerDevice::Touchpad
-                          ? QStringLiteral("touchpad")
-                          : QStringLiteral("mouse"));
+                      pointerDeviceKey(viewport_->pointerDevice()));
     settings.setValue(QStringLiteral("input/swipeAction"), swipeActionKey(viewport_->swipeAction()));
     settings.setValue(QStringLiteral("input/lengthRounding"), viewport_->lengthRounding());
     settings.setValue(QStringLiteral("display/chromeTranslucency"), chromeTranslucency_);
@@ -1079,9 +1097,7 @@ void MainWindow::editPreferences()
     current.autoSaveMinutes = autoSaveMinutes_;
     current.autoSaveNotification = autoSaveNotificationEnabled_;
     current.language = language_;
-    current.pointer = viewport_->pointerDevice() == Viewport::PointerDevice::Touchpad
-                          ? QStringLiteral("touchpad")
-                          : QStringLiteral("mouse");
+    current.pointer = pointerDeviceKey(viewport_->pointerDevice());
     current.swipe = swipeActionKey(viewport_->swipeAction());
     current.lengthRounding = viewport_->lengthRounding();
     current.shortcuts = currentToolShortcuts();
@@ -1101,9 +1117,7 @@ void MainWindow::editPreferences()
     referenceLinesAct_->setChecked(chosen.referenceLines);
     cursorDotAct_->setChecked(chosen.cursorDot);
     viewport_->setMutedSelection(chosen.mutedSelection);
-    viewport_->setPointerDevice(chosen.pointer == QStringLiteral("touchpad")
-                                    ? Viewport::PointerDevice::Touchpad
-                                    : Viewport::PointerDevice::Mouse);
+    viewport_->setPointerDevice(pointerDeviceFromKey(chosen.pointer));
     viewport_->setSwipeAction(swipeActionFromKey(chosen.swipe));
     viewport_->setLengthRounding(chosen.lengthRounding);
     chromeTranslucency_ = chosen.chromeTranslucency;

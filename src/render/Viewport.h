@@ -54,7 +54,14 @@ public:
     /// touchpad sends a smooth stream — pixels, or on Windows a stream of
     /// sub-notch angle deltas — which has to be read as a gesture, or a
     /// two-finger scroll either flies across the model or barely moves it.
-    enum class PointerDevice { Mouse, Touchpad };
+    enum class PointerDevice {
+        Mouse,
+        /// A mouse whose driver reports smooth scrolling: its deltas are fine
+        /// and often come with pixels, but they are still a wheel, so every
+        /// scroll zooms rather than being read as a pad's gesture.
+        SmoothMouse,
+        Touchpad,
+    };
     void setPointerDevice(PointerDevice device) { pointerDevice_ = device; }
     PointerDevice pointerDevice() const { return pointerDevice_; }
 

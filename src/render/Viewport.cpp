@@ -3087,7 +3087,8 @@ void Viewport::wheelEvent(QWheelEvent* event)
     const bool wholeNotch = angle.y() != 0 && angle.y() % 120 == 0 && angle.x() % 120 == 0;
     const bool fineAngle = angle.x() % 120 != 0 || angle.y() % 120 != 0;
     const bool smoothScroll = !event->pixelDelta().isNull() || fineAngle;
-    if (!wholeNotch && (pointerDevice_ == PointerDevice::Touchpad || smoothScroll)) {
+    if (!wholeNotch && pointerDevice_ != PointerDevice::SmoothMouse &&
+        (pointerDevice_ == PointerDevice::Touchpad || smoothScroll)) {
         QPointF swipe = event->pixelDelta();
         if (swipe.isNull())
             swipe = fineAngle ? QPointF(angle)
@@ -3158,6 +3159,11 @@ void Viewport::wheelEvent(QWheelEvent* event)
     // a quarter-step zoom for placing points at millimetre distances, where a
     // full notch can overshoot the neighbourhood.
     double steps = static_cast<double>(event->angleDelta().y()) / 120.0;
+    // A smooth-scrolling mouse may report only pixels. The swipe rate is one
+    // pixel to the pixel, so reading a notch's worth of it as a notch's worth
+    // of zoom keeps its speed comparable with a notched wheel's.
+    if (steps == 0.0 && pointerDevice_ == PointerDevice::SmoothMouse)
+        steps = event->pixelDelta().y() / kSwipePixelsPerNotch;
     if (steps == 0.0) {
         event->ignore();
         return;

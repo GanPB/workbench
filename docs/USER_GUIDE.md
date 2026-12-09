@@ -91,8 +91,10 @@ measured in screen pixels, so an orbit turns at the same rate on a scaled displa
 one.
 
 On a laptop with no middle button, **Camera -> Pointer** can be set to **Touchpad**, which reveals
-the **Two-finger swipe mapped to** choice: **Orbit** (the default), **Pan** or **Zoom**. A mouse
-wheel still zooms a notch at a time, and this row is hidden while a mouse is chosen.
+the **Two-finger swipe mapped to** choice: **Orbit** (the default), **Pan** or **Zoom**. This row is
+hidden while a mouse is chosen. **Mouse (smooth scrolling)** is for a wheel whose driver reports
+fine deltas, or only pixels, instead of whole notches: every scroll then zooms rather than being
+read as a pad's gesture. A whole wheel notch always zooms, whichever device is chosen.
 
 Shift and Ctrl + swipe take the other two motions, so all three stay one gesture apart:
 

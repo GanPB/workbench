@@ -251,6 +251,7 @@ const Entry kSpanish[] = {
     {"Pointer", "Puntero", nullptr},
     {"Device:", "Dispositivo:", nullptr},
     {"Mouse (wheel)", "Ratón (rueda)", nullptr},
+    {"Mouse (smooth scrolling)", "Ratón (desplazamiento suave)", nullptr},
     {"Touchpad", "Panel táctil", nullptr},
     {"Two-finger swipe mapped to:", "Gesto de dos dedos asignado a:", nullptr},
     {"Orbit", "Órbita", nullptr},

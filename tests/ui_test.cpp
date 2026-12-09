@@ -704,6 +704,21 @@ int main(int argc, char** argv)
               "a wheel notch zooms even with the Touchpad device selected");
         canvas->setPointerDevice(Viewport::PointerDevice::Mouse);
 
+        // A mouse whose driver reports smooth scrolling is a device choice, not
+        // a guess from the size of the delta: the same fine angle a plain mouse
+        // reads as a pad sample zooms here, and so does a scroll that carries
+        // only pixels.
+        canvas->setPointerDevice(Viewport::PointerDevice::SmoothMouse);
+        canvas->camera().setDistance(10.0);
+        wheel(QPoint(0, 0), QPoint(0, 15));
+        check(canvas->camera().distance() < 10.0,
+              "a smooth-scrolling mouse's fine delta zooms");
+        canvas->camera().setDistance(10.0);
+        wheel(QPoint(0, 40), QPoint(0, 0));
+        check(canvas->camera().distance() < 10.0,
+              "a smooth-scrolling mouse's pixel-only scroll zooms");
+        canvas->setPointerDevice(Viewport::PointerDevice::Mouse);
+
         // A Windows precision touchpad reports no pixel delta at all: its
         // scroll arrives as a stream of single-unit angle deltas, where a
         // notch is 120. Read as a wheel, every such event did a 1/120th of a
@@ -849,6 +864,13 @@ int main(int argc, char** argv)
             check(pointerDialog.settings().swipe == QStringLiteral("orbit"),
                   "the swipe starts as orbit");
             check(swipe->isHidden(), "the swipe action is hidden for a mouse");
+
+            check(pointer->count() == 3, "the pointer offers a smooth-scrolling mouse");
+            pointer->setCurrentIndex(pointer->findData(QStringLiteral("smoothMouse")));
+            check(pointerDialog.settings().pointer == QStringLiteral("smoothMouse"),
+                  "choosing a smooth-scrolling mouse is what the dialog returns");
+            check(swipe->isHidden(),
+                  "the swipe action stays hidden for a smooth-scrolling mouse");
 
             pointer->setCurrentIndex(pointer->findData(QStringLiteral("touchpad")));
             check(pointerDialog.settings().pointer == QStringLiteral("touchpad"),

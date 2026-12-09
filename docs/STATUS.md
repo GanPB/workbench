@@ -47,6 +47,16 @@ is what keeps a Windows road-warrior touchpad working.
 it) rather than only that the distance moved, and asserts that a notch still zooms with Touchpad
 selected. The pointer preference's tooltip says so too.
 
+**Mice with smooth scrolling.** A wheel whose driver sends fine or pixel-only deltas was still read
+as a pad's stream, so it panned or orbited instead of zooming. Splitting the two by the size of the
+delta was tried first and rejected: `ui_test` already holds the contract that a pixel-less fine
+stream is a pad at the pixel rate, and Windows precision touchpads have no other signal, so any
+threshold would regress the bug fixed in session 234. The device list now has a third entry,
+**Mouse (smooth scrolling)**: every scroll from it zooms, at the notch rate for pixels, and it
+never takes the swipe mapping. `smoothMouse` is the stored key; the swipe row stays hidden for it.
+`ui_test` checks the fine-angle and pixel-only cases zoom, and that the dialog offers and returns
+the third choice.
+
 **Open, unexplained:** drawing a **31 mm** line from the origin to a point placed at
 `(0.031234, 0, 0)` added no loose edge — the click snapped to the point (kind `Point`, the right
 position) and the document stayed empty. The same test at 1.03 m passes, and 2 m already passed in
