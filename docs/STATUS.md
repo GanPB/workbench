@@ -2,6 +2,39 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 238 — the product is called Workbench 3D
+
+**Asked:** rename to *Workbench 3D*, after the search discussion: "Workbench" alone collides with
+the GNOME Workbench, FreeCAD's workbenches and a pile of benchmark suites, so the product needs a
+name it can be searched for.
+
+**What changed (visible).** Window titles (start window and document, including the `— Workbench 3D`
+suffix), the start window's heading, version line and logo's accessible name, the About box and its
+menu entry, message-box titles, open/save dialog titles and the `.wb` filter, the language-change
+notes, the About HTML, the Spanish table for every one of those strings, the Linux desktop entry's
+`Name=`, the MIME comments, the NSIS Add/Remove Programs display name and the `.wb` type
+description, the STL/OBJ export headers, the "not a Workbench 3D file" load error, and the README,
+USER_GUIDE, BUILDING, WINDOWS, CODE_SIGNING, PRIVACY, PROJECT_GUIDE, ROADMAP, RELEASING and AGENTS
+prose.
+
+**What deliberately did not change.** The executable `workbench`, the `.wb` extension, the
+`Workbench.Document` registry key, `applicationName`/`organizationName` (so the settings directory
+`~/.config/Workbench` and `HKEY_CURRENT_USER\Software\Workbench` stay, and so does WM_CLASS — which
+is why `StartupWMClass=Workbench` and the `.desktop` filename are untouched), the CMake project
+name and `CPACK_PACKAGE_NAME` (so `Workbench-X.Y.Z-*` artefacts keep their names and an update
+replaces an earlier install instead of sitting beside it), `CPACK_NSIS_PACKAGE_NAME`, the install
+directory, and the internal `wb` namespace. This boundary is written into `PROJECT_GUIDE.md` §1 so
+a later session does not "finish" the rename and break the association and saved preferences.
+
+**Verified:** GCC build clean, no warnings; `ctest` **11/11**, `language_test` included (the
+product name is still deliberately absent from the Spanish table, which now checks for
+`Workbench 3D`). Nothing visual was inspected: no screenshot of the new titles was looked at, and
+the NSIS display name has not been installed.
+
+**Open:** the GitHub repository is still `GanPB/workbench`; renaming it is an account action, and
+the remote URL and the `GanPB/Workbench` links in the docs follow it (GitHub redirects until then).
+A landing page still does not exist.
+
 ## Session 237 — marker looks, and equal lengths on purpose
 
 **Asked:** improve how the snap markers look, and do something about two lines eyeballed to the

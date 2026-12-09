@@ -402,7 +402,7 @@ private:
 StartWindow::StartWindow(QWidget* parent)
     : QDialog(parent)
 {
-    setWindowTitle(tr("Workbench"));
+    setWindowTitle(tr("Workbench 3D"));
     setObjectName(QStringLiteral("startWindow"));
     setMinimumSize(720, 480);
     // The same reason as the main window: a fixed 620-tall dialog does not fit a
@@ -445,7 +445,7 @@ StartWindow::StartWindow(QWidget* parent)
 
     auto* heading = new QVBoxLayout();
     heading->setSpacing(1);
-    auto* title = new QLabel(tr("Workbench"), this);
+    auto* title = new QLabel(tr("Workbench 3D"), this);
     title->setObjectName(QStringLiteral("startTitle"));
     auto* titleRow = new QHBoxLayout();
     titleRow->setSpacing(14);
@@ -453,7 +453,7 @@ StartWindow::StartWindow(QWidget* parent)
     logo_->setObjectName(QStringLiteral("startLogo"));
     logo_->setFixedSize(58, 58);
     logo_->setAlignment(Qt::AlignCenter);
-    logo_->setAccessibleName(tr("Workbench logo"));
+    logo_->setAccessibleName(tr("Workbench 3D logo"));
     const QImage logoImage(QStringLiteral(":/docs/images/logo.png"));
     if (!logoImage.isNull()) {
         // The supplied square artwork has generous white margins around the
@@ -561,7 +561,7 @@ StartWindow::StartWindow(QWidget* parent)
     hint->setObjectName(QStringLiteral("startHint"));
     hint->setWordWrap(true);
     auto* version =
-        new QLabel(tr("Workbench %1").arg(QStringLiteral(WORKBENCH_VERSION)), actionColumn);
+        new QLabel(tr("Workbench 3D %1").arg(QStringLiteral(WORKBENCH_VERSION)), actionColumn);
     version->setObjectName(QStringLiteral("startVersion"));
 
     actionLayout->addWidget(sectionLabel(tr("START A PROJECT"), actionColumn));
@@ -788,8 +788,8 @@ void StartWindow::browseForProject()
     const QString folder = paths.isEmpty() ? QString()
                                            : QFileInfo(paths.first()).absolutePath();
     const QString path = QFileDialog::getOpenFileName(
-        this, tr("Open Workbench Document"), folder,
-        tr("Workbench documents (*.wb);;All files (*)"));
+        this, tr("Open Workbench 3D Document"), folder,
+        tr("Workbench 3D documents (*.wb);;All files (*)"));
     if (path.isEmpty()) return;
 
     selectedProject_ = path;

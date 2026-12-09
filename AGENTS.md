@@ -1,8 +1,8 @@
-# Workbench — agent notes
+# Workbench 3D — agent notes
 
 Read this first. It is the entry point for any AI session working on this repo.
 
-**Workbench** is a native desktop 3D sketching tool in the spirit of SketchUp's core: draw
+**Workbench 3D** is a native desktop 3D sketching tool in the spirit of SketchUp's core: draw
 lines/rectangles/circles/polygons, push-pull faces into solids, measure, move. It is *not* a
 SketchUp clone (no styles, scenes, plugins, 3D Warehouse) and *not* a parametric CAD system.
 

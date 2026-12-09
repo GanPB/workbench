@@ -1,6 +1,6 @@
-# Workbench User Guide
+# Workbench 3D User Guide
 
-Workbench is a native desktop tool for sketching and editing planar 3D models. Draw a shape,
+Workbench 3D is a native desktop tool for sketching and editing planar 3D models. Draw a shape,
 refine its faces, then build volume with Push/Pull:
 
 ```
@@ -27,7 +27,7 @@ checks use a separate offscreen harness.
 
 ### The start window
 
-Launching Workbench opens a start window before the model canvas. It lists up to eight **recent
+Launching Workbench 3D opens a start window before the model canvas. It lists up to eight **recent
 projects**, newest first, each as a card with a preview of the model inside it and the folder and
 date it was last changed. Double-click a card to open that project.
 
@@ -35,9 +35,9 @@ date it was last changed. Double-click a card to open that project.
 there, and creates the `.wb` file before opening it. The name becomes the file name; a missing
 `.wb` suffix is added and characters a file name cannot contain become dashes.
 - **Open project...** picks an existing `.wb` file.
-- Closing the start window quits Workbench.
+- Closing the start window quits Workbench 3D.
 
-A project that has never been saved from this version has no preview yet; Workbench draws one from
+A project that has never been saved from this version has no preview yet; Workbench 3D draws one from
 its geometry when the start window opens. If the file is damaged, or has nothing drawn in it, the
 card shows a plain cube placeholder instead. The list forgets projects whose files have been moved
 or deleted. Cards are large and stay one or two to a row (three on a very wide window), and the
@@ -106,7 +106,7 @@ Shift and Ctrl + swipe take the other two motions, so all three stay one gesture
 
 **General -> Interface language** switches the program's own words between English and Spanish: menus,
 panels, dialogs, the measurements box and the drawing tools' hints in the status bar. The language is
-saved with the other settings and applied the next time Workbench starts, because each of those
+saved with the other settings and applied the next time Workbench 3D starts, because each of those
 widgets is worded once, when it is built; the dialog says so instead of pretending to switch live.
 Only the interface is translated — the document, its geometry and the project files are the same in
 either language, and a project can be opened, drawn and saved in both.
@@ -481,7 +481,7 @@ selection, and inside a component being edited it leaves the component.
 
 ## Files
 
-File -> New starts an empty document, Open and Save use Workbench's own `.wb` text format, and Save
+File -> New starts an empty document, Open and Save use Workbench 3D's own `.wb` text format, and Save
 As picks a new path. A project started with New project in the start window already has its name and
 folder chosen. Saving and opening a project add it to the start window's recent list, and the
 preview there is refreshed from the viewport when the project is saved and when the window closes
@@ -510,7 +510,7 @@ suffix picks the format, and a name without one takes the format selected in the
 carries surfaces only — drawn lines, guides and labels are not part of either format — and there is
 no importer, so the `.wb` project remains the document.
 
-A `.wb` file opens by double-clicking it where the system is told the type belongs to Workbench:
+A `.wb` file opens by double-clicking it where the system is told the type belongs to Workbench 3D:
 the Linux install lays down the desktop entry and MIME definition, and the Windows installer
 registers the extension with its own icon.
 
@@ -560,7 +560,7 @@ until the next point is committed.
 ### Drawing across a face
 
 When a line starts on a face boundary, follow the desired X, Y, or Z axis toward the opposite
-boundary. As the cursor reaches that boundary, Workbench extends the axis direction to the edge and
+boundary. As the cursor reaches that boundary, Workbench 3D extends the axis direction to the edge and
 reports `On Edge`. This works for off-centre lines as well as midpoint-to-midpoint lines; the cursor
 does not need to hit the exact middle.
 

@@ -1,6 +1,6 @@
 # Privacy
 
-Workbench collects nothing. It runs entirely on your computer, has no account, and contains no code
+Workbench 3D collects nothing. It runs entirely on your computer, has no account, and contains no code
 that opens a socket or fetches a URL: it never contacts this project's servers or anyone else's. There
 is no telemetry, no analytics, no crash reporting, no licence check and no update check.
 

@@ -68,10 +68,10 @@ PreferencesDialog::PreferencesDialog(const Settings& current, QWidget* parent)
     const int chosenLanguage =
         language_->findData(current.language.isEmpty() ? QStringLiteral("en") : current.language);
     if (chosenLanguage >= 0) language_->setCurrentIndex(chosenLanguage);
-    language_->setToolTip(tr("The interface language changes the next time Workbench starts."));
+    language_->setToolTip(tr("The interface language changes the next time Workbench 3D starts."));
     languageForm->addRow(tr("Interface language:"), language_);
     auto* languageNote = new QLabel(tr("The interface language changes the next time "
-                                       "Workbench starts."),
+                                       "Workbench 3D starts."),
                                    generalTab);
     languageNote->setWordWrap(true);
     generalLayout->addWidget(languageBox);

@@ -1,4 +1,4 @@
-# Workbench
+# Workbench 3D
 
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)](https://en.cppreference.com/w/cpp/20)
 [![Qt Widgets](https://img.shields.io/badge/Qt-Widgets-41CD52?logo=qt&logoColor=white)](https://doc.qt.io/qt-6/qtwidgets-index.html)
@@ -18,16 +18,16 @@ Draw → Split → Push/Pull → Assemble
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/01.png" alt="Workbench modeling a 3D frame" width="720">
+  <img src="docs/images/01.png" alt="Workbench 3D modeling a 3D frame" width="720">
 </p>
 
 <p align="center">
-  <img src="docs/images/02.png" alt="Workbench showing measurements and object properties" width="720">
+  <img src="docs/images/02.png" alt="Workbench 3D showing measurements and object properties" width="720">
 </p>
 
 ## Download
 
-Get the latest packages from the [Workbench Releases page](https://github.com/GanPB/Workbench/releases/latest):
+Get the latest packages from the [Workbench 3D Releases page](https://github.com/GanPB/Workbench/releases/latest):
 
 - **Windows 10/11 (64-bit):** installer (`.exe`) or portable `.zip`. Windows may show a SmartScreen
   warning because the downloads are unsigned.
@@ -39,7 +39,7 @@ Get the latest packages from the [Workbench Releases page](https://github.com/Ga
 
 ## Build from source
 
-See [Building Workbench](docs/BUILDING.md) for Linux instructions and the
+See [Building Workbench 3D](docs/BUILDING.md) for Linux instructions and the
 [Windows guide](docs/WINDOWS.md) for Windows.
 
 ## Documentation

@@ -131,7 +131,7 @@ const Entry kSpanish[] = {
     {"&New", "&Nuevo", nullptr},
     {"Start an empty document.", "Empezar un documento vacío.", nullptr},
     {"&Open…", "&Abrir…", nullptr},
-    {"Open a Workbench document.", "Abrir un documento de Workbench.", nullptr},
+    {"Open a Workbench 3D document.", "Abrir un documento de Workbench 3D.", nullptr},
     {"&Save", "&Guardar", nullptr},
     {"Save", "Guardar", nullptr},
     {"Discard", "Descartar", nullptr},
@@ -150,7 +150,7 @@ const Entry kSpanish[] = {
     {"G&roups & Components", "G&rupos y componentes", nullptr},
     {"Show the document's groups and components.",
      "Mostrar los grupos y componentes del documento.", nullptr},
-    {"&About Workbench", "&Acerca de Workbench", nullptr},
+    {"&About Workbench 3D", "&Acerca de Workbench 3D", nullptr},
     {"&File", "&Archivo", nullptr},
     {"Save &As…", "Guardar &como…", nullptr},
     {"&Edit", "&Editar", nullptr},
@@ -217,16 +217,16 @@ const Entry kSpanish[] = {
     {"Component created.", "Componente creado.", nullptr},
     {"Could not open that document.\n\n%1", "No se pudo abrir ese documento.\n\n%1", nullptr},
     {"Could not create that project.\n\n%1", "No se pudo crear ese proyecto.\n\n%1", nullptr},
-    {"Open Workbench Document", "Abrir documento de Workbench", nullptr},
-    {"Workbench documents (*.wb);;All files (*)",
-     "Documentos de Workbench (*.wb);;Todos los archivos (*)", nullptr},
+    {"Open Workbench 3D Document", "Abrir documento de Workbench 3D", nullptr},
+    {"Workbench 3D documents (*.wb);;All files (*)",
+     "Documentos de Workbench 3D (*.wb);;Todos los archivos (*)", nullptr},
     {"Could not save the document.\n\n%1", "No se pudo guardar el documento.\n\n%1", nullptr},
     {"Saved %1", "Guardado %1", nullptr},
     {"Auto-saved %1", "Guardado automático de %1", nullptr},
     {"Show auto-save notification", "Mostrar notificación de guardado automático", nullptr},
     {"Show a green message after the document is saved automatically.",
      "Mostrar un mensaje verde después de guardar el documento automáticamente.", nullptr},
-    {"Save Workbench Document", "Guardar documento de Workbench", nullptr},
+    {"Save Workbench 3D Document", "Guardar documento de Workbench 3D", nullptr},
     {"untitled.wb", "sin-titulo.wb", nullptr},
     {"This model has unsaved changes.", "Este modelo tiene cambios sin guardar.", nullptr},
     {"Untitled", "Sin título", nullptr},
@@ -237,10 +237,10 @@ const Entry kSpanish[] = {
     {"Perspective", "Perspectiva", nullptr},
     {"%1  ·  distance %2  ·  %n face(s)", "%1  ·  distancia %2  ·  %n cara",
      "%1  ·  distancia %2  ·  %n caras"},
-    {"About Workbench", "Acerca de Workbench", nullptr},
-    {"<b>Workbench %1</b><br><br>A focused 3D sketching tool: draw, push/pull, measure.<br><br>"
+    {"About Workbench 3D", "Acerca de Workbench 3D", nullptr},
+    {"<b>Workbench 3D %1</b><br><br>A focused 3D sketching tool: draw, push/pull, measure.<br><br>"
      "Line and Rectangle draw with live inference; drawing an edge across a face cuts it in two.",
-     "<b>Workbench %1</b><br><br>Una herramienta de bocetos 3D centrada en lo esencial: dibuja, "
+     "<b>Workbench 3D %1</b><br><br>Una herramienta de bocetos 3D centrada en lo esencial: dibuja, "
      "empuja y tira, mide.<br><br>Línea y Rectángulo dibujan con inferencia en vivo; dibujar una "
      "arista sobre una cara la divide en dos.",
      nullptr},
@@ -347,8 +347,8 @@ const Entry kSpanish[] = {
     {"Every:", "Cada:", nullptr},
     {"How often the document is written.", "Cada cuánto se escribe el documento.", nullptr},
     {"Interface language:", "Idioma de la interfaz:", nullptr},
-    {"The interface language changes the next time Workbench starts.",
-     "El idioma de la interfaz cambia la próxima vez que se inicie Workbench.", nullptr},
+    {"The interface language changes the next time Workbench 3D starts.",
+     "El idioma de la interfaz cambia la próxima vez que se inicie Workbench 3D.", nullptr},
 
     // --- Properties panel ---------------------------------------------------
     {"Group “%1”", "Grupo “%1”", nullptr},

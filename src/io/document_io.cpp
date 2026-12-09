@@ -257,7 +257,7 @@ bool loadDocument(Document& document, std::istream& in, std::string* error)
         std::istringstream line(header);
         std::string magic;
         if (!(line >> magic >> version) || magic != "workbench")
-            return fail("Not a Workbench file.");
+            return fail("Not a Workbench 3D file.");
         if (version < 1 || version > kFormatVersion)
             return fail("Unsupported file version " + std::to_string(version) + ".");
     }

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Workbench
+Name=Workbench 3D
 GenericName=3D sketching tool
 Comment=Sketch in 3D: draw a shape, then push it into a solid
 Exec=workbench %f

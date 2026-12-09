@@ -209,7 +209,10 @@ if (WIN32)
     # Programs registration and an uninstaller come with the NSIS generator.
     # `makensis` must be on PATH (choco install nsis).
     set(CPACK_GENERATOR "NSIS;ZIP")
-    set(CPACK_NSIS_DISPLAY_NAME "Workbench")
+    # The display name is what Add/Remove Programs shows; the package name stays
+    # "Workbench" so an update replaces an earlier install instead of sitting
+    # beside it, and so the artefact names and the install directory do not move.
+    set(CPACK_NSIS_DISPLAY_NAME "Workbench 3D")
     set(CPACK_NSIS_PACKAGE_NAME "Workbench")
     set(CPACK_NSIS_INSTALL_ROOT "$PROGRAMFILES64")
     set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
@@ -228,7 +231,7 @@ if (WIN32)
     # the uninstaller takes both keys away again.
     set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS [=[
         WriteRegStr HKCR ".wb" "" "Workbench.Document"
-        WriteRegStr HKCR "Workbench.Document" "" "Workbench document"
+        WriteRegStr HKCR "Workbench.Document" "" "Workbench 3D document"
         WriteRegStr HKCR "Workbench.Document\DefaultIcon" "" "$INSTDIR\bin\workbench.exe,0"
         WriteRegStr HKCR "Workbench.Document\shell\open\command" "" '"$INSTDIR\bin\workbench.exe" "%1"'
     ]=])

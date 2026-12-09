@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-workbench">
-    <comment>Workbench document</comment>
-    <comment xml:lang="es">Documento de Workbench</comment>
+    <comment>Workbench 3D document</comment>
+    <comment xml:lang="es">Documento de Workbench 3D</comment>
     <glob pattern="*.wb"/>
-    <expanded-acronym>Workbench</expanded-acronym>
+    <expanded-acronym>Workbench 3D</expanded-acronym>
   </mime-type>
 </mime-info>

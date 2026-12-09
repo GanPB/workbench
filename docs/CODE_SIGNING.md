@@ -1,6 +1,6 @@
 # Code signing policy
 
-What Workbench signs, with whom, and how a download can be checked. This page is the project's
+What Workbench 3D signs, with whom, and how a download can be checked. This page is the project's
 code-signing policy statement: it is what the [SignPath Foundation](https://signpath.org) application
 asks for, and it is meant to be read by anyone who downloads a build.
 
@@ -49,12 +49,12 @@ signtool verify /pa /v Workbench-1.0.2-win64.exe
 ```
 
 The signature should read `Status: Valid` and name SignPath Foundation as the signer. A signature
-that is missing, or one that names anyone else, is not a Workbench build.
+that is missing, or one that names anyone else, is not a Workbench 3D build.
 
 ## What this policy rules out
 
 - No build is signed that is not produced by this repository's CI from a commit in the repository.
-- No telemetry, no update check, no network access of any kind: Workbench does not send data
+- No telemetry, no update check, no network access of any kind: Workbench 3D does not send data
   anywhere, so there is nothing to declare to a user and nothing to switch off. `docs/PRIVACY.md`
   spells out what stays on the machine.
 - No third-party binaries are re-signed. The Qt libraries that `windeployqt` puts beside the

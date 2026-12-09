@@ -45,7 +45,7 @@ int main(int argc, char** argv)
               "a tool translates");
         // A string the table does not carry has to come back empty, which is what
         // makes Qt keep the source: a partial table never blanks a label.
-        check(spanish->translate("MainWindow", "Workbench").isEmpty(),
+        check(spanish->translate("MainWindow", "Workbench 3D").isEmpty(),
               "the product name falls back");
         check(spanish->translate("MainWindow", "A string added after the table").isEmpty(),
               "an unknown string falls back");

@@ -1,4 +1,4 @@
-# Workbench — Project Guide
+# Workbench 3D — Project Guide
 
 Everything decided about this project, why it was decided, and what it implies. Read this before
 making structural changes. If you are about to reverse one of the decisions in **§7**, know what
@@ -6,7 +6,13 @@ it costs first.
 
 ---
 
-## 1. What Workbench is
+## 1. What Workbench 3D is
+
+**The name.** The product is **Workbench 3D**. The internal identifiers keep the old spelling on
+purpose: the executable `workbench`, the `.wb` extension, the `Workbench.Document` registry key,
+the settings directory (`~/.config/Workbench`, `HKEY_CURRENT_USER\Software\Workbench`), the CMake
+project and the release artefact names. Renaming those would move every user's preferences, break
+the `.wb` association and orphan the downloads already on the Releases page.
 
 A native desktop 3D sketching tool. You draw flat shapes on the ground or on existing faces,
 push/pull faces into solids, measure, and move things. The bar is SketchUp's *core loop*:
@@ -80,7 +86,7 @@ Everything else is decoration.
 - **Bevy / Godot / a game engine** — brings an ECS, an asset pipeline, and its own UI; you spend
   your time fighting the engine instead of modeling geometry.
 - **OpenCascade / any B-rep kernel** — true CAD kernels fight the sticky-geometry behavior that
-  defines this product. SketchUp is a polyhedral surface modeler; so is Workbench.
+  defines this product. SketchUp is a polyhedral surface modeler; so is Workbench 3D.
 - **Vulkan directly** — no benefit at this scale, much more code.
 - **ImGui** — fine for debug overlays, poor for a native document app's panels and menus.
 

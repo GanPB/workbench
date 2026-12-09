@@ -1,4 +1,4 @@
-# Workbench — Roadmap
+# Workbench 3D — Roadmap
 
 The queue of work that is worth doing next, and why. `docs/STATUS.md` records what was done and
 what it cost; this file records what is planned, in what order, and how each item will be verified.
@@ -129,7 +129,7 @@ reputation builds slowly.
 productivity jump available: repeated objects, edited once. The model already keeps component
 membership separate from groups, so the door was left open on purpose.
 
-**Decision needed.** Whether Workbench wants repeated geometry at all, or stays a sketch tool. If it
+**Decision needed.** Whether Workbench 3D wants repeated geometry at all, or stays a sketch tool. If it
 does, this is a multi-session kernel and document change (definition, instances, transforms,
 selection through instances, save format) and should be planned as its own milestone rather than
 slipped into a session.

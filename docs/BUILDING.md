@@ -1,4 +1,4 @@
-# Build Workbench from source
+# Build Workbench 3D from source
 
 ## Requirements
 

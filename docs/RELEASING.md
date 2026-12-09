@@ -1,4 +1,4 @@
-# Releasing Workbench
+# Releasing Workbench 3D
 
 A release is one git tag. `.github/workflows/ci.yml` builds the Windows installer
 and portable ZIP plus a Linux x86_64 archive, then publishes them under the tag's
@@ -7,8 +7,8 @@ name. The tag is the release interface, and it must match the project version.
 ## What a release is
 
 - `project(Workbench VERSION X.Y.Z ...)` in `CMakeLists.txt` is the version. It
-  names the artefacts (`Workbench-X.Y.Z-win64.exe` and
-  `Workbench-X.Y.Z-Linux.tar.gz`), and the release job refuses a tag that does not
+  names the artefacts (`Workbench 3D-X.Y.Z-win64.exe` and
+  `Workbench 3D-X.Y.Z-Linux.tar.gz`), and the release job refuses a tag that does not
   match it.
 - The tag is `vX.Y.Z`, annotated, on `main`.
 - Nothing else is stamped: the binary carries no version string, and About reads
@@ -43,7 +43,7 @@ name. The tag is the release interface, and it must match the project version.
 ## The tag
 
 ```bash
-git tag -a vX.Y.Z -m "Workbench X.Y.Z"
+git tag -a vX.Y.Z -m "Workbench 3D X.Y.Z"
 git push origin vX.Y.Z
 ```
 

@@ -48,7 +48,7 @@ bool writeStl(const RenderMesh& mesh, std::ostream& out)
 {
     const int triangles = mesh.triangleCount();
 
-    const std::string note = "Workbench binary STL, model in metres";
+    const std::string note = "Workbench 3D binary STL, model in metres";
     char header[80] = {};
     std::memcpy(header, note.data(), std::min(sizeof header, note.size()));
     out.write(header, sizeof header);
@@ -76,7 +76,7 @@ bool writeObj(const RenderMesh& mesh, std::ostream& out)
 {
     const int triangles = mesh.triangleCount();
 
-    out << "# Workbench export, model in metres\n";
+    out << "# Workbench 3D export, model in metres\n";
     out << std::setprecision(17);
 
     for (int vertex = 0; vertex < triangles * 3; ++vertex) {

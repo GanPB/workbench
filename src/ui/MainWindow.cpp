@@ -454,7 +454,7 @@ QSize MainWindow::firstWindowSize(const QSize& available)
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
 {
-    setWindowTitle(tr("Workbench"));
+    setWindowTitle(tr("Workbench 3D"));
 
     // The status bar and its two labels come first: loading the preferences
     // below sets the display toggles, and their handlers report the new state,
@@ -573,7 +573,7 @@ MainWindow::MainWindow(QWidget* parent)
     // Deferred: a modal dialog must not open from inside initializeGL.
     connect(viewport_, &Viewport::initializationFailed, this, [this](const QString& reason) {
         QTimer::singleShot(0, this, [this, reason] {
-            QMessageBox::critical(this, tr("Workbench"),
+            QMessageBox::critical(this, tr("Workbench 3D"),
                                   tr("The 3D viewport could not start.\n\n%1\n\n"
                                      "Update your graphics driver, or run on a machine with "
                                      "OpenGL 3.3 support.")
@@ -591,7 +591,7 @@ void MainWindow::createActions()
 
     openAct_ = new QAction(tr("&Open…"), this);
     openAct_->setShortcut(QKeySequence::Open);
-    openAct_->setStatusTip(tr("Open a Workbench document."));
+    openAct_->setStatusTip(tr("Open a Workbench 3D document."));
     connect(openAct_, &QAction::triggered, this, &MainWindow::openDocument);
 
     saveAct_ = new QAction(tr("&Save"), this);
@@ -656,7 +656,7 @@ void MainWindow::createActions()
     finishAct_->setStatusTip(tr("Show the materials panel for the selected faces."));
     connect(finishAct_, &QAction::toggled, this, &MainWindow::setFinishVisible);
 
-    aboutAct_ = new QAction(tr("&About Workbench"), this);
+    aboutAct_ = new QAction(tr("&About Workbench 3D"), this);
     connect(aboutAct_, &QAction::triggered, this, &MainWindow::about);
 }
 
@@ -1147,7 +1147,7 @@ void MainWindow::editPreferences()
     // pretend the running window has switched languages: it says when.
     if (languageChanged) {
         QMessageBox::information(this, tr("Language"),
-                                 tr("The interface language changes the next time Workbench "
+                                 tr("The interface language changes the next time Workbench 3D "
                                     "starts."));
     }
 }
@@ -1759,7 +1759,7 @@ bool MainWindow::openProject(const QString& path)
 
     std::string error;
     if (!wb::loadDocumentFile(viewport_->document(), path.toStdString(), &error)) {
-        QMessageBox::warning(this, tr("Workbench"),
+        QMessageBox::warning(this, tr("Workbench 3D"),
                              tr("Could not open that document.\n\n%1")
                                  .arg(QString::fromStdString(error)));
         return false;
@@ -1785,7 +1785,7 @@ bool MainWindow::createProject(const QString& path)
 
     std::string error;
     if (!wb::saveDocumentFile(viewport_->document(), currentPath_.toStdString(), &error)) {
-        QMessageBox::warning(this, tr("Workbench"),
+        QMessageBox::warning(this, tr("Workbench 3D"),
                              tr("Could not create that project.\n\n%1")
                                  .arg(QString::fromStdString(error)));
         currentPath_.clear();
@@ -1805,8 +1805,8 @@ void MainWindow::openDocument()
     const QString folder = paths.isEmpty() ? QString()
                                            : QFileInfo(paths.first()).absolutePath();
     const QString path = QFileDialog::getOpenFileName(
-        this, tr("Open Workbench Document"), folder,
-        tr("Workbench documents (*.wb);;All files (*)"));
+        this, tr("Open Workbench 3D Document"), folder,
+        tr("Workbench 3D documents (*.wb);;All files (*)"));
     if (path.isEmpty()) return;
 
     openProject(path);
@@ -1818,7 +1818,7 @@ bool MainWindow::saveDocument()
 
     std::string error;
     if (!wb::saveDocumentFile(viewport_->document(), currentPath_.toStdString(), &error)) {
-        QMessageBox::warning(this, tr("Workbench"),
+        QMessageBox::warning(this, tr("Workbench 3D"),
                              tr("Could not save the document.\n\n%1")
                                  .arg(QString::fromStdString(error)));
         return false;
@@ -1834,8 +1834,8 @@ bool MainWindow::saveDocument()
 bool MainWindow::saveDocumentAs()
 {
     QString path = QFileDialog::getSaveFileName(
-        this, tr("Save Workbench Document"), currentPath_.isEmpty() ? tr("untitled.wb") : currentPath_,
-        tr("Workbench documents (*.wb);;All files (*)"));
+        this, tr("Save Workbench 3D Document"), currentPath_.isEmpty() ? tr("untitled.wb") : currentPath_,
+        tr("Workbench 3D documents (*.wb);;All files (*)"));
     if (path.isEmpty()) return false;
     if (!path.endsWith(QLatin1String(".wb"), Qt::CaseInsensitive)) path += QLatin1String(".wb");
 
@@ -1843,7 +1843,7 @@ bool MainWindow::saveDocumentAs()
     // write does not leave the window claiming a file that is not there.
     std::string error;
     if (!wb::saveDocumentFile(viewport_->document(), path.toStdString(), &error)) {
-        QMessageBox::warning(this, tr("Workbench"),
+        QMessageBox::warning(this, tr("Workbench 3D"),
                              tr("Could not save the document.\n\n%1")
                                  .arg(QString::fromStdString(error)));
         return false;
@@ -1882,7 +1882,7 @@ void MainWindow::exportGeometry()
     if (!wb::exportDocumentFile(viewport_->document(),
                                 obj ? wb::ExportFormat::Obj : wb::ExportFormat::Stl,
                                 path.toStdString(), &error)) {
-        QMessageBox::warning(this, tr("Workbench"),
+        QMessageBox::warning(this, tr("Workbench 3D"),
                              tr("Could not export the model.\n\n%1")
                                  .arg(QString::fromStdString(error)));
         return;
@@ -1909,7 +1909,7 @@ bool MainWindow::maybeSave()
     // buttons take an icon from the platform style; this is a plain choice, so
     // the words carry it. The roles keep the platform's button order, the
     // default and Escape, and tr() keeps them in the interface language.
-    QMessageBox box(QMessageBox::Warning, tr("Workbench"),
+    QMessageBox box(QMessageBox::Warning, tr("Workbench 3D"),
                     tr("This model has unsaved changes."), QMessageBox::NoButton, this);
     QAbstractButton* save = box.addButton(tr("Save"), QMessageBox::AcceptRole);
     QAbstractButton* discard = box.addButton(tr("Discard"), QMessageBox::DestructiveRole);
@@ -1927,7 +1927,7 @@ void MainWindow::updateWindowTitle()
     const QString name = currentPath_.isEmpty() ? tr("Untitled")
                                                 : QFileInfo(currentPath_).fileName();
     const QString mark = isModified() ? QStringLiteral(" *") : QString();
-    setWindowTitle(tr("%1%2 — Workbench").arg(name, mark));
+    setWindowTitle(tr("%1%2 — Workbench 3D").arg(name, mark));
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)
@@ -2056,8 +2056,8 @@ void MainWindow::refreshStatus()
 
 void MainWindow::about()
 {
-    QMessageBox::about(this, tr("About Workbench"),
-                       tr("<b>Workbench %1</b><br><br>"
+    QMessageBox::about(this, tr("About Workbench 3D"),
+                       tr("<b>Workbench 3D %1</b><br><br>"
                           "A focused 3D sketching tool: draw, push/pull, measure.<br><br>"
                           "Line and Rectangle draw with live inference; drawing an edge "
                           "across a face cuts it in two.")
