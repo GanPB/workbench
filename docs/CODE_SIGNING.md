@@ -76,7 +76,7 @@ do not, so the job keeps producing an unsigned installer in the meantime.
 
 In the SignPath dashboard the project needs, beyond the values above: a signing policy with the
 maintainer as its approver, the two artifact configurations, and a trusted build system link to
-`GanPB/Workbench` under GitHub.com. Let SignPath **generate** each artifact configuration from a
+`GanPB/workbench-3d` under GitHub.com. Let SignPath **generate** each artifact configuration from a
 sample artefact — hand it a built `workbench.exe` and a built installer — rather than writing the XML
 by hand; the schema is theirs and changes with their releases.
 
@@ -101,7 +101,7 @@ before the dashboard exists makes every push to `main` fail at the signing step.
       `workbench.exe` and signs it
 - [ ] Create the artifact configuration for the installer (suggested slug `installer`): same, with a
       built `Workbench-<version>-win64.exe` — the one on the Releases page will do
-- [ ] Connect the trusted build system: GitHub.com, repository `GanPB/Workbench`
+- [ ] Connect the trusted build system: GitHub.com, repository `GanPB/workbench-3d`
 - [ ] Create the CI user and generate an API token
 
 **In this repository** (Settings → Secrets and variables → Actions):
@@ -129,5 +129,5 @@ before the dashboard exists makes every push to `main` fail at the signing step.
 
 ## Reporting a problem
 
-Open an issue at <https://github.com/GanPB/Workbench/issues> if a download fails the verification
+Open an issue at <https://github.com/GanPB/workbench-3d/issues> if a download fails the verification
 above, naming the version and the file.

@@ -40,6 +40,6 @@ not by this project. The application you download from there makes no such reque
 
 This page describes the current release; if a future version ever sends anything anywhere, it will be
 documented here and switchable off before it ships. Questions and corrections belong in the issue
-tracker: <https://github.com/GanPB/Workbench/issues>.
+tracker: <https://github.com/GanPB/workbench-3d/issues>.
 
 Last updated: 8 December 2026.

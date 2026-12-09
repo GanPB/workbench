@@ -2,6 +2,31 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 239 — canonical remote, green CI, and a landing page
+
+**Remote.** The repository was renamed to `GanPB/workbench-3d`; `origin` now points there and
+`git ls-remote` confirms `dev` at `80194ae`. The `GanPB/Workbench` links in README, PRIVACY and
+CODE_SIGNING were updated to the canonical name.
+
+**CI.** Run #81 (`15ae220`), #82 (`441db05`) and #83 (`fa213c5`, the rename) all completed
+successfully, Linux, Windows and sanitizers jobs included. #84 (`80194ae`, the disclaimer) was still
+running when this was written; check <https://github.com/GanPB/workbench-3d/actions> before assuming
+it passed.
+
+**Landing page.** `site/` holds a static page ready to publish as the root of a `GanPB.github.io`
+user-site repository: `index.html` redirecting to `workbench/`, the page itself with title, meta
+description, Open Graph tags, JSON-LD `SoftwareApplication`, screenshots, downloads, a modest
+comparison table and a FAQ, plus `robots.txt`, `sitemap.xml`, `.nojekyll` and a `README.md` with the
+publishing steps. A separate repository could not be created from here: there is no `gh` CLI and no
+API token, and `GanPB.github.io` does not exist yet (`git ls-remote` returns *Repository not
+found*). The page could not be rendered in a browser on this machine; it was checked by parsing the
+HTML (balanced tags), validating the sitemap, and confirming every referenced local asset exists.
+
+**Together.** The page claims Windows 10/11 and Linux x86_64, no macOS, no SketchUp/DWG import,
+STL/OBJ export, MIT, and an early state — all true of the tree this session. It repeats the README
+disclaimer and adds a trademark line (SketchUp is Trimble's, no affiliation), which the README does
+not have.
+
 ## Session 238 — the product is called Workbench 3D
 
 **Asked:** rename to *Workbench 3D*, after the search discussion: "Workbench" alone collides with

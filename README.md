@@ -30,7 +30,7 @@ Draw → Split → Push/Pull → Assemble
 
 ## Download
 
-Get the latest packages from the [Workbench 3D Releases page](https://github.com/GanPB/Workbench/releases/latest):
+Get the latest packages from the [Workbench 3D Releases page](https://github.com/GanPB/workbench-3d/releases/latest):
 
 - **Windows 10/11 (64-bit):** installer (`.exe`) or portable `.zip`. Windows may show a SmartScreen
   warning because the downloads are unsigned.
