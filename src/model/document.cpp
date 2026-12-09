@@ -1503,6 +1503,120 @@ bool Document::copyFaces(const std::vector<int>& faces, const Vec3& delta)
     return true;
 }
 
+int Document::copySelectionToClipboard()
+{
+    std::vector<ClipboardFace> taken;
+    for (int face : selection_.faces) {
+        if (face < 0 || face >= mesh_.faceCount()) continue;
+        const std::vector<std::vector<int>> loops = mesh_.faceLoops(face);
+        if (loops.empty() || loops.front().size() < 3) continue;
+
+        ClipboardFace record;
+        for (std::size_t loop = 0; loop < loops.size(); ++loop) {
+            std::vector<Vec3> points;
+            points.reserve(loops[loop].size());
+            for (int vertex : loops[loop]) {
+                if (vertex < 0 || vertex >= mesh_.vertexCount()) {
+                    points.clear();
+                    break;
+                }
+                points.push_back(mesh_.vertices()[vertex].position);
+            }
+            if (points.size() < 3) {
+                record.outer.clear();
+                break;
+            }
+            if (loop == 0)
+                record.outer = std::move(points);
+            else
+                record.holes.push_back(std::move(points));
+        }
+        if (record.outer.size() < 3) continue;
+
+        record.hasColor = mesh_.hasFaceColor(face);
+        if (record.hasColor) record.color = mesh_.faceColor(face);
+        record.finish = mesh_.faceFinish(face);
+        taken.push_back(std::move(record));
+    }
+
+    clipboard_ = std::move(taken);
+    return static_cast<int>(clipboard_.size());
+}
+
+bool Document::clipboardBounds(Vec3& low, Vec3& high) const
+{
+    if (clipboard_.empty()) return false;
+    low = clipboard_.front().outer.front();
+    high = low;
+    for (const ClipboardFace& record : clipboard_) {
+        const auto extend = [&low, &high](const std::vector<Vec3>& points) {
+            for (const Vec3& point : points) {
+                low = glm::min(low, point);
+                high = glm::max(high, point);
+            }
+        };
+        extend(record.outer);
+        for (const std::vector<Vec3>& hole : record.holes) extend(hole);
+    }
+    return true;
+}
+
+bool Document::pasteClipboard(const Vec3& delta)
+{
+    if (clipboard_.empty() || glm::length(delta) <= kWeldTolerance) return false;
+
+    const Snapshot before = snapshot();
+    Mesh pasted = mesh_;
+    struct Placed {
+        Vec3 position;
+        int vertex;
+    };
+    std::vector<Placed> placed;
+    std::vector<int> newFaces;
+    newFaces.reserve(clipboard_.size());
+
+    for (const ClipboardFace& record : clipboard_) {
+        // A clipboard face's loops share corners with each other and with the
+        // other faces, so a vertex is added once per position, not once per
+        // loop or per face.
+        const auto vertexFor = [&pasted, &placed, &delta](const Vec3& point) {
+            const Vec3 moved = point + delta;
+            for (const Placed& entry : placed)
+                if (glm::distance(entry.position, moved) <= kWeldTolerance) return entry.vertex;
+            const int vertex = pasted.addVertex(moved);
+            placed.push_back(Placed{moved, vertex});
+            return vertex;
+        };
+
+        std::vector<int> outer;
+        outer.reserve(record.outer.size());
+        for (const Vec3& point : record.outer) outer.push_back(vertexFor(point));
+
+        std::vector<std::vector<int>> holes;
+        holes.reserve(record.holes.size());
+        for (const std::vector<Vec3>& hole : record.holes) {
+            std::vector<int> indices;
+            indices.reserve(hole.size());
+            for (const Vec3& point : hole) indices.push_back(vertexFor(point));
+            holes.push_back(std::move(indices));
+        }
+
+        const int face = pasted.addFace(outer, holes);
+        if (face < 0) return false;
+        if (record.hasColor) pasted.setFaceColor(face, record.color);
+        if (record.finish != FaceFinish::Plain) pasted.setFaceFinish(face, record.finish);
+        newFaces.push_back(face);
+    }
+
+    if (newFaces.empty()) return false;
+    mesh_ = std::move(pasted);
+    selection_.clear();
+    selection_.faces = std::move(newFaces);
+    record(before);
+    touch();
+    return true;
+}
+
 std::vector<Segment> Document::faceBorderSegments(int face) const
 {
     std::vector<Segment> border;

@@ -1315,6 +1315,54 @@ bool Viewport::deleteSelection()
     return true;
 }
 
+bool Viewport::copySelection()
+{
+    return document_.copySelectionToClipboard() > 0;
+}
+
+bool Viewport::pasteClipboard()
+{
+    wb::Vec3 low(0.0), high(0.0);
+    if (!document_.clipboardBounds(low, high)) return false;
+
+    // A paste goes under the cursor when the cursor is over the ground; the
+    // copy keeps its height and its orientation, and only slides in plan. When
+    // there is no cursor to use, or the cursor is exactly where the copy came
+    // from, it goes one width beside the original so it is seen at all.
+    glm::dvec3 delta(0.0);
+    if (hasCursor_) {
+        const glm::dvec2 viewport = camera_.viewportSize();
+        const double sx = viewport.x / std::max(1.0, static_cast<double>(width()));
+        const double sy = viewport.y / std::max(1.0, static_cast<double>(height()));
+        const Ray ray = camera_.rayThrough(
+            glm::dvec2(cursorPosition_.x() * sx, cursorPosition_.y() * sy));
+        if (std::abs(ray.dir.z) > 1e-9) {
+            const double t = -ray.origin.z / ray.dir.z;
+            if (t > 0.0) {
+                const glm::dvec3 ground = ray.origin + ray.dir * t;
+                const glm::dvec3 centre = (low + high) * 0.5;
+                delta = glm::dvec3(ground.x - centre.x, ground.y - centre.y, 0.0);
+            }
+        }
+    }
+
+    const double width = std::max(high.x - low.x, 0.05);
+    if (glm::length(delta) <= 1e-9 || !document_.pasteClipboard(delta)) {
+        if (!document_.pasteClipboard(glm::dvec3(width * 1.1, 0.0, 0.0))) return false;
+    }
+
+    resetToolActions();
+    highlightedFaces_.clear();
+    hoveredFaces_.clear();
+    dangerFaces_.clear();
+    rebuildModel();
+    updateOverlay();
+    emit selectionChanged();
+    emitToolStatus();
+    update();
+    return true;
+}
+
 bool Viewport::redo()
 {
     if (!document_.redo()) return false;
@@ -2890,6 +2938,22 @@ void Viewport::contextMenuEvent(QContextMenuEvent* event)
         if (!document_.selection().faces.empty()) {
             QAction* copyAction = menu.addAction(tr("Copy"));
             connect(copyAction, &QAction::triggered, this, [this] {
+                copySelection();
+                // The paste item is enabled from the clipboard, and this menu is
+                // already built, so tell the shell to refresh its own actions.
+                emit selectionChanged();
+            });
+        }
+
+        // Paste is offered even with nothing selected: the copy to paste may be
+        // the one the user made a moment ago.
+        QAction* pasteAction = menu.addAction(tr("Paste"));
+        pasteAction->setEnabled(!document_.clipboardEmpty());
+        connect(pasteAction, &QAction::triggered, this, [this] { pasteClipboard(); });
+
+        if (!document_.selection().faces.empty()) {
+            QAction* copyMoveAction = menu.addAction(tr("Copy with Move"));
+            connect(copyMoveAction, &QAction::triggered, this, [this] {
                 setTool(ToolKind::Move);
                 moveTool_.setCopyMode(true);
                 emitToolStatus();

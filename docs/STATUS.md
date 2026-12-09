@@ -2,6 +2,34 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 240 — copy and paste for geometry
+
+**Asked:** the context menu offered Copy but no Paste. Copy there armed the Move tool in copy
+mode, which duplicates only while you drag, so there was nothing a paste could use.
+
+**What changed.** `Document` gained an internal clipboard of `ClipboardFace` records — boundary
+loops as world positions plus colour and finish — filled by `copySelectionToClipboard()` and
+replayed by `pasteClipboard(delta)`, which builds on a copy of the mesh and commits only when every
+face is accepted, then records one undo step and selects the copies. Positions rather than vertex
+indices mean a copy survives edits and undo made before the paste, and a zero-length offset is
+refused so a paste cannot land on top of its source. `clipboardBounds` lets a paste be placed
+around the copy's own size.
+
+**In the window.** Edit → Copy (Ctrl+C) and Edit → Paste (Ctrl+V), enabled from the selection and
+the clipboard and refreshed whenever the selection changes. Both shortcuts are `WidgetShortcut` on
+the viewport, so Ctrl+C inside the measurements box still copies text rather than faces. The
+context menu now offers Copy, Paste, and Copy with Move — the old copy-mode gesture, kept because
+placing a duplicate against existing geometry with inference is what it is good at. Paste lands
+under the cursor on the ground, keeping height; with no usable cursor it goes one width beside the
+original. Spanish entries cover the new strings.
+
+**Verified:** build clean, no warnings; `ctest` **11/11**. `tools_test`'s `copyAndPasteGeometry`
+draws a square, copies it, edits the document in between, refuses a paste in place, pastes beside
+it, checks the area doubled and the mesh validates, checks the clipboard bounds, undoes and redoes
+the paste, and checks that copying nothing empties the clipboard. The cursor placement path in
+`Viewport::pasteClipboard` was not exercised: it needs a window and a pointer, which `ui_test`
+does not drive.
+
 ## Session 239 — canonical remote, green CI, and a landing page
 
 **Remote.** The repository was renamed to `GanPB/workbench-3d`; `origin` now points there and

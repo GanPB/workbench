@@ -249,6 +249,33 @@ public:
     /// independent topology and become the new selection.
     bool copyFaces(const std::vector<int>& faces, const Vec3& delta);
 
+    /// One face held on the clipboard: its boundary loops as world positions,
+    /// plus the colour and finish a pasted copy should keep. Positions rather
+    /// than vertex indices, so a copy survives edits and undo between the copy
+    /// and the paste.
+    struct ClipboardFace {
+        std::vector<Vec3> outer;
+        std::vector<std::vector<Vec3>> holes;
+        bool hasColor = false;
+        Vec3 color{1.0};
+        FaceFinish finish = FaceFinish::Plain;
+    };
+
+    /// Copies the selected faces into an internal clipboard (not the system
+    /// clipboard) and returns how many it took. Not an undo step: nothing in
+    /// the model changes.
+    int copySelectionToClipboard();
+    bool clipboardEmpty() const { return clipboard_.empty(); }
+    int clipboardFaceCount() const { return static_cast<int>(clipboard_.size()); }
+    /// The clipboard's bounds in world space, so a paste can be placed beside
+    /// the original. False when it is empty.
+    bool clipboardBounds(Vec3& low, Vec3& high) const;
+    /// Pastes the clipboard offset by `delta` as one undo step; the copies
+    /// become the selection. Refuses an empty clipboard, and an offset no
+    /// larger than the weld tolerance, which would paste a copy on top of the
+    /// geometry it came from.
+    bool pasteClipboard(const Vec3& delta);
+
     /// Tape Measure: a guide line. Guides are reference geometry only: they are
     /// drawn, but they are not part of the mesh and never snap or cut. Picking
     /// one puts it in the selection, and Delete replaces it in one step.
@@ -450,6 +477,9 @@ private:
     std::vector<Group> groups_;
     std::vector<Component> components_;
     Selection selection_;
+    /// Copied geometry, in world positions. Not part of the document, the undo
+    /// history or the saved file: it is a place to paste from.
+    std::vector<ClipboardFace> clipboard_;
     int nextGroupId_ = 1;
     int nextComponentId_ = 1;
     int activeComponent_ = -1;

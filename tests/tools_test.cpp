@@ -6689,6 +6689,47 @@ void drawingTheMiddleFaceBringsBackItsNeighbours()
     checkValid(document, "after the middle face");
 }
 
+/// Copy takes the selected faces into an internal clipboard and paste adds them
+/// back as one undo step. The clipboard holds positions, not indices, so it
+/// survives edits between the copy and the paste.
+void copyAndPasteGeometry()
+{
+    wb::Document document;
+    document.addEdge({0.0, 0.0, 0.0}, {1.0, 0.0, 0.0});
+    document.addEdge({1.0, 0.0, 0.0}, {1.0, 1.0, 0.0});
+    document.addEdge({1.0, 1.0, 0.0}, {0.0, 1.0, 0.0});
+    document.addEdge({0.0, 1.0, 0.0}, {0.0, 0.0, 0.0});
+    check(document.mesh().faceCount() == 1, "four lines make a square");
+
+    document.selection().faces = {0};
+    const double before = area(document);
+    check(document.copySelectionToClipboard() == 1, "copy takes the selected face");
+    check(!document.clipboardEmpty(), "the clipboard is not empty after a copy");
+
+    // An edit between the copy and the paste must not invalidate the clipboard.
+    document.addPoint(wb::Vec3(5.0, 5.0, 0.0));
+
+    check(!document.pasteClipboard(wb::Vec3(0.0)), "a paste in place is refused");
+    check(document.pasteClipboard(wb::Vec3(2.0, 0.0, 0.0)), "the copy is pasted beside it");
+    check(document.mesh().faceCount() == 2, "the paste adds a face");
+    check(document.selection().faces.size() == 1, "the pasted face is selected");
+    check(near(area(document), before * 2.0, 1e-9), "the copy has the same area");
+    checkValid(document, "after a paste");
+
+    wb::Vec3 low(0.0), high(0.0);
+    check(document.clipboardBounds(low, high), "the clipboard reports its bounds");
+    check(near(high.x - low.x, 1.0), "the bounds are the copied face's");
+
+    check(document.undo(), "the paste can be undone");
+    check(document.mesh().faceCount() == 1, "undo removes the pasted face");
+    check(document.redo(), "the paste can be redone");
+    check(document.mesh().faceCount() == 2, "redo brings the face back");
+
+    document.selection().clear();
+    check(document.copySelectionToClipboard() == 0, "copying nothing empties the clipboard");
+    check(!document.pasteClipboard(wb::Vec3(1.0, 0.0, 0.0)), "an empty clipboard pastes nothing");
+}
+
 int main()
 {
     moveCommitsAtTheCursorsHeight();
@@ -6713,6 +6754,7 @@ int main()
     circleAndPolygon();
     eraserRemovesGeometry();
     undoAndRedo();
+    copyAndPasteGeometry();
     typedLengthDrawsLooseEdge();
     typedValuesPreviewFirst();
     selectionPicksAndBoxes();

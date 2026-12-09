@@ -116,6 +116,9 @@ private:
     void setCollectionsVisible(bool visible);
     void setFinishVisible(bool visible);
     void refreshCollections();
+    /// Copy is offered when a face is selected, paste when the clipboard holds
+    /// something; both are re-read whenever the selection or the model changes.
+    void updateEditActions();
     void updateMeasurementPreview();
     void showAutoSaveToast(const QString& fileName);
     void layoutAutoSaveToast();
@@ -211,6 +214,8 @@ private:
     QAction* exportAct_ = nullptr;
     QAction* undoAct_ = nullptr;
     QAction* redoAct_ = nullptr;
+    QAction* copyAct_ = nullptr;
+    QAction* pasteAct_ = nullptr;
     QAction* exitAct_ = nullptr;
     QAction* perspectiveAct_ = nullptr;
     QAction* parallelAct_ = nullptr;

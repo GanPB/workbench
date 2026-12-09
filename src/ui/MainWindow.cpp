@@ -656,6 +656,39 @@ void MainWindow::createActions()
     finishAct_->setStatusTip(tr("Show the materials panel for the selected faces."));
     connect(finishAct_, &QAction::toggled, this, &MainWindow::setFinishVisible);
 
+    // Copy and paste act on geometry, but the keys are held at the widget, not
+    // the window: the measurements box is a child of the viewport, and Ctrl+C
+    // there must copy its text, not the selected faces.
+    copyAct_ = new QAction(tr("&Copy"), this);
+    copyAct_->setShortcut(QKeySequence::Copy);
+    copyAct_->setShortcutContext(Qt::WidgetShortcut);
+    copyAct_->setEnabled(false);
+    copyAct_->setStatusTip(tr("Copy the selected faces so they can be pasted."));
+    connect(copyAct_, &QAction::triggered, this, [this] {
+        if (viewport_->document().copySelectionToClipboard() == 0) {
+            showStatusMessage(tr("Select a face to copy first."), 3000, true);
+            return;
+        }
+        showStatusMessage(tr("Copied the selection."), 2000);
+        updateEditActions();
+    });
+    viewport_->addAction(copyAct_);
+
+    pasteAct_ = new QAction(tr("&Paste"), this);
+    pasteAct_->setShortcut(QKeySequence::Paste);
+    pasteAct_->setShortcutContext(Qt::WidgetShortcut);
+    pasteAct_->setEnabled(false);
+    pasteAct_->setStatusTip(tr("Paste the copied faces as a new, selected copy."));
+    connect(pasteAct_, &QAction::triggered, this, [this] {
+        if (!viewport_->pasteClipboard()) {
+            showStatusMessage(tr("Nothing to paste."), 3000, true);
+            return;
+        }
+        showStatusMessage(tr("Pasted the copy."), 2000);
+        updateEditActions();
+    });
+    viewport_->addAction(pasteAct_);
+
     aboutAct_ = new QAction(tr("&About Workbench 3D"), this);
     connect(aboutAct_, &QAction::triggered, this, &MainWindow::about);
 }
@@ -684,6 +717,10 @@ void MainWindow::createMenus()
     redoAct_->setIcon(commandIcon(CommandIcon::Redo));
     redoAct_->setEnabled(false);
     connect(redoAct_, &QAction::triggered, this, [this] { viewport_->redo(); });
+
+    editMenu->addSeparator();
+    editMenu->addAction(copyAct_);
+    editMenu->addAction(pasteAct_);
 
     editMenu->addSeparator();
     auto* groupAct = editMenu->addAction(tr("Make &Group"));
@@ -1691,6 +1728,15 @@ void MainWindow::refreshProperties()
         propertiesPanel_->setDocument(viewport_->document(), viewport_->unit());
     if (collectionsPanel_ && collectionsPanel_->isVisible()) collectionsPanel_->refresh();
     if (finishPanel_) finishPanel_->setDocument(viewport_->document());
+    updateEditActions();
+}
+
+void MainWindow::updateEditActions()
+{
+    if (!viewport_) return;
+    if (copyAct_)
+        copyAct_->setEnabled(!viewport_->document().selection().faces.empty());
+    if (pasteAct_) pasteAct_->setEnabled(!viewport_->document().clipboardEmpty());
 }
 
 void MainWindow::refreshCollections()

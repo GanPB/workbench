@@ -164,6 +164,13 @@ public:
     /// half-finished tool action first.
     bool deleteSelection();
 
+    /// Copies the selected faces to the internal clipboard, and pastes them
+    /// back as one undo step. A paste lands under the cursor when the cursor is
+    /// over the ground, and beside the original otherwise; the copies become
+    /// the selection.
+    bool copySelection();
+    bool pasteClipboard();
+
     /// Applies typed input from the measurements box. Returns true when the
     /// active tool consumed it; `error` explains a refusal otherwise.
     bool submitMeasurement(const QString& text, QString* error);

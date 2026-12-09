@@ -354,6 +354,26 @@ undone edit happened, along with the geometry it referred to. Choosing a selecti
 undo step. Entities carry stable ids, so a selection follows its geometry when another edit
 renumbers the mesh (for example erasing an earlier face).
 
+### Copy and paste
+
+Select faces and press Ctrl+C, or choose **Copy** from the context menu. The copy goes to an
+internal clipboard rather than the system clipboard, and it is kept as geometry, not as a reference:
+editing or undoing something after the copy does not change what will be pasted.
+
+Ctrl+V, or **Paste** in the context menu, adds the faces back in one undo step and selects the
+copies. A paste lands under the cursor on the ground, keeping the copy's height, so the mouse
+chooses where it goes; with the cursor off the ground, or sitting exactly where the copy came from,
+it goes one face-width beside the original instead. The clipboard lasts as long as the document is
+open.
+
+The separate **Copy with Move** context entry still starts a duplicate-then-place gesture: choose a
+base point, then a target, and the source stays where it was. Prefer it when you want to place the
+copy against existing geometry with inference; prefer Copy and Paste when you want the same object
+somewhere else without touching the source.
+
+Ctrl+C and Ctrl+V act on geometry while the canvas has the keyboard. Inside the measurements box
+they do what they do everywhere else: copy and paste the text being typed.
+
 ### Groups and components
 
 Select one or more faces and choose Edit -> Make Group (Ctrl+G). A grouped face behaves like one
