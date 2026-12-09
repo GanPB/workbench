@@ -30,6 +30,12 @@ way (raw, hence the need for those escapes), so the local reproduction matches t
 **Not verified:** a Windows run of the fix. Trigger `build` with *Run workflow* on `dev` (or push to
 `main`, or tag `v*`) rather than re-running the old run: re-running reuses its commit.
 
+**Landing page images.** `site/workbench/index.html` referenced `images/icon.png`, `images/01.png`
+and `images/02.png`, but no `images/` directory was ever committed, so publishing would have shipped
+a missing favicon, logo and both screenshots. Copied the three from `docs/images/` (`logo.png` used
+as `icon.png`); every local reference in `site/` now resolves. `GanPB.github.io` exists and is still
+empty (`git ls-remote` lists no refs), so only the push and the Pages setting remain.
+
 ## Session 243 — escape NSIS commands in CPack config
 
 The Windows installer job reached CPack but `makensis` failed. Its log showed CPack's generated
