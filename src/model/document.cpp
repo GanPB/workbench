@@ -393,6 +393,109 @@ int overlappingFaceForPolygon(const Mesh& mesh, const std::vector<Vec3>& polygon
     return -1;
 }
 
+/// True when `polygon` is the loop `hole` itself: same corners, in the order
+/// they run round the opening (either direction, from any start).
+bool sameLoop(const Mesh& mesh, const std::vector<int>& hole,
+              const std::vector<Vec3>& polygon)
+{
+    if (hole.size() != polygon.size()) return false;
+    const int count = static_cast<int>(hole.size());
+
+    std::vector<int> order;
+    order.reserve(polygon.size());
+    std::vector<char> used(static_cast<std::size_t>(count), 0);
+    for (const Vec3& point : polygon) {
+        int found = -1;
+        for (int i = 0; i < count; ++i) {
+            if (used[static_cast<std::size_t>(i)]) continue;
+            if (glm::distance(mesh.vertices()[hole[static_cast<std::size_t>(i)]].position,
+                              point) <= kWeldTolerance) {
+                found = i;
+                break;
+            }
+        }
+        if (found < 0) return false;
+        used[static_cast<std::size_t>(found)] = 1;
+        order.push_back(found);
+    }
+
+    bool forward = true;
+    bool backward = true;
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        const int next = order[(i + 1) % order.size()];
+        if (next != (order[i] + 1) % count) forward = false;
+        if (next != (order[i] + count - 1) % count) backward = false;
+    }
+    return forward || backward;
+}
+
+double loopArea(const std::vector<Vec3>& points);
+
+/// True when `polygon` and the opening cover the same region even though they
+/// carry different corners. An opening picks up an extra vertex wherever a
+/// line is drawn into its rim, and the shape the user draws over it keeps the
+/// corners they clicked, so an exact corner count refuses a fill that is the
+/// same region. Every corner and edge midpoint of each boundary has to lie on
+/// the other, and the areas have to agree: that leaves no room for a shape that
+/// only partly covers the opening, or one that runs outside it.
+bool sameRegion(const Mesh& mesh, const std::vector<int>& hole,
+                const std::vector<Vec3>& polygon)
+{
+    if (hole.size() < 3 || polygon.size() < 3) return false;
+    std::vector<Vec3> holePoints;
+    holePoints.reserve(hole.size());
+    for (int vertex : hole) holePoints.push_back(mesh.vertices()[vertex].position);
+
+    const auto liesOn = [](const std::vector<Vec3>& boundary, const std::vector<Vec3>& shape) {
+        for (std::size_t i = 0; i < shape.size(); ++i) {
+            const Vec3& from = shape[i];
+            const Vec3& to = shape[(i + 1) % shape.size()];
+            const Vec3 middle = (from + to) * 0.5;
+            for (const Vec3& point : {from, middle}) {
+                bool found = false;
+                for (std::size_t j = 0; j < boundary.size() && !found; ++j) {
+                    if (distanceToSegment(boundary[j], boundary[(j + 1) % boundary.size()], point,
+                                          nullptr) <= kOnEdgeTolerance)
+                        found = true;
+                }
+                if (!found) return false;
+            }
+        }
+        return true;
+    };
+    if (!liesOn(holePoints, polygon) || !liesOn(polygon, holePoints)) return false;
+
+    const double holeArea = loopArea(holePoints);
+    const double polygonArea = loopArea(polygon);
+    return std::abs(holeArea - polygonArea) <= 1e-6 * std::max(1.0, holeArea);
+}
+
+struct OpeningMatch {
+    int face = -1;
+    int hole = -1;
+};
+
+/// The face and opening `polygon` covers exactly, or none.
+///
+/// A shape drawn over an opening asks for the opening to be filled. That is not
+/// the same as a shape drawn inside a face: the rim already carries the face on
+/// one side and whatever stands behind the opening on the other, so a third face
+/// cannot be welded onto it. Only an exact match counts, so a smaller shape
+/// inside an opening is still an ordinary face.
+OpeningMatch openingForPolygon(const Mesh& mesh, const std::vector<Vec3>& polygon)
+{
+    for (int face = 0; face < mesh.faceCount(); ++face) {
+        if (!mesh.faceHasHoles(face)) continue;
+        const std::vector<std::vector<int>> loops = mesh.faceLoops(face);
+        for (std::size_t hi = 1; hi < loops.size(); ++hi) {
+            if (sameLoop(mesh, loops[hi], polygon) ||
+                sameRegion(mesh, loops[hi], polygon))
+                return {face, static_cast<int>(hi) - 1};
+        }
+    }
+    return {};
+}
+
 }  // namespace
 
 Vec3 Document::snap(const Vec3& point) const
@@ -909,6 +1012,14 @@ bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
         return true;
     }
 
+    // A shape drawn exactly over an opening in a coplanar face fills it. The
+    // rim already carries that face on one side and the walls behind the
+    // opening on the other, so no third face can be welded on; the opening
+    // itself has to go. Without this, patching a recess or a doorway cut by a
+    // plain push/pull was refused and the model stayed as it was.
+    const OpeningMatch opening = openingForPolygon(mesh_, cleaned);
+    if (opening.face >= 0 && mesh_.fillOpening(opening.face, opening.hole) >= 0) return true;
+
     // Last, when every way of adding the shape has failed: a shape that is
     // exactly an existing face asks for what is already there. Same corner
     // count, same area, every corner on that face. Checked here rather than
@@ -952,6 +1063,18 @@ bool Document::addFace(const std::vector<Vec3>& polygon)
         static_cast<std::size_t>(mesh_.vertexCount()) == verticesBefore)
         return true;
 
+    consumeLooseEdgesUnderFaces();
+    reconcileEntities(selected);
+    record(before);
+    touch();
+    return true;
+}
+
+bool Document::fillRim(const std::vector<int>& rim)
+{
+    const Snapshot before = snapshot();
+    const SelectionIds selected = selectionIds();
+    if (mesh_.fillRim(rim) < 0) return false;
     consumeLooseEdgesUnderFaces();
     reconcileEntities(selected);
     record(before);
@@ -1843,8 +1966,13 @@ bool Document::addEdgeInternal(const Vec3& a, const Vec3& b)
         const Vec3 edgeA = mesh_.vertices()[edge.origin].position;
         const Vec3 edgeB = mesh_.vertices()[mesh_.halfEdges()[edge.next].origin].position;
         if (distanceToSegment(edgeA, edgeB, start, nullptr) <= kOnEdgeTolerance &&
-            distanceToSegment(edgeA, edgeB, end, nullptr) <= kOnEdgeTolerance)
-            return split;
+            distanceToSegment(edgeA, edgeB, end, nullptr) <= kOnEdgeTolerance) {
+            // Tracing an edge that is already there is how a missing face is
+            // closed: the segment adds nothing, but the loop it completes may
+            // still be a face that is not there. Without this, the line tool
+            // did nothing on the rim of a hole left by erasing a face.
+            return split || healLoops(start, end) > 0;
+        }
     }
 
     // Cutting an existing face is the SketchUp behaviour: the edge becomes real

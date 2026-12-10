@@ -76,6 +76,40 @@ bool rimHas(const Mesh& mesh, const std::vector<int>& cycle, const SnapHit& hit)
     return false;
 }
 
+/// How far `point` is from the boundary of the rim.
+double distanceToRim(const Mesh& mesh, const std::vector<int>& cycle, const Vec3& point)
+{
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < cycle.size(); ++i) {
+        const Vec3& from = mesh.vertices()[cycle[i]].position;
+        const Vec3& to = mesh.vertices()[cycle[(i + 1) % cycle.size()]].position;
+        const Vec3 edge = to - from;
+        const double lengthSquared = glm::dot(edge, edge);
+        const double parameter =
+            lengthSquared > kGeometryEpsilon
+                ? std::clamp(glm::dot(point - from, edge) / lengthSquared, 0.0, 1.0)
+                : 0.0;
+        best = std::min(best, glm::distance(from + edge * parameter, point));
+    }
+    return best;
+}
+
+/// The open rim both points sit on, or empty. Two clicks on one rim ask for that
+/// opening to be closed, however many corners its boundary has. Both points are
+/// snap points, so they are already on the geometry; the tolerance only absorbs
+/// the projection maths.
+inline constexpr double kRimClickTolerance = 1e-4;
+
+std::vector<int> rimThrough(const Mesh& mesh, const Vec3& first, const Vec3& second)
+{
+    for (const std::vector<int>& cycle : openBoundaryCycles(mesh)) {
+        if (distanceToRim(mesh, cycle, first) <= kRimClickTolerance &&
+            distanceToRim(mesh, cycle, second) <= kRimClickTolerance)
+            return cycle;
+    }
+    return {};
+}
+
 /// Whether a point in the rim's plane lies in the opening, its rim included.
 bool insideRim(const Mesh& mesh, const std::vector<int>& cycle, const Vec3& normal,
                const Vec3& point)
@@ -933,6 +967,7 @@ std::vector<Vec3> rectangleCorners(const ShapePlane& plane, const Vec3& corner,
 void RectangleTool::activate()
 {
     hasCorner_ = false;
+    hasFirstSnap_ = false;
     hasLast_ = false;
     hasAxisDirection_ = false;
     axisDirection_ = Vec3(0.0);
@@ -1282,6 +1317,8 @@ bool RectangleTool::click(const InferQuery& query)
         // sits on, so the corner is the inferred point put on that plane.
         corner_ = plane_.origin;
         anchor_ = corner_;
+        firstSnap_ = snap_.point;
+        hasFirstSnap_ = true;
         hasCorner_ = true;
         cursor_ = corner_;
         alignToHoveredGeometry(query);
@@ -1298,6 +1335,24 @@ bool RectangleTool::click(const InferQuery& query)
         return false;
     }
 
+    // Two clicks on the boundary of one open rim are a request to close that
+    // opening. A rim can fold where an extruded profile steps, and no rectangle
+    // covers a folded rim: the rectangle is built on one plane and misses the
+    // rest of the hole, or is refused. Closing the rim itself does what was
+    // asked, with one face per planar part of it.
+    if (hasFirstSnap_) {
+        const std::vector<int> cycle = rimThrough(document_.mesh(), firstSnap_, snap_.point);
+        if (cycle.size() >= 3 && document_.fillRim(cycle)) {
+            hasCorner_ = false;
+            hasFirstSnap_ = false;
+            hasAxisDirection_ = false;
+            axisDirection_ = Vec3(0.0);
+            hasLast_ = false;
+            preview_.clear();
+            return true;
+        }
+    }
+
     const std::uint64_t revision = document_.revision();
     if (!document_.addFace(corners(width, depth))) {
         // Dropping the corner here used to be silently indistinguishable from
@@ -1308,6 +1363,7 @@ bool RectangleTool::click(const InferQuery& query)
     }
 
     hasCorner_ = false;
+    hasFirstSnap_ = false;
     hasAxisDirection_ = false;
     axisDirection_ = Vec3(0.0);
     preview_.clear();

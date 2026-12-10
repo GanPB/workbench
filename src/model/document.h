@@ -144,6 +144,13 @@ public:
     /// face into a ring around the new face instead of stacking two faces.
     bool addFace(const std::vector<Vec3>& polygon);
 
+    /// Closes an open rim of the mesh as one undo step: an opening that no face
+    /// stands behind, such as the hole a deleted face leaves. `rim` is the
+    /// boundary's vertices in order, as `openBoundaryCycles` returns them. A rim
+    /// that folds is split into its planar pieces (see `Mesh::fillRim`). Returns
+    /// false with the document untouched when the rim cannot be closed.
+    bool fillRim(const std::vector<int>& rim);
+
     /// Adds a polygon with explicit inner boundaries, without the automatic
     /// containment split. Used when restoring a saved file, where the hole
     /// loops are already part of the face definition.

@@ -29,15 +29,27 @@ before it ships.
 is still not created. Drawing a rectangle past the edge of the face it started on is an ordinary
 modelling move: today `addFace` says so and leaves the model alone.
 
+**Also refused, same machinery.** A shape that only *touches* geometry is refused too, and session
+245's probes show it is the same missing piece: a rectangle drawn beside a face, beside a recess
+mouth, or a recess whose mouth's rim is split between two coplanar faces (a seam crossing the drawn
+shape leaves each face owning part of the rim as a notch). In each case a seam already carries two
+faces, and there is no step that gives the new face its own side by dissolving the coplanar pieces
+around it.
+
 **What.** Split the face along the crossing edge and add the outside part, which is `mergeCoplanar`
-plus `splitFaceByPolygon` work in the kernel.
+plus `splitFaceByPolygon` work in the kernel. For the touching cases the face's opening first has
+to absorb the shape: the ring's hole becomes the union outline of opening and shape, and the shape
+becomes a face of its own. `splitFaceByPolygon` cannot do that today because the opening's loop is
+a disconnected component of its planar graph, which is why it refuses the case outright.
 
 **Where.** `src/kernel/mesh.cpp`, `src/model/document.cpp`, `src/tools/tools.cpp`
 (`RectangleTool`).
 
 **Verify.** `tools_test`'s `addFaceReportsOnlyWhatItAdds` already feeds the crossing shape and checks
 that refusal is reported as refusal; the new case asserts the call succeeds, the two coplanar faces'
-areas add up, and `validate` stays clean.
+areas add up, and `validate` stays clean. For the touching cases: two adjacent rectangles on one
+wall, a rectangle beside a recess mouth, and a recess mouth on a seam each assert success, exactly
+one added face, and `validate` clean.
 
 ---
 

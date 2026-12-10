@@ -956,6 +956,77 @@ void rectangleFillsATiltedOpening()
     checkValid(document, "after filling a tilted opening with the rectangle tool");
 }
 
+int freeEdges(const wb::Document& document);
+
+/// An opening can fold: erasing two adjacent faces of a solid leaves one rim
+/// that bends along the line where they met. No rectangle covers a folded rim —
+/// it is built on one plane and misses the rest, or is refused — so two clicks on
+/// the rim close the rim itself, one face per planar part.
+void rectangleClosesAFoldedRim()
+{
+    wb::Document document;
+    const wb::Vec3 a(-1.0, -1.0, -1.0), b(1.0, -1.0, -1.0), c(1.0, 1.0, -1.0),
+        d(-1.0, 1.0, -1.0);
+    const wb::Vec3 e(-1.0, -1.0, 1.0), f(1.0, -1.0, 1.0), g(1.0, 1.0, 1.0), h(-1.0, 1.0, 1.0);
+    check(document.addFace({a, d, c, b}), "the cube's bottom is built");
+    check(document.addFace({e, f, g, h}), "the cube's top is built");
+    check(document.addFace({a, b, f, e}), "the cube's front is built");
+    check(document.addFace({d, h, g, c}), "the cube's back is built");
+    check(document.addFace({a, e, h, d}), "the cube's left side is built");
+    check(document.addFace({b, c, g, f}), "the cube's right side is built");
+    check(document.mesh().faceCount() == 6, "the cube is closed");
+
+    int topId = -1;
+    int rightId = -1;
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        const wb::Vec3 normal = document.mesh().faceNormal(face);
+        if (normal.z > 0.9) topId = document.mesh().faceId(face);
+        if (normal.x > 0.9) rightId = document.mesh().faceId(face);
+    }
+    check(topId >= 0 && document.eraseFace(document.mesh().faceIndexById(topId)),
+          "the top is erased");
+    check(rightId >= 0 && document.eraseFace(document.mesh().faceIndexById(rightId)),
+          "the right side is erased");
+    check(document.mesh().faceCount() == 4, "the cube is open along two faces");
+    check(freeEdges(document) == 6,
+          "the hole is one folded rim of six edges, got " +
+              std::to_string(freeEdges(document)));
+
+    Camera camera = testCamera();
+    wb::RectangleTool tool(document);
+    tool.activate();
+    check(!tool.click(queryAt(camera, document, b)), "the first corner is on the folded rim");
+    check(tool.hasCorner(), "the first corner is placed");
+    tool.hover(queryAt(camera, document, g));
+    check(tool.click(queryAt(camera, document, g)), "the second corner closes the opening");
+    check(!tool.refused(), "closing the folded rim is not refused");
+    check(document.mesh().faceCount() == 6,
+          "both missing faces are back, got " + std::to_string(document.mesh().faceCount()) +
+              " faces");
+    check(freeEdges(document) == 0,
+          "the solid is closed again, got " + std::to_string(freeEdges(document)) +
+              " free edges");
+    bool topBack = false;
+    bool sideBack = false;
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        const wb::Vec3 normal = document.mesh().faceNormal(face);
+        const wb::Vec3 center = document.mesh().faceCenter(face);
+        if (normal.z > 0.9 && glm::distance(center, wb::Vec3(0.0, 0.0, 1.0)) < 1e-6) topBack = true;
+        if (normal.x > 0.9 && glm::distance(center, wb::Vec3(1.0, 0.0, 0.0)) < 1e-6) sideBack = true;
+    }
+    check(topBack, "the top is back in its own plane");
+    check(sideBack, "the side is back in its own plane");
+    checkValid(document, "after closing a folded rim with the rectangle tool");
+
+    // Both parts of the fill are one edit: one undo takes the whole opening back.
+    check(document.undo(), "the rim fill is one undo step");
+    check(document.mesh().faceCount() == 4 && freeEdges(document) == 6,
+          "undo reopens the folded rim");
+    check(document.redo(), "the rim fill redoes in one step");
+    check(document.mesh().faceCount() == 6 && freeEdges(document) == 0,
+          "redo closes the folded rim again");
+}
+
 /// Drawing along an edge or axis snaps to a point directly aligned along a
 /// world axis with an existing vertex (such as a 50 mm mark on the edge below)
 /// and records that vertex as the reference for the dotted alignment line.
@@ -6641,6 +6712,147 @@ void closedLinesInsideAFaceSplitIt()
 }
 
 
+/// Without Ctrl, a push on a shape drawn on a face cuts a recess into that
+/// face: the face becomes a ring and the opening's rim carries the ring on one
+/// side and the recess walls on the other. Drawing the opening's own rectangle
+/// back has to close the opening itself, because no third face can be welded
+/// onto that rim. With Ctrl the push stands a separate volume instead and the
+/// face is never cut, which is why the same figure worked there.
+void rectangleFillsARecessOpening()
+{
+    for (int erased = 0; erased < 2; ++erased) {
+        const std::string label = erased ? "with the recess cap erased" : "through the recess";
+        wb::Document document;
+        check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                                wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)}),
+              "the plate is built");
+        check(document.extrudeFace(0, 2.0) >= 0, "the box is built without Ctrl");
+        check(document.addFace({wb::Vec3(0.5, 0.0, 0.5), wb::Vec3(1.5, 0.0, 0.5),
+                                wb::Vec3(1.5, 0.0, 1.5), wb::Vec3(0.5, 0.0, 1.5)}),
+              label + ": the recess outline is drawn on the wall");
+
+        int inner = -1;
+        for (int face = 0; face < document.mesh().faceCount(); ++face) {
+            if (document.mesh().faceNormal(face).y > -0.9) continue;
+            if (glm::distance(document.mesh().faceCenter(face), wb::Vec3(1.0, 0.0, 1.0)) <
+                1e-6)
+                inner = face;
+        }
+        check(inner >= 0, label + ": the drawn face is on the wall");
+        check(document.extrudeFace(inner, -0.5) >= 0, label + ": the recess is pushed in");
+        bool ring = false;
+        for (int face = 0; face < document.mesh().faceCount(); ++face)
+            if (document.mesh().faceHasHoles(face) &&
+                std::abs(document.mesh().faceNormal(face).y) > 0.99)
+                ring = true;
+        check(ring, label + ": the wall is a ring around the opening");
+
+        if (erased) {
+            int cap = -1;
+            for (int face = 0; face < document.mesh().faceCount(); ++face)
+                if (glm::distance(document.mesh().faceCenter(face), wb::Vec3(1.0, 0.5, 1.0)) <
+                    1e-6)
+                    cap = face;
+            check(cap >= 0 && document.eraseFace(cap), label + ": the recess cap is erased");
+        }
+
+        Camera camera = testCamera();
+        wb::RectangleTool tool(document);
+        tool.activate();
+        const std::size_t before = document.mesh().faceCount();
+        check(!tool.click(queryAt(camera, document, wb::Vec3(0.5, 0.0, 0.5))),
+              label + ": the first corner is placed on the opening");
+        tool.hover(queryAt(camera, document, wb::Vec3(1.5, 0.0, 1.5)));
+        check(tool.click(queryAt(camera, document, wb::Vec3(1.5, 0.0, 1.5))),
+              label + ": the rectangle over the opening is committed");
+        check(!tool.refused(), label + ": it is not refused");
+        check(static_cast<std::size_t>(document.mesh().faceCount()) == before + 1,
+              label + ": the opening is closed with one face, got " +
+                  std::to_string(document.mesh().faceCount() - before));
+        bool covered = false;
+        for (int face = 0; face < document.mesh().faceCount(); ++face)
+            if (glm::distance(document.mesh().faceCenter(face), wb::Vec3(1.0, 0.0, 1.0)) <
+                    1e-6 &&
+                std::abs(document.mesh().faceNormal(face).y) > 0.99)
+                covered = true;
+        check(covered, label + ": the new face fills the opening's place");
+        checkValid(document, (label + ": after filling the opening").c_str());
+    }
+}
+
+/// An opening picks up a corner of its own whenever a line is drawn into its
+/// rim, so the shape drawn back over it no longer has the same corner count.
+/// The region is still the same, and the rectangle over it still closes it.
+void rectangleFillsARecessOpeningWithAnExtraRimVertex()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                            wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)}),
+          "the plate is built");
+    check(document.extrudeFace(0, 2.0) >= 0, "the box is built without Ctrl");
+    check(document.addFace({wb::Vec3(0.5, 0.0, 0.5), wb::Vec3(1.5, 0.0, 0.5),
+                            wb::Vec3(1.5, 0.0, 1.5), wb::Vec3(0.5, 0.0, 1.5)}),
+          "the recess outline is drawn on the wall");
+
+    int inner = -1;
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        if (document.mesh().faceNormal(face).y > -0.9) continue;
+        if (glm::distance(document.mesh().faceCenter(face), wb::Vec3(1.0, 0.0, 1.0)) < 1e-6)
+            inner = face;
+    }
+    check(inner >= 0, "the drawn face is on the wall");
+    check(document.extrudeFace(inner, -0.5) >= 0, "the recess is pushed in");
+
+    // A line along the mouth's bottom edge splits it, so the opening has five
+    // corners while the rectangle drawn over it still has four.
+    check(document.addEdge(wb::Vec3(0.5, 0.0, 0.5), wb::Vec3(1.0, 0.0, 0.5)),
+          "a line along the mouth edge splits it");
+
+    const std::size_t before = document.mesh().faceCount();
+    check(document.addFace({wb::Vec3(0.5, 0.0, 0.5), wb::Vec3(1.5, 0.0, 0.5),
+                            wb::Vec3(1.5, 0.0, 1.5), wb::Vec3(0.5, 0.0, 1.5)}),
+          "the rectangle over the five-cornered opening is added");
+    check(static_cast<std::size_t>(document.mesh().faceCount()) == before + 1,
+          "the opening is closed with one face, got " +
+              std::to_string(document.mesh().faceCount() - before));
+    bool stillOpen = false;
+    for (int face = 0; face < document.mesh().faceCount(); ++face)
+        if (document.mesh().faceHasHoles(face) &&
+            std::abs(document.mesh().faceNormal(face).y) > 0.99)
+            stillOpen = true;
+    check(!stillOpen, "the wall is no longer a ring around the opening");
+    checkValid(document, "after filling an opening that gained a rim vertex");
+}
+
+/// The line tool closes a face that is missing when it traces the rim. Drawing
+/// along an edge that is already there adds no segment, but the loop it
+/// completes can be a face that is not there; before this it did nothing at all.
+void lineTracesAMissingFaceBack()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                            wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)}),
+          "the plate is built");
+    check(document.extrudeFace(0, 2.0) >= 0, "the box is built");
+
+    int top = -1;
+    for (int face = 0; face < document.mesh().faceCount(); ++face)
+        if (document.mesh().faceNormal(face).z > 0.9) top = face;
+    check(top >= 0 && document.eraseFace(top), "the top is erased");
+    check(document.mesh().faceCount() == 5, "the box is open along the top");
+
+    Camera camera = testCamera();
+    wb::LineTool line(document);
+    line.activate();
+    line.click(queryAt(camera, document, wb::Vec3(0.0, 0.0, 2.0)));
+    check(line.click(queryAt(camera, document, wb::Vec3(2.0, 0.0, 2.0))),
+          "tracing one rim edge closes the missing top");
+    check(document.mesh().faceCount() == 6,
+          "the top is back, got " + std::to_string(document.mesh().faceCount()) + " faces");
+    check(document.looseEdges().empty(), "the traced edge did not become a drawn line");
+    checkValid(document, "after tracing a missing face back");
+}
+
 /// Three faces in a row are erased from the top of a slab. The seams between
 /// them go with the faces, but the outer edges stay, because the sides of the
 /// slab use them. Drawing the middle face again puts its two seams back, and the
@@ -6850,6 +7062,9 @@ int main()
     aThinFaceIsPickedByItsMiddle();
     linesCutEveryStackedWallBand();
     rectangleFillsAnOpening();
+    rectangleFillsARecessOpeningWithAnExtraRimVertex();
+    rectangleFillsARecessOpening();
+    lineTracesAMissingFaceBack();
     stableIdsKeepSelectionAndGroups();
     selectionSurvivesUndo();
     coplanarOverlapAndSpanningLine();
@@ -6867,6 +7082,7 @@ int main()
     eraserDeletesTheBordersOfWhatItErases();
     boxSelectDeletesObjectWithItsBorder();
     rectangleFillsATiltedOpening();
+    rectangleClosesAFoldedRim();
     edgeSnapAlignsWithVertexBelow();
     pushPullSplitSideFormsUndividedL();
     circleOnAFaceIsItsOwnFace();

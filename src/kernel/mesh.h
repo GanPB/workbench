@@ -148,6 +148,27 @@ public:
     /// face's plane or the arrangement fails.
     int splitFaceByPolygon(int face, const std::vector<Vec3>& polygon);
 
+    /// Closes the `hole`-th opening of `face` (0-based, as in `faceLoops`
+    /// without its outer loop) by turning that boundary into a face. The opening
+    /// stops being one of the face's openings, so the rim has the old face on
+    /// one side and the new face on the other: a third face cannot simply be
+    /// welded onto a rim that already carries the geometry behind the opening.
+    /// Returns the new face index, or -1 when there is no such opening.
+    int fillOpening(int face, int hole);
+
+    /// Closes a free boundary rim: an opening that no face stands behind, such as
+    /// the hole a deleted face leaves. `rim` is the boundary's vertices in order,
+    /// so the face uses those vertices instead of welding new corners onto them;
+    /// a model can hold several vertices at one position, and a position lookup
+    /// would have to guess which. A rim that lies in one plane becomes one face.
+    /// A rim that folds, which is what an extruded profile's step leaves, is split
+    /// at the chord that makes both halves as flat as possible, and each half
+    /// becomes a face of its own: a single face through the fold would be bent,
+    /// and the surfaces there are not. Every piece has to be added or none is, so
+    /// a refused rim leaves the mesh untouched. Returns the number of faces
+    /// added, or -1 when the rim cannot be closed.
+    int fillRim(const std::vector<int>& rim);
+
     /// Flat per-face colour. An unset face uses the renderer's default. The
     /// colour is keyed by the face's stable id, so it survives splits and
     /// rebuilds the same way a selection does.

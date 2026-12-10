@@ -2,6 +2,147 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 246 — closing a folded rim with the rectangle tool
+
+**Asked:** whether opening `projects/tilt.wb` would let the rectangle tool create the faces that
+were still missing, after the drag-release fix.
+
+**Measured first.** The file has six open rims: three planar four-corner holes, and three that
+fold — a seven-corner upper ramp, a six-corner lower ramp and the six-corner notch, each a profile
+step (a short vertical strip plus the slant) left by erased faces. A rectangle lives on one plane,
+so it cannot cover a folded rim: with two corner clicks the tool built its rectangle on whatever
+plane inference found, which produced a bent quad that missed the hole, or was refused. Every one
+of the six rims closes correctly when handed its own boundary, so this was the tool's gap, not the
+kernel's.
+
+**Changes.**
+
+- `Mesh::fillRim(rim)` closes a free boundary given its vertex indices in order, so the new faces
+  use those vertices instead of welding corners by position (a saved model can hold two vertices at
+  one place, and a position lookup would have to guess). A rim that lies in a plane becomes one
+  face; a rim that folds is split at the chord whose two halves are flattest, and each half becomes
+  a face, so a profile step comes back as its two real surfaces instead of one bent face. Every
+  piece or none: the build runs on a copy and is committed only when all pieces are accepted.
+- `Document::fillRim(rim)` records the fill as one undo step.
+- `RectangleTool::click` closes the rim when both clicks land on the boundary of the same open rim,
+  before it tries the rectangle. The corner's raw snap point is kept apart from the rectangle's
+  corner, because the corner is projected onto the rectangle's plane while the snap stays on the
+  geometry. This path only runs for free rims (edges with one face), so recess mouths and every
+  other opening keep their existing behaviour.
+
+**Verified:** a new `tools_test::rectangleClosesAFoldedRim` builds a cube, erases its top and right
+side (one folded six-edge rim), clicks two of its corners and checks the solid closes with the two
+faces back in their own planes, free edges at zero, valid, and that one undo reopens it and one redo
+closes it. A headless probe over `projects/tilt.wb` closes all six rims with the right face count
+(45 → 46 for the planar holes, 45 → 47 for the three folded ones, mesh valid each time). Full
+`ctest` **11/11**, including the existing rectangle-over-opening and tilted-opening tests, which
+still add one face.
+
+**Limits:** both clicks have to reach the rim. A click that lands on the wall behind the opening,
+or a corner the current view hides, does not trigger the fill and falls back to the old rectangle;
+the drag-release path is covered because the release is that second click. The splitter makes one
+cut, so a rim that folds twice would come back as one flat face and one still-bent face. Nothing
+was watched on a display.
+
+## Session 245 — patching an opening cut by a plain push/pull, and tracing a face back
+
+**Reported:** after modelling with objects extruded *without* Ctrl, the rectangle and line tools
+sometimes did nothing when asked to fill missing faces; the same figures made with Ctrl worked.
+
+**Reproduced headlessly.** The plain/Ctrl difference is the topology: Ctrl (`asNew`) stands a
+separate volume on the face and leaves it whole, while a plain push of a shape drawn *on* a face
+cuts a recess into it. The face becomes a ring around the opening, and that opening's rim already
+carries the ring on one side and the recess walls on the other. Two consequences, both confirmed
+with a probe before the fix:
+
+- A rectangle drawn exactly over the opening returned false: `addFaceWelded` cannot put a third
+  face on the rim, and nothing tried to close the opening itself.
+- Retracing a missing face's rim with the line tool added nothing: `addEdgeInternal` returns early
+  when the segment already exists, before the healing step that fills the loop it closes.
+
+**Changes.**
+
+- `Mesh::fillOpening(face, hole)` removes the opening from the face's hole list and makes the
+  displaced loop a face of its own, so the rim ends with one face on each side. It is tried with
+  both windings and refuses cleanly when the rim cannot be closed.
+- `Document::addFaceInternal` looks for an exact opening match only after welding has failed (so
+  ordinary edits pay nothing): `sameLoop` compares corners and their order either way round, and
+  `openingForPolygon` finds the face and hole. A smaller shape inside an opening still adds its own
+  face as before.
+- `Document::addEdgeInternal`, on a segment that runs along an existing edge, still calls
+  `healLoops`; a traced rim now fills the missing face. Tracing an edge that is already surrounded
+  by faces changes nothing, because `healLoops` only fills an empty region.
+
+**Verified:** build clean, no warnings; `ctest` **11/11**. The probe's failing case
+(a 2 x 2 x 2 box, a 1 x 1 rectangle drawn on a wall and pushed in 0.5 m without Ctrl, then the
+opening covered again) went from `addFace -> 0` to `addFace -> 1`; tracing one rim edge of a box
+whose top was erased went from 5 faces to 6. New `tools_test::rectangleFillsARecessOpening` covers
+the opening with and without the recess's back cap still in place, and
+`tools_test::lineTracesAMissingFaceBack` checks the traced rim restores the face, leaves no drawn
+line behind and validates. Neither was watched on a display.
+
+**Follow-up — figures with more than four corners.** Re-ran the same paths on shapes a plain
+push/pull meets in real work. One more refusal, same family: an opening whose rim has gained a
+collinear vertex (any line drawn into the mouth splits it) did not match the drawn rectangle
+because `sameLoop` compared corner counts. `sameRegion` now accepts a polygon that covers the
+opening exactly with different corners: every corner and edge midpoint of each boundary must lie
+on the other, and the areas must agree, so a partial or overshooting shape is still refused.
+`tools_test::rectangleFillsARecessOpeningWithAnExtraRimVertex` covers it. L-shaped mouths (either
+winding), a recess in a recess's floor, a back cap erased, and a recess strictly inside one half of
+a wall already split by a seam all fill.
+
+**Still refused, unchanged and not attempted:** shapes whose boundary runs along an existing edge
+instead of being a hole of one face. Reproduced headlessly: a rectangle drawn beside a face, a
+rectangle beside a recess mouth, and a recess whose mouth's rim is split between two coplanar faces
+(a seam crossing the drawn shape leaves each face owning part of the rim as a notch). Filling those
+mouths is refused for the same reason. `splitFaceByPolygon` rejects them as disconnected because
+the opening's loop is its own component of the planar graph (`6 of 10 points disconnected` in the
+trace). The answer is for the ring's hole to become the union outline of opening and shape, which is
+roadmap item 5. A speculative pass that skipped the touching face and went on to the ring was
+implemented and reverted: the trace showed the ring is still refused, so it only added a no-op
+rebuild per attempt.
+
+**Tilted faces, checked after a report that the rectangle tool would not create one on an extruded
+figure with a missing face.** Eight extruded profiles were tried — slanted trapezoids, a slanting
+parallelogram, an L, a triangle, a stepped profile, two of them rotated in the ground plane. For
+each 4-corner face the fuzz removed the face (a free rim) and separately drew a half-size patch on
+it, pushed that in 0.2 m (a mouth) and filled it, from nine camera angles: 810 attempts, 17
+failures. Every failure is at a steep orbit where the clicked corner does not reach the snap
+(`clicks=0/0`, no face added, mesh still valid); at the default and mild angles both the free rim
+and the recess mouth on a tilted plane fill, through the tool and through `addFace`. For the
+record, `projects/1.wb` is the repository's version 3 fixture the loader has always refused (line
+24: its coincident faces weld into edges with 3–5 faces), so it is not a reproduction either. The
+report needs the actual figure; a current `.wb` can be loaded with `loadDocumentFile` and driven
+headlessly.
+
+**The report itself — a drag, not a click.** The saved `projects/tilt.wb` (a current version 10
+file) has two open ramps, and both fill through the tool when its corners are clicked, at every
+camera distance and angle. The gesture was the problem: `Viewport::mouseReleaseEvent` committed a
+press-drag-release for a circle, a polygon and an arc, but not for a rectangle, so dragging a
+rectangle across the ramp left the preview on screen and never made the face. The release now
+commits a rectangle too, using the same `hasCorner()` check the other drag tools use. New
+`ui_test` coverage sends the real viewport a press, a move and a release over a box top and asserts
+the face appears; it fails without the change and passes with it. All 11 checks pass.
+
+**Correction after the labelled retest.** The earlier "both fill" claim counted an added face, not a
+covered hole. Driving the real `RectangleTool` over every open rim in `projects/tilt.wb` (six rims,
+three camera angles, two corner clicks) shows the ramps' and the notch's rims are **not planar
+rectangles**: the upper ramp has a 7-corner rim and the lower ramp 6, each a profile step (a short
+vertical strip plus the slant), and the third gap is a 40 x 40 hole in the x = 0.667 wall plus a
+tilted strip, 6 corners, non-planar. Two clicks therefore build a rectangle on whatever plane
+inference falls back to (the wall behind, because `rimPlaneAt` skips non-planar rims) and the
+result is a twisted quad that does not cover the hole, or a refusal. The same run on the three
+small square rims: one adds nothing (the rectangle lands on existing geometry), one adds a skewed
+quad, one is refused. Given the exact boundary loop, `Document::addFace` fills every one of the
+seven planar pieces (45 -> 46, mesh valid), so the geometry kernel is not the blocker; the tool's
+opening path is. Session 246 fills an opening along its own rim instead of insisting on a
+rectangle, which was roadmap item 5's remaining work.
+
+**Limits:** a rectangle started or ended mid-edge of an opening still does not cover it; the
+opening match only runs when the drawn corners lie on the rim. Tracing a rim with the line tool
+still does not fill an opening whose rim is already two-sided; only the rectangle path closes that
+shape. The `addFace` scan itself is the late whole-mesh pass that only runs on a refusal.
+
 ## Session 244 — the installer job's failure was a stale re-run
 
 **Asked:** make the Windows installer job pass so an installer could be downloaded to test the

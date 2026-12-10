@@ -53,6 +53,28 @@ bool segmentsTouch2(const glm::dvec2& a, const glm::dvec2& b, const glm::dvec2& 
            pointOnSegment2(c, d, a, 1e-12) || pointOnSegment2(c, d, b, 1e-12);
 }
 
+/// How far a closed loop is from lying in one plane: the largest distance of any
+/// of its corners from the loop's Newell plane. Infinity when the loop has no
+/// well-defined plane at all.
+double loopOutOfPlane(const std::vector<Vec3>& loop)
+{
+    Vec3 sum(0.0);
+    for (std::size_t i = 0; i < loop.size(); ++i)
+        sum += glm::cross(loop[i], loop[(i + 1) % loop.size()]);
+    const double length = glm::length(sum);
+    if (length <= kGeometryEpsilon) return std::numeric_limits<double>::infinity();
+    const Vec3 normal = sum / length;
+    const Vec3 origin = loop.front();
+    double worst = 0.0;
+    for (const Vec3& point : loop)
+        worst = std::max(worst, std::abs(glm::dot(point - origin, normal)));
+    return worst;
+}
+
+/// A loop flatter than this is one face. Above it the loop folds, and the fold
+/// has to be an edge: a face bent through it is not the surface that is there.
+inline constexpr double kRimPlanarTolerance = 1e-5;
+
 bool pointInPolygon2(const std::vector<glm::dvec2>& polygon, const glm::dvec2& point)
 {
     bool inside = false;
@@ -1421,6 +1443,116 @@ int Mesh::splitFaceByInnerLoop(int face, const std::vector<Vec3>& innerLoop)
 
     if (!rebuildFromLoops(loops, faceIds, &holes)) return -1;
     return innerFace;
+}
+
+int Mesh::fillOpening(int face, int hole)
+{
+    if (face < 0 || face >= faceCount()) return -1;
+    const std::vector<std::vector<int>> loopsOfFace = faceLoops(face);
+    const int loopIndex = hole + 1;
+    if (hole < 0 || loopIndex >= static_cast<int>(loopsOfFace.size())) return -1;
+    const std::vector<int> opening = loopsOfFace[static_cast<std::size_t>(loopIndex)];
+    if (opening.size() < 3) return -1;
+
+    std::vector<std::vector<int>> loops = allLoops();
+    std::vector<std::vector<std::vector<int>>> holes;
+    holes.reserve(loops.size() + 1);
+    for (int other = 0; other < faceCount(); ++other) {
+        std::vector<std::vector<int>> all = faceLoops(other);
+        if (!all.empty()) all.erase(all.begin());
+        holes.push_back(std::move(all));
+    }
+    // The opening stops being an opening of `face`. Leaving it on both faces
+    // would put two faces on one edge, which no construction can accept.
+    holes[static_cast<std::size_t>(face)].erase(
+        holes[static_cast<std::size_t>(face)].begin() + hole);
+
+    std::vector<int> faceIds;
+    faceIds.reserve(faces_.size() + 1);
+    for (const Face& existing : faces_) faceIds.push_back(existing.id);
+
+    const int cap = faceCount();
+    const int capId = nextFaceId_++;
+    loops.push_back(opening);
+    holes.push_back({});
+    faceIds.push_back(capId);
+
+    // The opening cycle winds against its face, which is the direction its
+    // neighbours behind the opening already use. The opposite winding is free
+    // when nothing stands behind the opening, so try it before refusing.
+    if (!rebuildFromLoops(loops, faceIds, &holes)) {
+        loops[static_cast<std::size_t>(cap)] = std::vector<int>(opening.rbegin(), opening.rend());
+        if (!rebuildFromLoops(loops, faceIds, &holes)) return -1;
+    }
+    return cap;
+}
+
+int Mesh::fillRim(const std::vector<int>& rim)
+{
+    std::vector<int> loop;
+    loop.reserve(rim.size());
+    for (int vertex : rim) {
+        if (vertex < 0 || vertex >= vertexCount()) return -1;
+        if (!loop.empty() && loop.back() == vertex) continue;
+        loop.push_back(vertex);
+    }
+    while (loop.size() > 1 && loop.front() == loop.back()) loop.pop_back();
+    if (loop.size() < 3) return -1;
+
+    std::vector<Vec3> positions;
+    positions.reserve(loop.size());
+    for (int vertex : loop) positions.push_back(vertices_[vertex].position);
+
+    std::vector<std::vector<int>> pieces{loop};
+    if (loopOutOfPlane(positions) > kRimPlanarTolerance) {
+        // The chord with the flattest halves wins: on a profile step that is the
+        // edge along the step, which leaves the two surfaces that really are
+        // there. The split is only taken when it clearly improves on one face,
+        // so a rim with rounding noise stays one face and gains no seam.
+        const std::size_t count = loop.size();
+        double bestScore = std::numeric_limits<double>::infinity();
+        std::size_t bestFrom = 0;
+        std::size_t bestTo = 0;
+        for (std::size_t from = 0; from < count; ++from) {
+            for (std::size_t to = from + 2; to < count; ++to) {
+                if (from == 0 && to == count - 1) continue;
+                std::vector<Vec3> first(positions.begin() + static_cast<std::ptrdiff_t>(from),
+                                        positions.begin() + static_cast<std::ptrdiff_t>(to) + 1);
+                std::vector<Vec3> second(positions.begin() + static_cast<std::ptrdiff_t>(to),
+                                         positions.end());
+                second.insert(second.end(), positions.begin(),
+                              positions.begin() + static_cast<std::ptrdiff_t>(from) + 1);
+                if (first.size() < 3 || second.size() < 3) continue;
+                const double score = std::max(loopOutOfPlane(first), loopOutOfPlane(second));
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestFrom = from;
+                    bestTo = to;
+                }
+            }
+        }
+        if (bestScore <= loopOutOfPlane(positions) * 0.5) {
+            std::vector<int> first(loop.begin() + static_cast<std::ptrdiff_t>(bestFrom),
+                                   loop.begin() + static_cast<std::ptrdiff_t>(bestTo) + 1);
+            std::vector<int> second(loop.begin() + static_cast<std::ptrdiff_t>(bestTo),
+                                    loop.end());
+            second.insert(second.end(), loop.begin(),
+                          loop.begin() + static_cast<std::ptrdiff_t>(bestFrom) + 1);
+            pieces = {std::move(first), std::move(second)};
+        }
+    }
+
+    // Every piece or none: closing an opening is one edit, and a half-closed
+    // rim would be worse than the opening.
+    Mesh trial = *this;
+    for (const std::vector<int>& piece : pieces) {
+        if (trial.addFace(piece) >= 0) continue;
+        const std::vector<int> reversed(piece.rbegin(), piece.rend());
+        if (trial.addFace(reversed) >= 0) continue;
+        return -1;
+    }
+    *this = std::move(trial);
+    return static_cast<int>(pieces.size());
 }
 
 int Mesh::splitFaceByPolygon(int face, const std::vector<Vec3>& polygon)

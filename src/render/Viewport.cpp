@@ -2586,15 +2586,18 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
 
 void Viewport::mouseReleaseEvent(QMouseEvent* event)
 {
-    // A circle or polygon is usually drawn with a press, a drag and a release,
-    // as well as with two clicks. The second press commits, but a drag ends with
-    // the button coming up; without this the release left only the preview on
-    // screen — a circle that looked drawn but had never become a face. The arc's
-    // end point works the same way, so a drag sets the chord.
+    // A circle, polygon, arc or rectangle is usually drawn with a press, a drag
+    // and a release, as well as with two clicks. The second press commits, but a
+    // drag ends with the button coming up; without this the release left only
+    // the preview on screen — a shape that looked drawn but had never become a
+    // face. The rectangle was the worst of them: dragging across a face is how
+    // most people draw one, and the face never appeared. The arc's end point
+    // works the same way, so a drag sets the chord.
     const bool pointerDragged =
         (event->position() - toolPressPosition_).manhattanLength() > 4.0;
-    if (event->button() == Qt::LeftButton && pointerDragged &&
-        (tool_ == ToolKind::Circle || tool_ == ToolKind::Polygon || tool_ == ToolKind::Arc)) {
+    const bool dragDrawnTool = tool_ == ToolKind::Circle || tool_ == ToolKind::Polygon ||
+                               tool_ == ToolKind::Arc || tool_ == ToolKind::Rectangle;
+    if (event->button() == Qt::LeftButton && pointerDragged && dragDrawnTool) {
         const wb::InferQuery query = inferQueryAt(event->position());
         bool changed = false;
         if (tool_ == ToolKind::Circle && circleTool_.hasCentre())
@@ -2603,6 +2606,8 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
             changed = polygonTool_.click(query);
         else if (tool_ == ToolKind::Arc && arcTool_.hasStart() && !arcTool_.hasEnd())
             changed = arcTool_.click(query);
+        else if (tool_ == ToolKind::Rectangle && rectangleTool_.hasCorner())
+            changed = rectangleTool_.click(query);
         if (changed) rebuildModel();
         updateHighlight();
         updateOverlay();
