@@ -1016,7 +1016,8 @@ public:
 
 private:
     void selectFace(const InferQuery& query);
-    void measure(const InferQuery& query);
+    /// Moves the offset by the cursor's step from `from`, at this view's scale.
+    void measure(const InferQuery& query, const glm::dvec2& from);
     /// If the cursor is over another face, returns the distance that brings the
     /// moving face onto that face's plane.
     bool measureToFace(const InferQuery& query, double* distance);
@@ -1037,10 +1038,9 @@ private:
     double offset_ = 0.0;
     bool createNew_ = false;
     bool hasScreen_ = false;
+    /// The cursor position measuring starts from: the click that selected the
+    /// face, then wherever the last hover left it.
     glm::dvec2 lastScreen_{0.0};
-    /// Cursor position at the click that selected the face. Measurement is a
-    /// drag from here, not from the (possibly off-screen) face centre.
-    glm::dvec2 anchorScreen_{0.0};
     /// The just-finished push/pull, kept until the next click or tool change, so
     /// typed distances can retarget it. Undoing its own step and re-extruding
     /// the same face keeps the result one undo step.

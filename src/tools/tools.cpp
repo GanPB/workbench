@@ -3272,7 +3272,6 @@ void PushPullTool::activate()
     createNew_ = false;
     hasScreen_ = false;
     lastScreen_ = {0.0, 0.0};
-    anchorScreen_ = {0.0, 0.0};
     hasLast_ = false;
     lastFace_ = -1;
     lastBoundary_.clear();
@@ -3304,6 +3303,12 @@ void PushPullTool::hover(const InferQuery& query)
     // while zooming, orbiting, or panning and measure again only after the
     // cursor reaches a new screen position.
     if (hasScreen_ && glm::distance(query.screen, lastScreen_) <= 1e-9) return;
+    // The distance is built from this cursor step, not from the pixel the face
+    // was clicked at. A zoom or an orbit changes both the pixels-per-metre scale
+    // and where the clicked point lands on screen, so a step measured from a
+    // pixel captured in the old view set the pull to the wrong distance: after a
+    // zoom the extrusion collapsed, and the preview stopped tracking the cursor.
+    const glm::dvec2 from = hasScreen_ ? lastScreen_ : query.screen;
     lastScreen_ = query.screen;
     hasScreen_ = true;
     // The pointer moved, so the distance it is asking for is new: the previous
@@ -3317,7 +3322,7 @@ void PushPullTool::hover(const InferQuery& query)
         offset_ = toFace;
     } else {
         targetFace_ = -1;
-        measure(query);
+        measure(query, from);
         snapToParallelPlane(query);
     }
     updatePreview();
@@ -3417,13 +3422,15 @@ void PushPullTool::selectFace(const InferQuery& query)
 
     offset_ = 0.0;
     refusal_ = PushPullRefusal::None;
+    // The click pixel is where measuring starts, so the first mouse move pulls
+    // the face by what that movement is worth instead of jumping to the point
+    // under the cursor.
     lastScreen_ = query.screen;
-    anchorScreen_ = query.screen;
     hasScreen_ = true;
     updatePreview();
 }
 
-void PushPullTool::measure(const InferQuery& query)
+void PushPullTool::measure(const InferQuery& query, const glm::dvec2& from)
 {
     // The normal's screen length is the scale: projecting the cursor offset onto
     // it gives a distance that tracks the mouse in both projections, and stays
@@ -3445,7 +3452,13 @@ void PushPullTool::measure(const InferQuery& query)
     const glm::dvec2 axis = lifted - centre;
     const double lengthSquared = glm::dot(axis, axis);
     if (lengthSquared < 1e-12) return;
-    offset_ = glm::dot(query.screen - anchorScreen_, axis) / lengthSquared * probe;
+
+    // Project the step the cursor took since the last hover onto the normal's
+    // screen direction and add it. Taking steps rather than re-deriving the
+    // whole distance keeps the pull where the camera left it - a zoom only
+    // changes what the next pixel is worth - so dragging on from there is a
+    // continuation of the gesture, not a jump.
+    offset_ += glm::dot(query.screen - from, axis) / lengthSquared * probe;
 }
 
 void PushPullTool::updatePreview()

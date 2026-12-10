@@ -586,6 +586,52 @@ void pushPullExtrudesFace()
     check(document.revision() == revision, "nothing was modified");
 }
 
+void pushPullKeepsTrackingTheCursorAfterAZoom()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                      wb::Vec3(4.0, 3.0, 0.0), wb::Vec3(0.0, 3.0, 0.0)});
+
+    wb::PushPullTool tool(document);
+    tool.activate();
+    const wb::InferQuery click = queryAt(camera, document, wb::Vec3(2.0, 1.5, 0.0));
+    tool.hover(click);
+    check(!tool.click(click), "the first click selects the face");
+    check(tool.hasFace(), "a face is active for pulling");
+
+    wb::InferQuery pull = click;
+    pull.screen.y -= 20.0;
+    tool.hover(pull);
+    const double setByDrag = tool.offset();
+    check(setByDrag > 1e-3,
+          "twenty pixels of drag pull the face, at " + std::to_string(setByDrag));
+
+    // The wheel moves the camera without moving the cursor: the distance the
+    // user chose stays exactly where it was.
+    camera.zoom(2.0, pull.screen);
+    tool.hover(pull);
+    check(near(tool.offset(), setByDrag, 1e-12),
+          "zooming without cursor movement keeps the pull, at " + std::to_string(tool.offset()));
+
+    // One more pixel the way the drag was going has to continue the gesture. The
+    // distance used to be re-derived from the click pixel at the new scale, which
+    // dropped the pull by the square of the zoom and left the preview off the
+    // cursor, so this is the frame that made a pull impossible to aim after the
+    // view had been moved.
+    pull.screen.y -= 1.0;
+    tool.hover(pull);
+    check(tool.offset() > setByDrag,
+          "a pixel after the zoom still pulls outward, at " + std::to_string(tool.offset()) +
+              " against " + std::to_string(setByDrag));
+    check(tool.offset() < setByDrag * 1.25,
+          "one pixel after a zoom does not jump the pull, at " +
+              std::to_string(tool.offset()) + " against " + std::to_string(setByDrag));
+
+    check(tool.applyDistance(tool.offset()), "the continued pull commits");
+    checkValid(document, "after pulling on a moved camera");
+}
+
 void pushPullWorksAtCloseZoom()
 {
     wb::Document document;
@@ -6984,6 +7030,7 @@ int main()
     triangleClosesIntoFace();
     aRefusedPullKeepsTheDrag();
     pushPullExtrudesFace();
+    pushPullKeepsTrackingTheCursorAfterAZoom();
     pushPullSnapsToAParallelPlane();
     pushPullWorksAtCloseZoom();
     circleAndPolygon();
