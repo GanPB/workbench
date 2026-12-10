@@ -37,9 +37,8 @@ push a face and the side walls follow; erase an edge and two coplanar faces heal
 
 ### Deliberately out of scope for now
 
-Styles (sketchy edges), scenes, section planes, sun/shadows, materials/textures, reusable component
-instancing, follow-me, offset, arrays, plugins, `.skp` import, 3D extruded text, web/cloud,
-collaboration.
+Styles (sketchy edges), scenes, sun/shadows, reusable component instancing, follow-me, arrays,
+plugins, `.skp` import, 3D extruded text, web/cloud, collaboration.
 
 Most of these are not hard to *add* later if the architecture is right; the point is not to pay
 for them now.

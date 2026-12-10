@@ -62,10 +62,11 @@ costs nothing but the run.
 ## Known gaps
 
 - **The binaries are unsigned.** Windows SmartScreen shows a warning on first
-  run for anyone who downloads the installer. The pipeline can sign through the
-  SignPath Foundation, but its steps are skipped until the repository values in
-  `docs/CODE_SIGNING.md` are set, so the artefacts are still unsigned. The
-  download page has to say so either way. Note that an EV
+  run for anyone who downloads the installer. The SignPath Foundation
+  application was declined, so the pipeline's signing steps stay skipped and the
+  artefacts remain unsigned; the fallback is an open-source certificate from
+  Certum, tracked in `docs/ROADMAP.md` task 10. The download page has to say so
+  either way. Note that an EV
   certificate no longer bypasses SmartScreen (Microsoft removed the EV-specific
   OID in 2024), so reputation now accrues from the file hash and a consistent
   publisher identity rather than from the certificate class. The options and

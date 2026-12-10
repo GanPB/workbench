@@ -109,6 +109,14 @@ public:
     bool xray() const { return xray_; }
     void setXray(bool on);
 
+    /// Section plane: `axis` is 0 for a plane facing X, 1 for Y, 2 for Z, and
+    /// -1 turns it off. `position` is the world coordinate along that axis. The
+    /// half on the positive side is not drawn, so a solid opens up; the grid and
+    /// the tool overlay stay, because they are reference and interface.
+    void setSectionPlane(int axis, double position);
+    int sectionAxis() const { return sectionAxis_; }
+    double sectionPosition() const { return sectionPosition_; }
+
     /// Which palette colours fill the two face cues. `muted` fills a selected
     /// face with the palette's muted teal instead of its cyan: the strongest
     /// contrast against the model, at the cost of the edges drawn over it.
@@ -332,6 +340,9 @@ private:
 
     bool ready_ = false;
     bool xray_ = false;
+    /// Section plane axis (-1 off) and its world coordinate on that axis.
+    int sectionAxis_ = -1;
+    double sectionPosition_ = 0.0;
     /// Open component edit, or -1. The face scope is refreshed from it on every
     /// rebuild, because edits and undo renumber faces.
     int editComponent_ = -1;

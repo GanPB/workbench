@@ -1048,7 +1048,37 @@ bool Document::addFaceInternal(const std::vector<Vec3>& polygon)
     return false;
 }
 
-bool Document::addFace(const std::vector<Vec3>& polygon)
+void Document::softenCurveEdges(const std::vector<Vec3>& points, bool closed)
+{
+    if (points.size() < 2) return;
+    const std::size_t count = points.size();
+    const std::size_t segments = closed ? count : count - 1;
+
+    const auto same = [](const Vec3& a, const Vec3& b) {
+        return glm::distance(a, b) <= kWeldTolerance;
+    };
+
+    for (std::size_t i = 0; i < segments; ++i) {
+        const Vec3& from = points[i];
+        const Vec3& to = points[(i + 1) % count];
+        for (int h = 0; h < mesh_.halfEdgeCount(); ++h) {
+            const HalfEdge& edge = mesh_.halfEdges()[static_cast<std::size_t>(h)];
+            // One half-edge per edge, whichever side the loop ended up on.
+            if (edge.twin >= 0 && edge.twin < h) continue;
+            if (edge.origin < 0 || edge.next < 0) continue;
+            const int far = mesh_.halfEdges()[static_cast<std::size_t>(edge.next)].origin;
+            if (far < 0) continue;
+            const Vec3& a = mesh_.vertices()[static_cast<std::size_t>(edge.origin)].position;
+            const Vec3& b = mesh_.vertices()[static_cast<std::size_t>(far)].position;
+            if ((same(a, from) && same(b, to)) || (same(a, to) && same(b, from))) {
+                mesh_.setEdgeSmooth(h, true);
+                break;
+            }
+        }
+    }
+}
+
+bool Document::addFace(const std::vector<Vec3>& polygon, bool softenLoop)
 {
     const Snapshot before = snapshot();
     const SelectionIds selected = selectionIds();
@@ -1064,6 +1094,7 @@ bool Document::addFace(const std::vector<Vec3>& polygon)
         return true;
 
     consumeLooseEdgesUnderFaces();
+    if (softenLoop) softenCurveEdges(polygon, true);
     reconcileEntities(selected);
     record(before);
     touch();
@@ -2188,7 +2219,7 @@ int Document::healLoops(const Vec3& a, const Vec3& b, int ignoreFace)
     return created;
 }
 
-bool Document::addPolyline(const std::vector<Vec3>& points)
+bool Document::addPolyline(const std::vector<Vec3>& points, bool softenSegments)
 {
     if (points.size() < 2) return false;
 
@@ -2201,6 +2232,7 @@ bool Document::addPolyline(const std::vector<Vec3>& points)
     if (!changed) return false;
 
     consumeLooseEdgesUnderFaces();
+    if (softenSegments) softenCurveEdges(points, false);
     reconcileEntities(selected);
     record(before);
     touch();

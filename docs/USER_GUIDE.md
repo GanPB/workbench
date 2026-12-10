@@ -69,6 +69,20 @@ behind it for the pointer as well: clicking a cube's front selects the face, nev
 corner of the back that happens to project under the cursor. Turning X-ray on lets the pointer reach
 what is drawn through the surfaces, so the far edges and corners become selectable and erasable.
 
+### Section plane
+
+**View -> Section Plane** cuts the model open: choose **From X**, **From Y** or **From Z** and the half
+of the model on that side is not drawn, so the inside of a solid shows. A **Section:** slider appears
+at the left of the bottom bar, spanning the model on that axis; drag it to move the cut through the
+model, and the length beside it reads the plane's position in the project unit. **Off** puts the
+model back exactly as it was.
+
+The plane is a way of looking, not part of the model: it is not saved with the document, it is not
+an undo step, and picking still uses the whole model, including the half that is not drawn. The grid
+and the tape-measure guides stay visible, since they are reference, and the tool previews are drawn
+as usual. Opening or starting another document turns the plane off, because its position belonged to
+the old model.
+
 Zoom pivots on the geometry under the cursor. With the pointer over a face, that face grows in
 place and the camera stops before reaching it, so the view does not pass through the object being
 inspected. In empty space the pivot is the ground plane. Over the canvas the cursor also drives the
@@ -292,10 +306,24 @@ across it, so the two faces it joins read as one surface instead of two planes m
 **Harden Edges** puts the line and the flat shading back. Both act on the whole edge selection as
 one undo step, and a softened edge is saved with the model.
 
-This is what makes a drawn curve look drawn: a circle is 24 straight segments, and softening its 24
-seams lets the cylinder shade as a round surface. It is a display property — the geometry, the
-volume and the picking are unchanged — and it survives later edits as long as the edge is still
-there. An edge that is split into two loses it, because the halves are new edges.
+The commands work on whatever edges the selection holds, not only on the edge under the pointer. A
+box drawn around a solid takes its faces and their edges together, so right-clicking any of its
+faces offers both commands and applies them to the whole figure. Edges already in the asked-for
+state are skipped: softening a figure that has one edge softened softens the other edges and leaves
+that one alone, and a selection with nothing to change is not an undo step.
+
+This is what makes a drawn curve look drawn: a circle is 24 straight segments, and its 24 seams
+being soft lets the cylinder shade as a round surface. **The tools do it for you.** A circle or a
+polygon is created with the edges between its own corners already soft, and so is an arc that cuts
+into a face; the edges that close the curve against the face it was drawn on stay hard, so a
+half-circle arc keeps its chord as a real corner. It is part of the same undo step as the shape, so
+undoing the circle takes its seams with it.
+
+An arc drawn as a loose line — one that has not closed a face yet — has no mesh edges to soften, so
+its segments stay hard until they become part of a face; select them and soften them then if the
+curve needs it. Softening is a display property: the geometry, the volume and the picking are
+unchanged. It survives later edits as long as the edge is still there; an edge that is split into
+two loses it, because the halves are new edges.
 
 ### Fillets on faces with openings
 
@@ -330,8 +358,8 @@ that is itself part of an opening's boundary is still refused.
   component being edited. It can be minimized with its header button and restored from
   View -> Properties.
 - Right-clicking a face, edge, vertex, or empty ground opens actions for the current context,
-  including Properties, Delete, Move, Push/Pull where applicable, Soften Edges and Harden Edges on
-  an edge, Clear Selection, Zoom Extents, and Reset View.
+  including Properties, Delete, Move, Push/Pull where applicable, Soften Edges and Harden Edges when
+  the selection holds edges, Clear Selection, Zoom Extents, and Reset View.
 - Right-clicking any member of the current selection keeps the whole selection, so Delete, Move,
   Colour, Wood Finish and the group actions apply to everything selected. The menu header reports how many
   faces, edges or vertices are selected. Right-clicking unselected geometry replaces the selection
@@ -755,7 +783,7 @@ ground instead of letting it drop out around the model.
 - A line across the seam between two coplanar walls cuts every wall it crosses, including the
   bands of stacked Ctrl-pulled volumes; a line that stops short of a face stays a loose line.
 - Loose lines are inferable and can close into faces, but are not yet part of edge/vertex selection.
-- Face box selection does not yet select edges or vertices.
+- A box around faces takes the faces it touches and their edges, but not vertices.
 - Rotate turns about an edge, a face normal, or the vertical axis, and snaps to quarter turns. The
   click-pivot scale is uniform; the coloured box handles scale one axis at a time, and typed
   per-axis factors follow the world axes.

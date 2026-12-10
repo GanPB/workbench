@@ -63,6 +63,17 @@ public:
     void setCuePalette(CuePalette palette) { cuePalette_ = palette; }
     CuePalette cuePalette() const { return cuePalette_; }
 
+    /// A section plane through world point `position` with `normal`: faces and
+    /// edges on the normal's side are not drawn, so the inside of a solid shows.
+    /// The grid and the overlay pass are reference and interface, so they stay.
+    void setSectionPlane(bool on, const glm::dvec3& normal, double position)
+    {
+        sectionOn_ = on;
+        sectionNormal_ = normal;
+        sectionPosition_ = position;
+    }
+    bool sectionPlaneOn() const { return sectionOn_; }
+
     /// Device pixels per logical pixel of the surface. The hover stipple is
     /// drawn in screen space, so its grid is divided by this to keep the dots
     /// the same apparent size on a HiDPI display.
@@ -114,4 +125,7 @@ private:
     /// solid's own space, which the CPU packs per vertex.
     glm::dvec3 reference_ = glm::dvec3(0.0);
     CuePalette cuePalette_ = CuePalette::Bright;
+    bool sectionOn_ = false;
+    glm::dvec3 sectionNormal_ = glm::dvec3(0.0, 0.0, 1.0);
+    double sectionPosition_ = 0.0;
 };

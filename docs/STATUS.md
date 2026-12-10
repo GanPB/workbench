@@ -2,6 +2,100 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 254 — signing declined, the Select hint, and section planes
+
+**Signing: declined.** The SignPath Foundation application submitted on 8 December 2026 was declined,
+so the workflow's signing steps will never run (`vars.SIGNPATH_ORGANIZATION_ID` stays unset).
+`docs/CODE_SIGNING.md` now says so at the top, marks its setup and acceptance steps as not current,
+and keeps them for reference; `docs/ROADMAP.md` task 10 moves the recommendation to Certum's
+open-source certificate and `docs/RELEASING.md` names the decline in its known gaps. No CI change:
+the job was already inert.
+
+**Select status hint.** A selection now reads "... Shift-click to add or remove, M to move (Alt to
+copy)", or without the copy clause when no face is selected, so the next step is visible where the
+user is looking. While doing it, found and fixed a related dead gesture: `MoveTool::copying()` is now
+`copyModifier_ && !faces_.empty()`, because Alt over an edge or vertex selection used to make the
+tool do nothing at all (`copyFaces` refuses an empty face list and the move branch was never
+reached). The prompt no longer promises a copy there either.
+
+**Section planes (roadmap 9, landed and deleted from the roadmap; also removed from
+`PROJECT_GUIDE`'s out-of-scope list, which it no longer belonged to).** `MeshRenderer` carries a
+section plane: the solid and edge fragment shaders discard fragments on its positive side, with the
+plane expressed in reference-relative coordinates (`uClipPlane`, `uClipOn`). The edge pass is clipped
+too, so a section shows the inside of a solid rather than its wireframe. The grid and the overlay
+pass stay, being reference and interface. `Viewport::setSectionPlane(axis, position)` stores the
+plane and hands it to the renderer each frame; **View -> Section Plane** offers Off / From X / From Y /
+From Z, and a **Section:** slider joins the bottom bar only while a plane is on, spanning the
+document's bounds on that axis with a 5% margin and reading the position through
+`wb::formatLength`. New and Open turn it off, because the position belonged to the old model. It is
+not saved, not undoable and does not affect picking.
+
+**Limits:** the plane is axis-aligned only (no face-aligned or dragged plane), a single plane, and
+the UI was built and compiled but not looked at on a display: `screenshot_check` renders the chrome
+and the slider only appears after a menu action, so the golden does not exercise it. The clip itself
+is checked through pixels in `render_smoke`.
+
+**Verified:** build clean; `ctest` **11/11**. New `render_smoke` case: the box is fully drawn, a
+plane at z = 0.5 removes 84 k of its 220 k pixels while the wall pixel below the cut is unchanged
+(165 -> 165) and the top-centre pixel stops being the top face (200 -> 239); a plane below the box
+draws nothing at all (0 px); turning the plane off restores the top pixel exactly. `tools_test` gained
+`selectPromptNamesTheNextStep` and the non-face Alt checks. `language_test` passes with the new
+Spanish strings.
+
+## Session 253 — curves born soft, and the projects folder tidied
+
+**Curves born soft (roadmap 15, now landed and deleted from the roadmap).** `Document::addFace`
+takes `softenLoop` and `Document::addPolyline` takes `softenSegments`; both default to off, so every
+other caller is untouched. When set, the creation command softens the edges between consecutive
+points of its own loop *after* the face or chain exists and *before* it records the undo step, so
+the shape and its seams are one edit. Edges are found by matching each consecutive pair of input
+points against the mesh's edges by position (either direction), which is what lets a shape welded
+onto existing geometry take the edges it actually got. `softenCurveEdges(points, closed)` includes
+the wrap-around edge for a circle and excludes it for an arc.
+
+`CircleTool::commit` and `CircleTool::resizeLast` pass it (so a polygon gets it too — it is the same
+class with six segments), and `ArcTool::commit` passes it for its sampled chain. Edges that close a
+curve against the face it was drawn on are not in the loop's consecutive pairs, so they stay hard:
+a half-circle arc cut into a rectangle keeps its chord hard.
+
+**Limits:** an arc drawn as a *loose* line (endpoints in the middle of a face, or in empty space)
+still lives in `looseEdges_` as `Segment`s, which carry no smooth flag and no faces to shade, so it
+is not born soft; its segments are softened only once they are mesh edges. Also, the roadmap asked
+for `screenshot_check` on a softened circle, which this harness cannot show: it deliberately renders
+the chrome, not the 3D scene (`tests/screenshot_check.cpp` says so), and `render_smoke` samples grid
+and axes. The shading is asserted through `triangulate` instead (session 251's kernel test), so no
+image of a softened cylinder exists yet.
+
+**Verified:** build clean; `ctest` **11/11**. `tools_test::curvesAreBornSoft` covers: a circle on the
+ground has exactly 24 soft edges, a hexagon adds 6, undo takes them back one shape at a time; a
+circle drawn inside a face softens its 12 own edges and leaves that face's border hard; a semicircle
+arc cut into a rectangle softens its 12 segments, leaves the 4 m chord hard, and undoes as one step.
+
+**Tidy:** removed `projects/frame.wb.bak` (backup from the session-248 frame work, superseded by the
+tracked `frame.wb`) and `projects/Untitled.wb.bak` (an identical copy of the save beside it).
+`projects/Untitled.wb` was **kept**: it is untracked and holds 207 lines of real geometry saved
+13:11 today, so it is not treated as scratch without the user's word.
+
+## Session 252 — soften offered for a whole-figure selection
+
+**The bug:** selecting a whole solid (a box or a whole-figure selection) and right-clicking a face
+hid **Soften Edges** / **Harden Edges**, so the user could soften one edge but not the remaining
+ones in the same gesture. The cause was not the already-softened edge — `Document::setEdgeSmoothing`
+already skipped edges in the wanted state, and returns false (no undo step) when nothing changes.
+It was the viewport's menu gate: the entries were offered only while the hovered entity was an edge,
+but a box selection holds the solid's faces **and** their edges, so the hovered kind was Face.
+
+**Fix:** the entries now appear whenever the selection holds any edges (`Viewport::contextMenu`),
+independent of what is under the cursor. Soften then applies to the hard edges in the selection and
+leaves soft ones alone; Harden does the reverse. USER_GUIDE's soften section and the right-click
+summary say so.
+
+**Verified:** build clean, `ctest` **11/11**. New check
+`tools_test::softeningIgnoresEdgesAlreadySoftened`: a box with one softened edge, softened as a
+whole 12-edge selection, ends with all 12 soft in one undo step; repeating it changes nothing; undo
+leaves exactly the first edge soft and the mesh valid. Not checked on a display: the menu itself
+was not clicked through, only the document behaviour behind it.
+
 ## Session 251 — softened edges, and Alt to copy instead of Copy with Move
 
 **Soften/harden (the base of roadmap 15).** `Mesh` keeps a softened-edge flag in a map keyed by the

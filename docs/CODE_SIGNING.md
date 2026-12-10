@@ -4,10 +4,11 @@ What Workbench 3D signs, with whom, and how a download can be checked. This page
 code-signing policy statement: it is what the [SignPath Foundation](https://signpath.org) application
 asks for, and it is meant to be read by anyone who downloads a build.
 
-**Current state:** the application to the SignPath Foundation was submitted on 8 December 2026 and is
-under review. The builds are unsigned until it is accepted, but the CI wiring is already in place and
-inert. When the acceptance email arrives, follow [After acceptance](#after-acceptance-in-order).
-`docs/ROADMAP.md` task 10 tracks the rest.
+**Current state:** the application to the SignPath Foundation was submitted on 8 December 2026 and
+was declined. The builds are unsigned, and the CI signing steps stay inert because the repository
+values they wait for will not be set. `docs/ROADMAP.md` task 10 tracks the fallback (an open-source
+certificate from Certum). The SignPath-specific setup and approval steps below are kept for
+reference, not as the current plan.
 
 ## What is signed
 
@@ -21,18 +22,21 @@ Windows x64 only, for now. The Linux archives are not signed; their integrity is
 
 ## Who signs, and what the signature says
 
-The certificate is issued to the **SignPath Foundation**, not to the maintainer, so the publisher on
-the signature reads "SignPath Foundation". Signing happens on SignPath's infrastructure, with the
-private key held in their HSM; this repository never holds a signing key.
+The project has no certificate today, because the application for one was declined. The shape of
+the arrangement it wants is unchanged: the certificate belongs to the project's publisher rather than
+to a key on the maintainer's machine, the private key stays with the provider, and this repository
+never holds a signing key. With the SignPath Foundation that publisher would have read "SignPath
+Foundation"; with Certum's open-source certificate it reads "Open Source Developer".
 
 Binaries are only ever signed from the project's own GitHub Actions workflow. Nothing built on a
 maintainer's machine, and no artefact uploaded by hand, is signed.
 
 ## Who approves
 
-Every signing request is approved by the maintainer, [@GanPB](https://github.com/GanPB), by hand, in
-the SignPath dashboard. There is no automatic approval, so a signing request that the maintainer did
-not start is not signed.
+With the hosted signing service, every request would have been approved by the maintainer,
+[@GanPB](https://github.com/GanPB), by hand in the provider's dashboard. Whether the fallback
+certificate allows unattended signing or needs a token per release is an open question for task 10;
+either way nothing is signed outside the project's workflow.
 
 ## How to verify a download
 
@@ -62,6 +66,10 @@ that is missing, or one that names anyone else, is not a Workbench 3D build.
 
 ## Setting up signing
 
+**Not current.** The steps below were prepared for the SignPath Foundation application, which was
+declined. They are kept in case signing is ever revisited there; Certum's card or SimplySign flow
+would be different.
+
 The `installer` job signs when these repository values exist, and skips every signing step when they
 do not, so the job keeps producing an unsigned installer in the meantime.
 
@@ -86,6 +94,9 @@ release's manual gate, and the job fails rather than publishing an artefact whos
 missing or invalid.
 
 ## After acceptance, in order
+
+**Not current.** This checklist belongs to the SignPath application and has no trigger now; it is
+kept with the setup steps above for the same reason.
 
 The steps are ordered because the last ones depend on the first: setting the repository variables
 before the dashboard exists makes every push to `main` fail at the signing step.

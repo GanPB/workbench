@@ -2113,7 +2113,13 @@ Prompt SelectTool::prompt() const
     if (count == 0)
         return {"Select: click a face, edge, vertex, point, drawn line or guide, or drag a box"};
 
-    return {"Select: %n entity selected - Shift-click to add or remove", nullptr, {},
+    // The next step after picking is usually moving what is held, so the line
+    // names the way there; copying is only a face gesture.
+    if (!current.faces.empty())
+        return {"Select: %n entity selected - Shift-click to add or remove, M to move (Alt to "
+                "copy)",
+                nullptr, {}, {}, static_cast<int>(count)};
+    return {"Select: %n entity selected - Shift-click to add or remove, M to move", nullptr, {},
             {}, static_cast<int>(count)};
 }
 
@@ -2928,7 +2934,7 @@ bool CircleTool::resizeLast(double radius)
 
     const std::vector<Vec3> points = circleLoop(lastPlane_, lastCentre_, radius, lastSegments_);
     if (!document_.undo()) return false;
-    if (!document_.addFace(points)) {
+    if (!document_.addFace(points, true)) {
         document_.redo();  // put the circle we replaced back
         return false;
     }
@@ -2970,7 +2976,9 @@ bool CircleTool::commit(double radius)
 {
     if (!hasCentre_ || radius <= kWeldTolerance) return false;
 
-    const bool changed = document_.addFace(circleLoop(plane_, centre_, radius, segments_));
+    // The circle's own segments are born soft, so it shades as one curve from the
+    // moment it is drawn rather than after softening 24 edges by hand.
+    const bool changed = document_.addFace(circleLoop(plane_, centre_, radius, segments_), true);
     hasCentre_ = false;
     preview_.clear();
     if (changed) {
@@ -3215,7 +3223,7 @@ bool ArcTool::commit(const Vec3& bulge)
     std::vector<Vec3> points = sampleArc(start_, end_, bulge);
     if (points.size() < 2) return false;
 
-    const bool changed = document_.addPolyline(points);
+    const bool changed = document_.addPolyline(points, true);
     hasStart_ = false;
     hasEnd_ = false;
     preview_.clear();

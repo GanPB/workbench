@@ -6,6 +6,7 @@
 #include <QDebug>
 #include <QOpenGLFunctions_3_3_Core>
 #include <QVector3D>
+#include <QVector4D>
 #include <glm/gtc/type_ptr.hpp>
 
 namespace {
@@ -27,8 +28,11 @@ out vec4 vColor;
 out vec3 vFinishPoint;
 out float vFinish;
 flat out vec4 vFinishParams;
+// Reference-relative position, for the section plane's discard.
+out vec3 vPos;
 void main()
 {
+    vPos = aPos;
     vNormal = aNormal;
     vMark = aMark;
     vColor = aColor;
@@ -48,7 +52,13 @@ in vec4 vColor;
 in vec3 vFinishPoint;
 in float vFinish;
 flat in vec4 vFinishParams;
+in vec3 vPos;
 out vec4 FragColor;
+
+// Section plane: fragments on the plane's positive side are dropped. uClipOn
+// turns it off without changing the plane, so the common case costs one branch.
+uniform vec4 uClipPlane;
+uniform float uClipOn;
 
 uniform vec3 uBaseColor;
 uniform vec3 uKeyDirection;
@@ -465,6 +475,8 @@ vec3 herringboneColor(vec3 p, vec3 normal, float crossScale)
 
 void main()
 {
+    if (uClipOn > 0.5 && dot(uClipPlane.xyz, vPos) - uClipPlane.w > 0.0) discard;
+
     vec3 normal = normalize(vNormal);
     if (!gl_FrontFacing) normal = -normal;
 
@@ -518,17 +530,25 @@ void main()
 const char* kEdgeVertexShader = R"(#version 330 core
 layout(location = 0) in vec3 aPos;
 uniform mat4 uViewProj;
+out vec3 vPos;
 void main()
 {
+    vPos = aPos;
     gl_Position = uViewProj * vec4(aPos, 1.0);
 }
 )";
 
+// Edges are clipped by the same plane as the faces, so a section shows the
+// inside of a solid rather than its wireframe drawn through the cut.
 const char* kEdgeFragmentShader = R"(#version 330 core
+in vec3 vPos;
 out vec4 FragColor;
 uniform vec3 uColor;
+uniform vec4 uClipPlane;
+uniform float uClipOn;
 void main()
 {
+    if (uClipOn > 0.5 && dot(uClipPlane.xyz, vPos) - uClipPlane.w > 0.0) discard;
     FragColor = vec4(uColor, 1.0);
 }
 )";
@@ -796,6 +816,16 @@ void MeshRenderer::draw(QOpenGLFunctions_3_3_Core* gl, const glm::mat4& viewProj
         solidProgram_.setUniformValue("uAlpha", xray_ ? 0.25f : 1.0f);
         solidProgram_.setUniformValue("uDotScale", pixelScale_);
 
+        // The plane is stored in world space; the buffers are reference-relative,
+        // so the offset is shifted to match them.
+        const glm::dvec3 sectionN = glm::normalize(sectionNormal_);
+        solidProgram_.setUniformValue(
+            "uClipPlane",
+            QVector4D(static_cast<float>(sectionN.x), static_cast<float>(sectionN.y),
+                      static_cast<float>(sectionN.z),
+                      static_cast<float>(glm::dot(sectionN, sectionPosition_ - reference_))));
+        solidProgram_.setUniformValue("uClipOn", sectionOn_ ? 1.0f : 0.0f);
+
         // The palette's two cue colours. The alternative pair swaps which one
         // fills a selected face: the muted teal is the strongest contrast
         // against the model, and the cyan hover keeps the stipple visible.
@@ -832,6 +862,13 @@ void MeshRenderer::draw(QOpenGLFunctions_3_3_Core* gl, const glm::mat4& viewProj
                                glm::value_ptr(viewProjection));
         edgeProgram_.setUniformValue(
             "uColor", xray_ ? QVector3D(0.30f, 0.33f, 0.38f) : QVector3D(0.16f, 0.18f, 0.22f));
+        const glm::dvec3 sectionN = glm::normalize(sectionNormal_);
+        edgeProgram_.setUniformValue(
+            "uClipPlane",
+            QVector4D(static_cast<float>(sectionN.x), static_cast<float>(sectionN.y),
+                      static_cast<float>(sectionN.z),
+                      static_cast<float>(glm::dot(sectionN, sectionPosition_ - reference_))));
+        edgeProgram_.setUniformValue("uClipOn", sectionOn_ ? 1.0f : 0.0f);
 
         gl->glBindVertexArray(edgeVao_);
         gl->glDrawArrays(GL_LINES, 0, edgeVertexCount_);

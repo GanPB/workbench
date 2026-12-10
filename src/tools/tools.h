@@ -486,8 +486,10 @@ public:
     /// the gesture the other modelers use for copy-and-place. The tool has no
     /// Qt, so the viewport hands the modifier state over.
     void setCopyModifier(bool on) { copyModifier_ = on; }
-    /// True while the gesture would leave a copy behind.
-    bool copying() const { return copyModifier_; }
+    /// True while the gesture would leave a copy behind. Only faces can be
+    /// copied, so Alt on an edge or vertex selection is an ordinary move rather
+    /// than a gesture that would silently do nothing.
+    bool copying() const { return copyModifier_ && !faces_.empty(); }
     /// The point the selection would land on, following the cursor in plan
     /// and in height.
     const SnapHit& snap() const { return snap_; }

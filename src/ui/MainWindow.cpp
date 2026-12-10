@@ -27,6 +27,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPainter>
+#include <QSlider>
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPushButton>
@@ -796,6 +797,25 @@ void MainWindow::createMenus()
     viewMenu->addAction(collectionsAct_);
     viewMenu->addAction(finishAct_);
 
+    // Section plane: the half on the chosen side is not drawn, so a solid opens
+    // up. Off by default; the bottom bar's slider appears with it.
+    viewMenu->addSeparator();
+    QMenu* sectionMenu = viewMenu->addMenu(tr("Section &Plane"));
+    auto* sectionGroup = new QActionGroup(this);
+    sectionGroup->setExclusive(true);
+    const auto addSectionAction = [&](const QString& label, int axis) {
+        QAction* action = sectionMenu->addAction(label);
+        action->setCheckable(true);
+        action->setChecked(axis == sectionAxis_);
+        sectionGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, axis] { setSectionAxis(axis); });
+        return action;
+    };
+    sectionOffAct_ = addSectionAction(tr("&Off"), -1);
+    addSectionAction(tr("From &X"), 0);
+    addSectionAction(tr("From &Y"), 1);
+    addSectionAction(tr("From &Z"), 2);
+
     // The three display toggles are settings, so they live on the Preferences
     // Display page and are not menu items as well: one place to change them, not
     // two that can drift apart. Their actions stay alive because the window owns
@@ -1446,6 +1466,31 @@ void MainWindow::createBottomBar()
     units_->setToolTip(tr("Unit for typed lengths and readouts. Geometry is unchanged."));
     connect(units_, &QComboBox::currentIndexChanged, this, &MainWindow::onUnitsChanged);
 
+    // The section plane's slider only appears while a plane is on. It sits at
+    // the left, away from the measurements box, and the stretch keeps the units
+    // and measurements where they have always been.
+    sectionControls_ = new QWidget(bar);
+    auto* sectionLayout = new QHBoxLayout(sectionControls_);
+    sectionLayout->setContentsMargins(0, 0, 0, 0);
+    sectionLayout->setSpacing(6);
+    sectionLayout->addWidget(new QLabel(tr("Section:"), sectionControls_));
+    sectionSlider_ = new QSlider(Qt::Horizontal, sectionControls_);
+    sectionSlider_->setRange(0, 1000);
+    sectionSlider_->setFixedWidth(140);
+    sectionSlider_->setToolTip(tr("Move the section plane through the model."));
+    connect(sectionSlider_, &QSlider::valueChanged, this, [this](int value) {
+        if (sectionAxis_ < 0) return;
+        const double t = static_cast<double>(value) / 1000.0;
+        viewport_->setSectionPlane(sectionAxis_,
+                                   sectionLow_ + (sectionHigh_ - sectionLow_) * t);
+        updateSectionStrip();
+    });
+    sectionValue_ = new QLabel(sectionControls_);
+    sectionValue_->setMinimumWidth(64);
+    sectionLayout->addWidget(sectionSlider_);
+    sectionLayout->addWidget(sectionValue_);
+    sectionControls_->hide();
+
     auto* label = new QLabel(tr("Measurements:"), bar);
 
     measurements_ = new QLineEdit(bar);
@@ -1459,6 +1504,7 @@ void MainWindow::createBottomBar()
     connect(measurements_, &QLineEdit::textChanged, this,
             &MainWindow::onMeasurementsEdited);
 
+    layout->addWidget(sectionControls_);
     layout->addStretch(1);
     layout->addWidget(unitsLabel);
     layout->addWidget(units_);
@@ -1801,6 +1847,9 @@ void MainWindow::newDocument()
 
     viewport_->document().clear();
     viewport_->document().clearHistory();
+    // A plane's position is a world coordinate from the old model, so it goes
+    // with it rather than cutting the new one somewhere arbitrary.
+    setSectionAxis(-1);
     currentPath_.clear();
     savedRevision_ = viewport_->document().revision();
     updateWindowTitle();
@@ -1819,6 +1868,7 @@ bool MainWindow::openProject(const QString& path)
         return false;
     }
 
+    setSectionAxis(-1);
     currentPath_ = QFileInfo(path).absoluteFilePath();
     savedRevision_ = viewport_->document().revision();
     updateWindowTitle();
@@ -2027,8 +2077,55 @@ void MainWindow::onUnitsChanged(int index)
                                   .arg(QString::fromLatin1(wb::unitName(unit)).toLower()));
     refreshStatus();
     refreshProperties();
+    updateSectionStrip();
     // Hand focus back so typing a dimension keeps working after a unit change.
     viewport_->setFocus();
+}
+
+void MainWindow::setSectionAxis(int axis)
+{
+    if (!viewport_ || axis < -1 || axis > 2) return;
+    sectionAxis_ = axis;
+
+    if (axis < 0) {
+        viewport_->setSectionPlane(-1, 0.0);
+        if (sectionControls_) sectionControls_->hide();
+        if (sectionOffAct_) sectionOffAct_->setChecked(true);
+        return;
+    }
+
+    // The slider spans the model on that axis with a margin, so its ends sit
+    // just outside the geometry rather than on it. An empty model gets a metre
+    // either way, which is enough to see the plane do something.
+    wb::Vec3 low(0.0);
+    wb::Vec3 high(0.0);
+    const wb::Document& document = viewport_->document();
+    if (!document.empty()) document.bounds(low, high);
+    double from = low[axis];
+    double to = high[axis];
+    if (to - from < 1e-9) {
+        from -= 0.5;
+        to += 0.5;
+    }
+    const double margin = 0.05 * (to - from);
+    sectionLow_ = from - margin;
+    sectionHigh_ = to + margin;
+
+    if (sectionSlider_) {
+        sectionSlider_->blockSignals(true);
+        sectionSlider_->setValue(500);
+        sectionSlider_->blockSignals(false);
+    }
+    if (sectionControls_) sectionControls_->show();
+    viewport_->setSectionPlane(axis, 0.5 * (from + to));
+    updateSectionStrip();
+}
+
+void MainWindow::updateSectionStrip()
+{
+    if (!sectionValue_ || !viewport_ || sectionAxis_ < 0) return;
+    sectionValue_->setText(QString::fromStdString(
+        wb::formatLength(viewport_->sectionPosition(), viewport_->unit())));
 }
 
 void MainWindow::onMeasurementTyped(const QString& text)

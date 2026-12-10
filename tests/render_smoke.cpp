@@ -770,6 +770,80 @@ int main(int argc, char** argv)
         }
     }
 
+    // --- Section plane: only the half behind the plane is drawn -------------
+    // The check is what a section is for: the model opens up along the cut, and
+    // everything on the plane's positive side stops being drawn.
+    {
+        const auto sectionFrame = [&](bool on, double position) {
+            meshRenderer.setSectionPlane(on, glm::dvec3(0.0, 0.0, 1.0), position);
+            renderFrame(gl, grid, boxCamera, &meshRenderer, glm::dvec3(0.0), false);
+            return fbo.toImage().convertToFormat(QImage::Format_RGB32);
+        };
+
+        const QImage whole = sectionFrame(false, 0.0);
+        whole.save(QStringLiteral("render_section_whole.png"));
+        const long wholeDrawn = drawnPixels(whole);
+        const QRgb wholeTop = whole.pixel(faceX, faceY);
+
+        // A point on the wall facing the camera, below the cut at z = 0.5 m.
+        const glm::dvec3 eye = boxCamera.eye();
+        const bool wallUsesX = std::abs(eye.x) >= std::abs(eye.y);
+        const double wallSide =
+            wallUsesX ? (eye.x >= 0.0 ? 0.5 : -0.5) : (eye.y >= 0.0 ? 0.5 : -0.5);
+        const glm::dvec3 wallPoint = wallUsesX ? glm::dvec3(wallSide, 0.0, 0.25)
+                                               : glm::dvec3(0.0, wallSide, 0.25);
+        int wallX = 0;
+        int wallY = 0;
+        const bool wallOnScreen = projectToPixel(boxViewProjection, wallPoint, wallX, wallY);
+        const int wholeWallLum = wallOnScreen ? luminance(whole.pixel(wallX, wallY)) : 0;
+
+        const QImage half = sectionFrame(true, 0.5);
+        half.save(QStringLiteral("render_section.png"));
+        const long halfDrawn = drawnPixels(half);
+        const int halfWallLum = wallOnScreen ? luminance(half.pixel(wallX, wallY)) : 0;
+        const int halfTopLum = luminance(half.pixel(faceX, faceY));
+
+        std::printf("render_smoke: section at z=0.5: %ld of %ld px drawn, wall %d -> %d, "
+                    "top %d -> %d\n",
+                    halfDrawn, wholeDrawn, wholeWallLum, halfWallLum, luminance(wholeTop),
+                    halfTopLum);
+
+        if (!wallOnScreen) {
+            std::printf("render_smoke: the wall probe projects off-screen\n");
+            ok = false;
+        } else if (std::abs(halfWallLum - wholeWallLum) > 3) {
+            std::printf("render_smoke: the section clipped the part below the plane\n");
+            ok = false;
+        }
+        // The top of the box is above the cut, so that ray no longer lands on it.
+        if (std::abs(halfTopLum - luminance(wholeTop)) < 10) {
+            std::printf("render_smoke: the section did not remove the top of the box\n");
+            ok = false;
+        }
+        if (halfDrawn == 0 || halfDrawn >= wholeDrawn * 95 / 100) {
+            std::printf("render_smoke: the section did not remove roughly half the model\n");
+            ok = false;
+        }
+
+        // With the plane below the box, every fragment is on the positive side,
+        // so the model disappears and the background is untouched.
+        const QImage empty = sectionFrame(true, -1.0);
+        empty.save(QStringLiteral("render_section_all.png"));
+        const long emptyDrawn = drawnPixels(empty);
+        std::printf("render_smoke: section below the box draws %ld px\n", emptyDrawn);
+        if (emptyDrawn != 0) {
+            std::printf("render_smoke: the section did not remove the whole model\n");
+            ok = false;
+        }
+
+        // Turning it off restores the picture exactly.
+        const QImage restored = sectionFrame(false, 0.0);
+        if (luminance(restored.pixel(faceX, faceY)) != luminance(wholeTop)) {
+            std::printf("render_smoke: turning the section off did not restore the model\n");
+            ok = false;
+        }
+    }
+
     // --- Drawing: a rectangle cut by a line, with the tool preview -----------
     // The M3 acceptance path, rendered the way the app renders it.
     wb::Document document;

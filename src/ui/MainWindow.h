@@ -22,6 +22,7 @@ class QFrame;
 class QGridLayout;
 class QLabel;
 class QLineEdit;
+class QSlider;
 class QShowEvent;
 class QTimer;
 class QToolButton;
@@ -138,6 +139,11 @@ private:
     /// Redraws every icon in the theme's glyph ink. A pixmap icon carries the
     /// colour it was painted with, so the theme cannot reach it any other way.
     void refreshIcons();
+    /// Shows, moves or turns off the section plane. The plane spans the model's
+    /// bounds on the chosen axis and is not part of the document, so it is not
+    /// saved and does not touch the undo history.
+    void setSectionAxis(int axis);
+    void updateSectionStrip();
     /// Starts, restarts or stops the auto-save timer to match the preference.
     void applyAutoSaveInterval();
     /// Keeps the version an auto-save is about to overwrite beside the document,
@@ -186,6 +192,17 @@ private:
     QString currentPath_;
     QLineEdit* measurements_ = nullptr;
     QComboBox* units_ = nullptr;
+    /// The section-plane strip in the bottom bar, shown only while a plane is
+    /// on. Its slider spans `sectionLow_..sectionHigh_` on the active axis.
+    QWidget* sectionControls_ = nullptr;
+    QSlider* sectionSlider_ = nullptr;
+    QLabel* sectionValue_ = nullptr;
+    /// The submenu's Off entry, so replacing the document can put the menu back
+    /// in step with a plane that was turned off from code.
+    QAction* sectionOffAct_ = nullptr;
+    int sectionAxis_ = -1;
+    double sectionLow_ = 0.0;
+    double sectionHigh_ = 1.0;
     QLabel* modeLabel_ = nullptr;
     /// The label a refusal is written into, at the left of the status bar where
     /// messages go.

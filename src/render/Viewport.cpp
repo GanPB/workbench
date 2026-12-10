@@ -344,6 +344,12 @@ void Viewport::paintGL()
     // the surface's pixels and the widget's logical pixels.
     meshRenderer_.setPixelScale(static_cast<float>(devicePixelRatioF()));
     grid_.draw(this, viewProjection, gridFocus, gridHeight, renderReference_);
+    {
+        const glm::dvec3 normal = sectionAxis_ == 0   ? glm::dvec3(1.0, 0.0, 0.0)
+                                  : sectionAxis_ == 1 ? glm::dvec3(0.0, 1.0, 0.0)
+                                                      : glm::dvec3(0.0, 0.0, 1.0);
+        meshRenderer_.setSectionPlane(sectionAxis_ >= 0, normal, sectionPosition_);
+    }
     meshRenderer_.draw(this, viewProjection);
     meshRenderer_.drawOverlay(this, viewProjection);
 
@@ -1028,6 +1034,17 @@ void Viewport::setXray(bool on)
     xray_ = on;
     meshRenderer_.setXray(on);
     update();
+}
+
+void Viewport::setSectionPlane(int axis, double position)
+{
+    if (axis < 0) axis = -1;
+    if (axis > 2) axis = 2;
+
+    const bool same = axis == sectionAxis_ && position == sectionPosition_;
+    sectionAxis_ = axis;
+    sectionPosition_ = position;
+    if (!same) update();
 }
 
 void Viewport::setAxisLock(int axis)
@@ -2974,7 +2991,12 @@ void Viewport::contextMenuEvent(QContextMenuEvent* event)
         QAction* moveAction = menu.addAction(tr("Move"));
         connect(moveAction, &QAction::triggered, this, [this] { setTool(ToolKind::Move); });
 
-        if (kind == wb::SelectionKind::Edge) {
+        // Soften what the selection holds, not only what the cursor is over: a
+        // box over a solid takes its faces and their edges together, so the
+        // entry has to stay available while a face is the thing under the
+        // pointer. An edge already in the wanted state is skipped, so softening
+        // a whole figure that has one edge softened softens only the rest.
+        if (!document_.selection().edges.empty()) {
             // Soften: the edge stops being drawn and the shading is averaged
             // across it, so the facets of a curve read as one surface. Harden
             // puts the line and the flat shading back. Both act on the whole

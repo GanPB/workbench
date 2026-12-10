@@ -1238,6 +1238,134 @@ void circleAndPolygon()
     check(document.empty(), "nothing is left");
 }
 
+/// A drawn circle, polygon or arc is born soft: the edges between its own
+/// segments are the curve, so they are flagged as part of the edit that creates
+/// it. The edges that close it against the face it was drawn on stay hard, which
+/// is what keeps an arc's chord a real corner.
+void curvesAreBornSoft()
+{
+    {
+        wb::Document document;
+        Camera camera = testCamera();
+
+        wb::CircleTool circle(document, 24, "Circle");
+        circle.activate();
+        check(!circle.click(queryAt(camera, document, wb::Vec3(0.0, 0.0, 0.0))),
+              "the first circle click only sets the centre");
+        check(circle.applyRadius(1.0), "the circle is committed");
+
+        check(document.mesh().faceCount() == 1, "the circle is one face");
+        check(document.mesh().smoothEdgeCount() == 24,
+              "all 24 circle segments are soft, got " +
+                  std::to_string(document.mesh().smoothEdgeCount()) +
+                  " of 24 drawn edges");
+        checkValid(document, "after a circle that is born soft");
+
+        wb::CircleTool polygon(document, 6, "Polygon");
+        polygon.activate();
+        check(!polygon.click(queryAt(camera, document, wb::Vec3(5.0, 0.0, 0.0))),
+              "the first polygon click only sets the centre");
+        check(polygon.applyRadius(1.0), "the polygon is committed");
+        check(document.mesh().smoothEdgeCount() == 30,
+              "the hexagon adds six soft edges, got " +
+                  std::to_string(document.mesh().smoothEdgeCount()));
+
+        // The seam is part of the shape's own step: one undo takes it away.
+        check(document.undo(), "the polygon is undone");
+        check(document.mesh().smoothEdgeCount() == 24,
+              "undo leaves the circle's seams, got " +
+                  std::to_string(document.mesh().smoothEdgeCount()));
+        check(document.undo(), "the circle is undone");
+        check(document.empty() && document.mesh().smoothEdgeCount() == 0,
+              "nothing is left, and no edge stays soft");
+    }
+
+    {
+        // A circle drawn inside a face splits it into a ring around the disk. The
+        // circle's edges are shared with that ring and are the curve; the ring's
+        // own border is the face it was drawn on and stays hard.
+        wb::Document document;
+        Camera camera = testCamera();
+        check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(6.0, 0.0, 0.0),
+                                wb::Vec3(6.0, 6.0, 0.0), wb::Vec3(0.0, 6.0, 0.0)}),
+              "the face the circle is drawn on is added");
+
+        wb::CircleTool circle(document, 12, "Circle");
+        circle.activate();
+        check(!circle.click(queryAt(camera, document, wb::Vec3(3.0, 3.0, 0.0))),
+              "the first click sets the centre inside the face");
+        check(circle.applyRadius(1.0), "the circle is committed on the face");
+        check(document.mesh().faceCount() == 2, "the disk and the ring around it");
+        check(document.mesh().smoothEdgeCount() == 12,
+              "the circle's own twelve edges are soft, got " +
+                  std::to_string(document.mesh().smoothEdgeCount()));
+
+        int border = -1;
+        for (int h = 0; h < document.mesh().halfEdgeCount(); ++h) {
+            const wb::HalfEdge& edge = document.mesh().halfEdges()[static_cast<std::size_t>(h)];
+            if (edge.next < 0) continue;
+            const wb::Vec3 a = document.mesh().vertices()[static_cast<std::size_t>(edge.origin)].position;
+            const wb::Vec3 b = document.mesh()
+                                   .vertices()[static_cast<std::size_t>(
+                                       document.mesh().halfEdges()[static_cast<std::size_t>(edge.next)]
+                                           .origin)]
+                                   .position;
+            if (near(a.x, 0.0) && near(a.y, 0.0) && near(b.x, 6.0) && near(b.y, 0.0)) border = h;
+        }
+        check(border >= 0 && !document.mesh().isEdgeSmooth(border),
+              "the face the circle was drawn on keeps its hard border");
+        checkValid(document, "after a circle drawn on a face");
+    }
+
+    {
+        // An arc drawn across a face is cut into it, so its segments are mesh
+        // edges. Its chord is the rectangle's own border edge and stays hard.
+        wb::Document document;
+        Camera camera = testCamera();
+        check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(4.0, 0.0, 0.0),
+                                wb::Vec3(4.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)}),
+              "the face the arc is drawn on is added");
+
+        wb::ArcTool arc(document);
+        arc.activate();
+        check(!arc.click(queryAt(camera, document, wb::Vec3(0.0, 0.0, 0.0))),
+              "the arc start is a point, not an edit");
+        check(!arc.click(queryAt(camera, document, wb::Vec3(4.0, 0.0, 0.0))),
+              "the arc end is a point, not an edit");
+        // (2, 2) is the apex of the semicircle on the face's 4 m bottom edge, so
+        // the sample count is the quarter of 24 a half circle always gets.
+        check(arc.click(queryAt(camera, document, wb::Vec3(2.0, 2.0, 0.0))),
+              "the bulge commits the arc");
+
+        check(document.mesh().faceCount() == 2, "the arc cut the face in two");
+        // A half circle is sampled into twelve straight segments.
+        check(document.mesh().smoothEdgeCount() == 12,
+              "all twelve arc segments are soft, got " +
+                  std::to_string(document.mesh().smoothEdgeCount()));
+
+        int chord = -1;
+        for (int h = 0; h < document.mesh().halfEdgeCount(); ++h) {
+            const wb::HalfEdge& edge = document.mesh().halfEdges()[static_cast<std::size_t>(h)];
+            if (edge.next < 0) continue;
+            const wb::Vec3 a = document.mesh().vertices()[static_cast<std::size_t>(edge.origin)].position;
+            const wb::Vec3 b = document.mesh()
+                                   .vertices()[static_cast<std::size_t>(
+                                       document.mesh().halfEdges()[static_cast<std::size_t>(edge.next)]
+                                           .origin)]
+                                   .position;
+            if (near(a.x, 0.0) && near(a.y, 0.0) && near(b.x, 4.0) && near(b.y, 0.0)) chord = h;
+        }
+        check(chord >= 0, "the face's bottom edge is still there");
+        check(chord >= 0 && !document.mesh().isEdgeSmooth(chord),
+              "the chord the arc closes on stays hard");
+        checkValid(document, "after an arc that is born soft");
+
+        check(document.undo(), "the arc is one undo step");
+        check(document.mesh().smoothEdgeCount() == 0 && document.mesh().faceCount() == 1,
+              "undo takes the arc and its seams away");
+    }
+}
+
 void undoAndRedo()
 {
     wb::Document document;
@@ -1670,6 +1798,98 @@ void altCopiesWhileMoving()
     checkValid(document, "after a copying move");
     check(document.undo(), "a copying move is one undo step");
     check(document.mesh().faceCount() == 1, "undo takes the copy away");
+
+    // Only a face can be copied. Alt over an edge selection is an ordinary move,
+    // and the prompt says so rather than promising a copy that cannot happen.
+    int edge = -1;
+    for (int h = 0; h < document.mesh().halfEdgeCount(); ++h) {
+        if (document.mesh().halfEdges()[static_cast<std::size_t>(h)].next >= 0) {
+            edge = h;
+            break;
+        }
+    }
+    check(edge >= 0, "the face has an edge to move");
+    wb::MoveTool edgeMove(document);
+    edgeMove.activate();
+    edgeMove.setSelection({}, {edge}, {}, {}, {});
+    edgeMove.setCopyModifier(true);
+    check(!edgeMove.copying(), "an edge selection has nothing to copy");
+    const std::string edgePrompt = edgeMove.prompt(wb::Unit::Millimeter).text;
+    check(edgePrompt.rfind("Move", 0) == 0, "the prompt stays a move, got " + edgePrompt);
+    check(edgePrompt.find("Copy") == std::string::npos,
+          "the prompt does not promise a copy, got " + edgePrompt);
+}
+
+/// The Select status line names the way forward from a selection: M moves, and
+/// only a face selection mentions the Alt copy.
+void selectPromptNamesTheNextStep()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                      wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)});
+
+    wb::SelectTool select(document);
+    select.activate();
+    select.click(queryAt(camera, document, wb::Vec3(1.0, 1.0, 0.0)), false);
+    const std::string facePrompt = select.prompt().text;
+    check(facePrompt.find("M to move") != std::string::npos,
+          "the prompt names the move key, got " + facePrompt);
+    check(facePrompt.find("Alt to copy") != std::string::npos,
+          "a face selection mentions the Alt copy, got " + facePrompt);
+
+    select.click(queryAt(camera, document, wb::Vec3(0.0, 1.0, 0.0)), false);
+    const std::string edgePrompt = select.prompt().text;
+    check(edgePrompt.find("M to move") != std::string::npos,
+          "an edge selection still names the move key, got " + edgePrompt);
+    check(edgePrompt.find("Alt to copy") == std::string::npos,
+          "an edge selection does not offer a copy, got " + edgePrompt);
+}
+
+/// Softening a whole figure when one edge of it is already soft: the rest take
+/// the flag, the soft one is left as it is, and the selection is still one undo
+/// step. This is what the context menu does with a box selection, which holds a
+/// solid's faces and their edges together.
+void softeningIgnoresEdgesAlreadySoftened()
+{
+    const wb::Vec3 v[8] = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 1.0, 0.0}, {0.0, 1.0, 0.0},
+                           {0.0, 0.0, 1.0}, {1.0, 0.0, 1.0}, {1.0, 1.0, 1.0}, {0.0, 1.0, 1.0}};
+    wb::Document document;
+    document.addFace({v[0], v[3], v[2], v[1]});
+    document.addFace({v[4], v[5], v[6], v[7]});
+    document.addFace({v[0], v[1], v[5], v[4]});
+    document.addFace({v[1], v[2], v[6], v[5]});
+    document.addFace({v[2], v[3], v[7], v[6]});
+    document.addFace({v[3], v[0], v[4], v[7]});
+    document.clearHistory();
+
+    // One canonical half-edge per mesh edge, as a box selection holds them.
+    std::vector<int> allEdges;
+    for (int h = 0; h < document.mesh().halfEdgeCount(); ++h) {
+        const wb::HalfEdge& edge = document.mesh().halfEdges()[static_cast<std::size_t>(h)];
+        if (edge.twin >= 0 && edge.twin < h) continue;
+        allEdges.push_back(h);
+    }
+    check(allEdges.size() == 12, "the box has twelve edges, got " +
+                                     std::to_string(allEdges.size()));
+
+    check(document.setEdgeSmoothing({allEdges[0]}, true), "one edge is softened first");
+    check(document.mesh().smoothEdgeCount() == 1, "only that edge is soft so far");
+
+    check(document.setEdgeSmoothing(allEdges, true),
+          "softening the whole figure softens the edges that are still hard");
+    check(document.mesh().smoothEdgeCount() == 12,
+          "every edge carries the flag, got " +
+              std::to_string(document.mesh().smoothEdgeCount()));
+    check(!document.setEdgeSmoothing(allEdges, true),
+          "softening edges that are all soft changes nothing");
+
+    check(document.undo(), "the whole selection is one undo step");
+    check(document.mesh().smoothEdgeCount() == 1,
+          "undo leaves the one edge that was soft before, got " +
+              std::to_string(document.mesh().smoothEdgeCount()));
+    check(document.mesh().isEdgeSmooth(allEdges[0]), "that edge is the one that was soft");
+    checkValid(document, "after softening a partly soft selection");
 }
 
 /// Move: base point, then target point or typed distance, on the selection.
@@ -7078,6 +7298,7 @@ int main()
     pushPullSnapsToAParallelPlane();
     pushPullWorksAtCloseZoom();
     circleAndPolygon();
+    curvesAreBornSoft();
     eraserRemovesGeometry();
     undoAndRedo();
     copyAndPasteGeometry();
@@ -7089,6 +7310,8 @@ int main()
     selectionPicksEdgesAndVertices();
     moveTranslatesFaces();
     altCopiesWhileMoving();
+    selectPromptNamesTheNextStep();
+    softeningIgnoresEdgesAlreadySoftened();
     moveFollowsThePointerInHeight();
     moveIsNotCapturedByAWorldAxis();
     moveWorksInALevelView();

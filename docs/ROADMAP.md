@@ -16,11 +16,9 @@ before it ships.
 |---|---|---|---|
 | 5 | A rectangle that crosses its face's edge is refused | kernel | L |
 | 8 | Dimensions as model entities | product | M |
-| 9 | Section planes | product | M |
 | 10 | Sign the Windows builds | distribution | S–M |
 | 12 | Component instancing | product decision | L |
 | 13 | Undo deltas and picking acceleration | performance | L |
-| 15 | Soften and smooth edges | rendering + kernel | M |
 
 ---
 
@@ -89,24 +87,6 @@ unit change without moving the geometry.
 
 ---
 
-## 9. Section planes — P2
-
-**Why.** Listed as out of scope in `docs/PROJECT_GUIDE.md`, but it is a clip plane in the shader plus a
-slider, and it is how people show the inside of a model. It buys more than shadows, styles or
-textures for the same effort.
-
-**What.** One axis-aligned (or face-aligned) clipping plane, applied in the model shader, with a
-toggle and a slider. Reference geometry (grid, guides) stays visible. Not saved with the document
-at first.
-
-**Where.** `src/render/MeshRenderer.cpp` (uniform and `discard`), `src/render/Viewport.cpp`,
-`src/ui/MainWindow.cpp` (View menu).
-
-**Verify.** `render_smoke`: render a box with the plane through the middle and sample pixels on both
-sides, the same way the grid and axes are checked.
-
----
-
 ## 10. Sign the Windows builds — P1
 
 **Why.** Every download shows a SmartScreen warning, which costs more first-time users than any
@@ -123,26 +103,28 @@ feature on this list wins back. `docs/RELEASING.md` already lists this as a know
 
 | Option | Cost | Notes |
 |---|---|---|
-| **SignPath Foundation** | free | For OSI-licensed OSS with no proprietary parts. Publisher shows as "SignPath Foundation", and each release needs manual approval — not unattended CI. |
+| **SignPath Foundation** | free | **Declined** (applied 8 December 2026, answered later that month). Publisher would have shown as "SignPath Foundation", with manual approval per release. |
 | **Certum open-source certificate** | ~€49–69/yr | Publisher shows as "Open Source Developer". No official unattended signing path (card or SimplySign). |
 | **Azure Artifact Signing** (formerly Trusted Signing) | ~$9.99/mo | No hardware token, OIDC from GitHub Actions, publisher is the maintainer's legal name. **Geography:** organisations in the US, Canada, EU and UK; individuals in the US and Canada only — so not available to an individual maintainer in Argentina. |
 | **SSL.com OV + eSigner** | ~$309 in year one | Unattended signing, but needs a long-lived secret (and a TOTP seed) in CI secrets. |
 | **Microsoft Store (MSIX)** | free | Store re-signs; no warnings for Store installs. Needs a listing and MSIX packaging, and does nothing for the `.exe` downloaded from GitHub. |
 
-**Recommended order.** Apply to **SignPath Foundation** first: free, no identity paperwork, no
-long-lived credential in CI, and the trade-offs (their name, a manual approval per release) are
-acceptable for a project that tags a release by hand anyway. Fall back to Certum's open-source
-certificate if unattended signing becomes necessary, and to Azure Artifact Signing only through a
-registered company in an eligible country.
+**Recommended order (revised after the decline).** SignPath was first and is gone; the next step is
+**Certum's open-source certificate**, which is the only option left that suits an individual
+maintainer: about €49–69 a year, the publisher reads "Open Source Developer", and it needs a card or
+SimplySign per release rather than a CI secret. Azure Artifact Signing stays out of reach for an
+individual in Argentina, and SSL.com's OV offering costs more than the certificate is worth here.
+Choose between Certum and living with the warning on the evidence of whether a release ever needs to
+be signed unattended.
 
 **Where.** `.github/workflows/ci.yml` (`installer` job), `docs/RELEASING.md`. The policy statement
 the application asks for is already written: `docs/CODE_SIGNING.md`.
 
-**State.** The workflow is wired and inert: it uploads `workbench.exe`, has it signed, copies the
-signed file back before CPack, then signs and verifies the installer, with every step conditional on
-`vars.SIGNPATH_ORGANIZATION_ID`. The application was submitted on 8 December 2026 and is under review;
-the ordered steps for the day it is accepted are in `docs/CODE_SIGNING.md`. What remains after that is
-the dashboard setup, the repository values and a first approved release.
+**State.** The SignPath application was declined, so the workflow stays inert for good unless a
+different provider is chosen: every signing step is conditional on `vars.SIGNPATH_ORGANIZATION_ID`,
+which will not be set. The steps and the policy statement are kept in `docs/CODE_SIGNING.md`, marked
+as not current. What remains is the decision above, a certificate, and — if the flow allows it — a
+rewiring of the `installer` job to the new provider.
 
 **Verify.** `signtool verify /pa /v` on the built installer in the job, and a download that no longer
 shows the warning — the second half can only be checked by hand over the following releases, since
@@ -197,30 +179,6 @@ session 248 fixed — so the test is crossing, not contact. A real union is out 
 **Verify.** A kernel test pushing one box's face into another asserts the refusal, the named reason,
 and an unchanged model; the existing landing cases must keep passing; `perf_test`'s ceilings on a
 1,020-face model say whether the extra test is affordable.
-
----
-
-## 15. The rest of soften: curves born soft — P2
-
-**Why.** The base landed in session 251: `Mesh` carries a softened-edge flag on the edge's stable
-id, `triangulate` skips those edges and averages the shading across them, the file format is version
-11 (`smooth <a> <b>`, hard edges absent), and the context menu softens and hardens a selection as
-one undo step. What is still missing is the case the feature exists for: a circle is 24 straight
-segments, so drawing one and then softening 24 edges by hand is not how the tool should carry it.
-
-**What.** A circle, arc or polygon should be created with the edges between its own segments already
-softened — not the edges that join it to a face it was drawn on, which have to stay hard. Nothing in
-the kernel changes: the loops the curve tools build are already known, so the step is to soften the
-edges between consecutive points of that loop as part of the same undo step that creates it. A
-follow-up worth considering at the same time is a threshold (SketchUp softens coplanar seams
-without being asked), but the explicit per-edge flag has to stay the primitive.
-
-**Where.** `src/tools/tools.cpp` (`CircleTool`, `ArcTool`, `PolygonTool`), `src/model/document.cpp`
-(the creation commands take the new edges back), `docs/USER_GUIDE.md`.
-
-**Verify.** A tools test that a drawn circle comes back with every segment edge softened and no edge
-to the face beneath it softened; `screenshot_check` on a softened circle, which is the gradient the
-whole item is for.
 
 ---
 

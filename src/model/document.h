@@ -142,7 +142,11 @@ public:
     /// Adds a closed planar polygon as one face. Returns false when degenerate.
     /// A polygon drawn entirely inside an existing coplanar face splits that
     /// face into a ring around the new face instead of stacking two faces.
-    bool addFace(const std::vector<Vec3>& polygon);
+    /// `softenLoop` softens the edges between consecutive corners of the
+    /// polygon as part of the same undo step: a circle or polygon is created
+    /// with its own segments already reading as one curve, and the edges that
+    /// close it against the face it was drawn on are left hard.
+    bool addFace(const std::vector<Vec3>& polygon, bool softenLoop = false);
 
     /// Closes an open rim of the mesh as one undo step: an opening that no face
     /// stands behind, such as the hole a deleted face leaves. `rim` is the
@@ -167,8 +171,10 @@ public:
                              const std::vector<std::vector<int>>& holes = {});
 
     /// Adds a chain of edges as one undo step. Used by the arc tool, where a
-    /// curve is a polyline of straight segments.
-    bool addPolyline(const std::vector<Vec3>& points);
+    /// curve is a polyline of straight segments. `softenSegments` softens the
+    /// edges between consecutive points in the same step, so a drawn arc reads
+    /// as one curve; the chord that later closes it stays hard.
+    bool addPolyline(const std::vector<Vec3>& points, bool softenSegments = false);
 
     /// Flat per-face colour, as one undo step. The colour is stored on the
     /// face's stable id.
@@ -418,6 +424,13 @@ private:
                         components_,               selection_,      nextGroupId_,
                         nextComponentId_};
     }
+    /// Softens the mesh edges that run between consecutive points of a just
+    /// drawn curve. Matching by position is what lets a shape that was welded
+    /// onto existing geometry take the edges it actually got, wherever its
+    /// corners landed. `closed` includes the edge from the last point back to
+    /// the first, which a circle has and an arc does not.
+    void softenCurveEdges(const std::vector<Vec3>& points, bool closed);
+
     /// Records the state before an edit. Call only once the edit is committed,
     /// so a refused operation never leaves an undo step behind.
     void record(const Snapshot& before);
