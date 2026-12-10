@@ -36,11 +36,26 @@ shape leaves each face owning part of the rim as a notch). In each case a seam a
 faces, and there is no step that gives the new face its own side by dissolving the coplanar pieces
 around it.
 
-**What.** Split the face along the crossing edge and add the outside part, which is `mergeCoplanar`
-plus `splitFaceByPolygon` work in the kernel. For the touching cases the face's opening first has
-to absorb the shape: the ring's hole becomes the union outline of opening and shape, and the shape
-becomes a face of its own. `splitFaceByPolygon` cannot do that today because the opening's loop is
-a disconnected component of its planar graph, which is why it refuses the case outright.
+**What (measured, session 249).** The crossing case already reaches `splitFaceByPolygon`, and its
+arrangement does build the union — but the cell policy throws the overhang away: a cell that hangs
+off an edge which already carries two faces is dropped (`liesOnAFullEdge`), because a third face on
+that edge cannot be stored. So the wall is split where the shape crossed it, the part outside the
+solid is lost, and `addFace` still reports success because the mesh did change. A probe over the
+box from `addFaceReportsOnlyWhatItAdds` shows it: six faces become seven, the wall is two faces
+covering only its old area, and the drawn rectangle's outside part is simply absent.
+
+Creating the shape is therefore a decision before it is code. Either the new face is a **flap**: it
+meets the solid along that line with its own copies of the boundary vertices, which is the pinch
+push/pull has accepted since session 248 and which saves and reloads unchanged; or the half-edge
+structure learns edges with more than two faces, which is a much larger change. The flap is the
+smaller one and matches what the kernel already allows, but it means revisiting
+`testShapeOverASolidEdgeIsCutAtTheEdge`, `testShapeTouchingAFaceBoundaryStaysWatertight` and the
+`USER_GUIDE` sentence that promises the cut.
+
+For the touching cases the face's opening first has to absorb the shape: the ring's hole becomes the
+union outline of opening and shape, and the shape becomes a face of its own. `splitFaceByPolygon`
+cannot do that today because the opening's loop is a disconnected component of its planar graph,
+which is why it refuses the case outright.
 
 **Where.** `src/kernel/mesh.cpp`, `src/model/document.cpp`, `src/tools/tools.cpp`
 (`RectangleTool`).
@@ -159,6 +174,28 @@ acceleration structure (uniform grid or BVH over faces).
 
 **Verify.** The ceilings from task 3, tightened once the work lands. `perf_test` now measures the
 four costs on a 1,020-face model (session 235), so there is a baseline to tighten against.
+
+---
+
+## 14. A push through another solid is not noticed — P1
+
+**Why.** Pushing a face of one solid into a *different* solid moves the face and its walls straight
+through it: nothing merges, nothing refuses, nothing is recorded. Measured in session 249: a bar's
+end face pushed 0.5 m through a separate block was accepted, the face count did not change, and the
+cap ended up past the block. The model then holds two bodies overlapping in space, with faces
+buried inside each other and volume counted twice, and later edits and picking have no way to know.
+
+**What.** A guard on the push: if the swept wall would cross another solid's face, refuse with its
+own status-line reason. Landing *on* another part's face or edge stays legal — that is the case
+session 248 fixed — so the test is crossing, not contact. A real union is out of scope
+(`PROJECT_GUIDE` rule 4, no CSG in the modeler's main path).
+
+**Where.** `src/kernel/mesh.cpp` (`extrudeFace`, next to `wallSweepsIntoNeighbour`),
+`PushPullRefusal`, `src/tools/tools.cpp` (the refusal text), `src/ui/SpanishText.cpp`.
+
+**Verify.** A kernel test pushing one box's face into another asserts the refusal, the named reason,
+and an unchanged model; the existing landing cases must keep passing; `perf_test`'s ceilings on a
+1,020-face model say whether the extra test is affordable.
 
 ---
 

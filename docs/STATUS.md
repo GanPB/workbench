@@ -2,6 +2,37 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 249 — what the next two items actually need
+
+**Asked:** pick up whatever the program needs next, with the roadmap as the queue.
+
+**Roadmap 5, measured — no code change.** The crossing-rectangle case already reaches
+`splitFaceByPolygon` and its arrangement does build the union, but the cell policy drops any cell
+that hangs off an edge which already carries two faces (`liesOnAFullEdge`), so the overhang is
+thrown away. A probe on the box from `addFaceReportsOnlyWhatItAdds` shows it: six faces become
+seven, the wall becomes two faces covering only its old area, and the drawn rectangle's outside part
+is absent — while `addFace` reports success, because the mesh did change. Creating the shape is a
+decision before it is code: a flap that meets the solid along a line with its own boundary vertices
+(the pinch push/pull has accepted since session 248), or edges with more than two faces. The first
+is smaller and matches what the kernel already allows, but it reverses the documented "cut at the
+edge" behaviour and the two tests that pin it. Written up in `docs/ROADMAP.md` item 5.
+
+**Interpenetration, recorded as roadmap item 14.** Pushing a face into a different solid passes
+through it silently (measured in session 248's probe). A guard needs a crossing test next to
+`wallSweepsIntoNeighbour`; a real union is out of scope.
+
+**Changed:** `RebuildFailed` no longer shares the generic "the face could not be moved" sentence.
+It now says the new faces could not be joined to the ones already there, in English and Spanish, and
+the `USER_GUIDE` list of reasons includes it. That generic sentence is what made the frame refusal
+in session 248 read as an unexplained failure.
+
+**Not changed, deliberately:** the auto-save timer keeps its fixed cadence. It writes only when the
+document is modified (`revision() != savedRevision_`), so an idle document costs nothing, and
+restarting the timer on every edit would mean a long editing session never writes at all — the
+opposite of what a recovery copy is for.
+
+**Verified:** build clean, `ctest` 11/11.
+
 ## Session 248 — a push that lands on the edge of another part
 
 **Reported:** a frame with one side missing; the fourth side is completed by pulling a small face

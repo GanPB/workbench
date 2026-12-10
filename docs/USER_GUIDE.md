@@ -251,7 +251,8 @@ be collapsed onto its own opposite wall this way: the degenerate side faces are 
 guard stops a push from turning a solid inside out: pushing a box top past its bottom is refused and
 the box is unchanged. A refused push/pull says why in the status line: the faces beside it would
 fold over, a wall would land in the plane of a face beside it, the far face would land on one that
-is already there, or a recess would pass through the solid and leave no floor.
+is already there, the new faces could not be joined to the ones already there, or a recess would
+pass through the solid and leave no floor.
 
 ### Points
 

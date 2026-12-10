@@ -3817,9 +3817,11 @@ static const char* pushPullRefusalText(PushPullRefusal refusal)
                    "floor";
         case PushPullRefusal::FaceHasOpening:
             return "Push/Pull: refused - a face with an opening cannot be stepped yet";
+        case PushPullRefusal::RebuildFailed:
+            return "Push/Pull: refused - the new faces could not be joined to the ones already "
+                   "there";
         case PushPullRefusal::NoDistance:
         case PushPullRefusal::InvalidFace:
-        case PushPullRefusal::RebuildFailed:
             break;
     }
     return "Push/Pull: refused - the face could not be moved";
