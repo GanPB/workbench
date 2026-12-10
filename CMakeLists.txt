@@ -66,6 +66,8 @@ set(WORKBENCH_SOURCES
     src/ui/CollectionsPanel.cpp
     src/ui/FinishPanel.h
     src/ui/FinishPanel.cpp
+    src/ui/JointsPanel.h
+    src/ui/JointsPanel.cpp
     src/ui/PreferencesDialog.h
     src/ui/PreferencesDialog.cpp
     src/ui/Language.h

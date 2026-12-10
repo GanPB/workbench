@@ -48,6 +48,7 @@
 #include "io/document_io.h"
 #include "render/Viewport.h"
 #include "ui/CollectionsPanel.h"
+#include "ui/JointsPanel.h"
 #include "ui/FinishPanel.h"
 #include "ui/LucideIcons.h"
 #include "ui/PreferencesDialog.h"
@@ -228,7 +229,7 @@ QIcon toolIcon(ToolKind kind)
 }
 
 /// Which side panel an icon stands for.
-enum class PanelIcon { Properties, Collections, Finish };
+enum class PanelIcon { Properties, Collections, Finish, Joints };
 
 /// Icon for a side panel button: a list for properties, stacked cards for the
 /// groups and components, a grained board for the finish.
@@ -258,6 +259,21 @@ QIcon panelIcon(PanelIcon which)
             painter.drawLine(QPointF(6.4, 13.2), QPointF(17.6, 13.2));
             painter.drawLine(QPointF(10.0, 17.0), QPointF(14.0, 17.0));
             break;
+        case PanelIcon::Joints: {
+            // A board with a rebate cut out of its top edge.
+            QPainterPath board;
+            board.moveTo(3.0, 6.0);
+            board.lineTo(8.0, 6.0);
+            board.lineTo(8.0, 10.0);
+            board.lineTo(16.0, 10.0);
+            board.lineTo(16.0, 6.0);
+            board.lineTo(21.0, 6.0);
+            board.lineTo(21.0, 18.0);
+            board.lineTo(3.0, 18.0);
+            board.closeSubpath();
+            painter.drawPath(board);
+            break;
+        }
         case PanelIcon::Properties:
             // A properties sheet with three lines of readout.
             painter.drawRoundedRect(QRectF(5.0, 3.0, 14.0, 18.0), 2.5, 2.5);
@@ -663,6 +679,12 @@ void MainWindow::createActions()
     finishAct_->setStatusTip(tr("Show the materials panel for the selected faces."));
     connect(finishAct_, &QAction::toggled, this, &MainWindow::setFinishVisible);
 
+    jointsAct_ = new QAction(tr("&Joints"), this);
+    jointsAct_->setCheckable(true);
+    jointsAct_->setChecked(false);
+    jointsAct_->setStatusTip(tr("Show the joint presets for the Joint tool."));
+    connect(jointsAct_, &QAction::toggled, this, &MainWindow::setJointsVisible);
+
     // Copy and paste act on geometry, but the keys are held at the widget, not
     // the window: the measurements box is a child of the viewport, and Ctrl+C
     // there must copy its text, not the selected faces.
@@ -800,6 +822,7 @@ void MainWindow::createMenus()
     viewMenu->addAction(propertiesAct_);
     viewMenu->addAction(collectionsAct_);
     viewMenu->addAction(finishAct_);
+    viewMenu->addAction(jointsAct_);
 
     // Section plane: the half on the chosen side is not drawn, so a solid opens
     // up. Off by default; the bottom bar's slider appears with it.
@@ -1120,6 +1143,7 @@ void MainWindow::applyInterfaceTheme()
     if (propertiesPanel_) propertiesPanel_->restyle();
     if (collectionsPanel_) collectionsPanel_->restyle();
     if (finishPanel_) finishPanel_->restyle();
+    if (jointsPanel_) jointsPanel_->restyle();
     refreshIcons();
 }
 
@@ -1136,6 +1160,7 @@ void MainWindow::refreshIcons()
     if (propertiesAct_) propertiesAct_->setIcon(panelIcon(PanelIcon::Properties));
     if (collectionsAct_) collectionsAct_->setIcon(panelIcon(PanelIcon::Collections));
     if (finishAct_) finishAct_->setIcon(panelIcon(PanelIcon::Finish));
+    if (jointsAct_) jointsAct_->setIcon(panelIcon(PanelIcon::Joints));
 
     for (const ToolEntry& entry : kTools) {
         QAction* action = toolActions_.value(QString::fromUtf8(entry.name), nullptr);
@@ -1577,6 +1602,7 @@ void MainWindow::createSidePanels()
     propertiesAct_->setIcon(panelIcon(PanelIcon::Properties));
     collectionsAct_->setIcon(panelIcon(PanelIcon::Collections));
     finishAct_->setIcon(panelIcon(PanelIcon::Finish));
+    jointsAct_->setIcon(panelIcon(PanelIcon::Joints));
 
     const auto addButton = [this, rail](QAction* action, const QString& tooltip) {
         auto* button = new QToolButton(sidePalette_);
@@ -1592,6 +1618,7 @@ void MainWindow::createSidePanels()
     addButton(propertiesAct_, tr("Properties"));
     addButton(collectionsAct_, tr("Groups & Components"));
     addButton(finishAct_, tr("Materials"));
+    addButton(jointsAct_, tr("Joints"));
 
     collectionsPanel_ = new CollectionsPanel(viewport_);
     auto* panelShadow = new QGraphicsDropShadowEffect(collectionsPanel_);
@@ -1650,6 +1677,36 @@ void MainWindow::createSidePanels()
                 showStatusMessage(tr("%1 applied.").arg(materialName(material)), 2000);
             });
 
+    jointsPanel_ = new JointsPanel(viewport_);
+    auto* jointsShadow = new QGraphicsDropShadowEffect(jointsPanel_);
+    jointsShadow->setBlurRadius(22);
+    jointsShadow->setOffset(0, 5);
+    jointsShadow->setColor(QColor(28, 38, 58, 80));
+    jointsPanel_->setGraphicsEffect(jointsShadow);
+    jointsPanel_->setVisible(false);
+    jointsPanel_->setUnit(viewport_->unit());
+    jointsPanel_->setPreset(viewport_->jointPreset());
+    jointsPanel_->setDimensions(viewport_->jointWidth(), viewport_->jointDepth());
+
+    connect(jointsPanel_, &JointsPanel::collapseRequested, this, [this] {
+        setJointsVisible(false);
+    });
+    connect(jointsPanel_, &JointsPanel::presetChosen, this, [this](wb::JointPreset preset) {
+        viewport_->setJointPreset(preset);
+        jointsPanel_->setPreset(preset);
+        jointsPanel_->setDimensions(viewport_->jointWidth(), viewport_->jointDepth());
+        activateTool(ToolKind::Joint);
+    });
+    connect(jointsPanel_, &JointsPanel::dimensionsChanged, this,
+            [this](double width, double depth) {
+                viewport_->setJointDimensions(width, depth);
+            });
+    connect(viewport_, &Viewport::jointSettingsChanged, this, [this] {
+        jointsPanel_->setUnit(viewport_->unit());
+        jointsPanel_->setPreset(viewport_->jointPreset());
+        jointsPanel_->setDimensions(viewport_->jointWidth(), viewport_->jointDepth());
+    });
+
     viewport_->setPaintMaterial(activeMaterial_);
 }
 
@@ -1663,6 +1720,7 @@ void MainWindow::setPropertiesVisible(bool visible)
         // screen yet is still logically open, and opening another must close it.
         if (collectionsPanel_ && !collectionsPanel_->isHidden()) setCollectionsVisible(false);
         if (finishPanel_ && !finishPanel_->isHidden()) setFinishVisible(false);
+        if (jointsPanel_ && !jointsPanel_->isHidden()) setJointsVisible(false);
     }
     propertiesPanel_->setVisible(visible);
     if (visible) {
@@ -1682,6 +1740,7 @@ void MainWindow::setCollectionsVisible(bool visible)
     if (visible) {
         if (propertiesPanel_ && !propertiesPanel_->isHidden()) setPropertiesVisible(false);
         if (finishPanel_ && !finishPanel_->isHidden()) setFinishVisible(false);
+        if (jointsPanel_ && !jointsPanel_->isHidden()) setJointsVisible(false);
     }
     collectionsPanel_->setVisible(visible);
     if (visible) refreshCollections();
@@ -1697,12 +1756,30 @@ void MainWindow::setFinishVisible(bool visible)
     if (visible) {
         if (propertiesPanel_ && !propertiesPanel_->isHidden()) setPropertiesVisible(false);
         if (collectionsPanel_ && !collectionsPanel_->isHidden()) setCollectionsVisible(false);
+        if (jointsPanel_ && !jointsPanel_->isHidden()) setJointsVisible(false);
     }
     finishPanel_->setVisible(visible);
     if (visible) finishPanel_->setDocument(viewport_->document());
     layoutSidePanels();
 
     if (finishAct_ && finishAct_->isChecked() != visible) finishAct_->setChecked(visible);
+}
+
+void MainWindow::setJointsVisible(bool visible)
+{
+    if (!jointsPanel_) return;
+    if (visible) {
+        if (propertiesPanel_ && !propertiesPanel_->isHidden()) setPropertiesVisible(false);
+        if (collectionsPanel_ && !collectionsPanel_->isHidden()) setCollectionsVisible(false);
+        if (finishPanel_ && !finishPanel_->isHidden()) setFinishVisible(false);
+        jointsPanel_->setUnit(viewport_->unit());
+        jointsPanel_->setPreset(viewport_->jointPreset());
+        jointsPanel_->setDimensions(viewport_->jointWidth(), viewport_->jointDepth());
+    }
+    jointsPanel_->setVisible(visible);
+    layoutSidePanels();
+
+    if (jointsAct_ && jointsAct_->isChecked() != visible) jointsAct_->setChecked(visible);
 }
 
 void MainWindow::layoutSidePanels()
@@ -1739,6 +1816,7 @@ void MainWindow::layoutSidePanels()
         {propertiesPanel_, 190, 0},
         {collectionsPanel_, 220, 0},
         {finishPanel_, 170, 0},
+        {jointsPanel_, 220, 0},
     };
 
     int open = 0;
@@ -2076,6 +2154,7 @@ void MainWindow::onUnitsChanged(int index)
 
     const auto unit = static_cast<wb::Unit>(units_->itemData(index).toInt());
     viewport_->setUnit(unit);
+    if (jointsPanel_) jointsPanel_->setUnit(unit);
     measurements_->setToolTip(tr("Exact dimensions in %1. Enter applies them to the "
                                  "active tool.")
                                   .arg(QString::fromLatin1(wb::unitName(unit)).toLower()));

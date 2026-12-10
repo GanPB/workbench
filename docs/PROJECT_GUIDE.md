@@ -30,7 +30,7 @@ push a face and the side walls follow; erase an edge and two coplanar faces heal
 |---|---|
 | Navigation | orbit, pan, zoom-to-cursor, perspective ⇄ parallel |
 | Draw | Line, Rectangle, Circle, Polygon, Arc |
-| Modify | Push/Pull (extrude a planar face), Joint (preset rabbet, groove, dado, half lap), Erase, Move/Copy, Rotate, Scale, Offset, Fillet |
+| Modify | Push/Pull (extrude a planar face), Joint (preset rabbet, groove, dado, half lap, dovetail), Erase, Move/Copy, Rotate, Scale, Offset, Fillet |
 | Annotate | Tape Measure (distance + guide line), Protractor (angle between two edges), Text (screen-facing leader) |
 | Core | Inference/snapping, numeric entry (VCB), selection, undo/redo |
 | Document | Groups, named components, save/load own format, flat colours and procedural finishes |
@@ -217,7 +217,10 @@ The **Joint** tool builds those footprints from a hovered face: the nearest boun
 direction and the open side, and a preset (rabbet, stopped groove, through dado, half lap) supplies
 the width and depth, which can be typed. `Document::cutJoint` draws the footprint and pushes it as
 **one command**, so a joint is one undo step rather than a face followed by a cut; on any refusal
-the snapshot is restored and no history is recorded.
+the snapshot is restored and no history is recorded. The dovetail preset is a trapezoid in the end
+face: the flare lives in the footprint, because a straight push is what makes the undercut. The
+**Joints** side card is the discovery surface for the presets and dimensions, and the palette's
+Joint button arms the same tool.
 
 Move reuses the same primitive: `Mesh::moveFaces(faces, delta)` translates the vertices of the moving
 faces and lets neighbours stretch. Note the consequence of the planarity rule — a single face move

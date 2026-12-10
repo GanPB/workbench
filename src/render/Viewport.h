@@ -104,6 +104,15 @@ public:
     wb::Unit unit() const { return unit_; }
     void setUnit(wb::Unit unit);
 
+    /// The Joint tool's preset and dimensions, for the joints card. Setting
+    /// either updates a live preview and tells the shell to keep the card in
+    /// step; it does not activate the tool.
+    wb::JointPreset jointPreset() const;
+    void setJointPreset(wb::JointPreset preset);
+    double jointWidth() const;
+    double jointDepth() const;
+    void setJointDimensions(double width, double depth);
+
     /// The material the Paint tool applies, chosen in the materials panel.
     void setPaintMaterial(const wb::Material& material) { paintTool_.setMaterial(material); }
 
@@ -188,6 +197,9 @@ public:
 signals:
     /// Emitted whenever the view changes, so the shell can refresh its readouts.
     void viewChanged();
+    /// The Joint tool's preset or dimensions changed, including from a bracket
+    /// key, so the joints card can follow it.
+    void jointSettingsChanged();
 
     /// Keystrokes typed over the canvas while a tool is active. The shell feeds
     /// them to the measurements box, so dimensions can be typed without

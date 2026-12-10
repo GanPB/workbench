@@ -651,10 +651,15 @@ private:
 
 /// The standard joints the Joint tool can cut. Groove is stopped inside the
 /// face; the others are open along an edge, which is the kernel's open cut.
-enum class JointPreset { Groove, Rabbet, Dado, HalfLap };
+enum class JointPreset { Groove, Rabbet, Dado, HalfLap, Dovetail };
 
-/// The preset's English name, for prompts. The viewport translates it.
+/// The preset's English name, for prompts and the joints card.
 const char* jointPresetName(JointPreset preset);
+
+/// The dimensions a preset starts with, in metres. A half lap's width is 0,
+/// meaning half the face it is cut into.
+double jointDefaultWidth(JointPreset preset);
+double jointDefaultDepth(JointPreset preset);
 
 /// Joint: hover a board face and click to cut a preset joint. The nearest face
 /// edge gives the joint its direction and its open side; the hovered point says

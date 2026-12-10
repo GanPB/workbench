@@ -7213,9 +7213,15 @@ void jointPresetsCutBoards()
         check(near(joint.width(), 0.0) && near(joint.depth(), 0.025),
               "the half lap asks for half the face and a 25 mm lap");
         joint.cyclePreset(1);
+        check(joint.preset() == wb::JointPreset::Dovetail,
+              "the half lap is followed by the dovetail");
+        joint.setPreset(wb::JointPreset::Dovetail);
+        check(near(joint.width(), 0.012) && near(joint.depth(), 0.025),
+              "the dovetail preset is 12 mm at the mouth, 25 mm deep");
+        joint.cyclePreset(1);
         check(joint.preset() == wb::JointPreset::Groove, "the presets wrap at the end");
         joint.cyclePreset(-1);
-        check(joint.preset() == wb::JointPreset::HalfLap, "the presets wrap backwards");
+        check(joint.preset() == wb::JointPreset::Dovetail, "the presets wrap backwards");
     }
 }
 
@@ -7307,6 +7313,26 @@ void jointCutsOpenThroughTheEdge()
               "the half lap removes a 100 x 12 x 30 mm notch, got " +
                   std::to_string(before - volume(document)));
         checkValid(document, "after cutting a half-lap notch");
+    }
+
+    {
+        // Dovetail socket: a trapezoid on the end face, narrow at the mouth
+        // (12 mm) and flared toward the far side (16 mm), pushed 30 mm in.
+        wb::Document document;
+        makeBoard(document);
+        const double before = volume(document);
+        const std::vector<wb::Vec3> footprint = {
+            wb::Vec3(0.2, 0.044, 0.0), wb::Vec3(0.2, 0.056, 0.0),
+            wb::Vec3(0.2, 0.058, 0.02), wb::Vec3(0.2, 0.042, 0.02)};
+        check(document.addFace(footprint), "the dovetail footprint is drawn on the end");
+        const int cut = faceWithLoop(document, footprint);
+        check(cut >= 0, "the dovetail footprint is a face");
+        check(cut >= 0 && document.extrudeFace(cut, -0.03) >= 0,
+              "the dovetail socket is pushed in");
+        check(near(before - volume(document), 0.014 * 0.02 * 0.03, 1e-9),
+              "the dovetail removes its 12-16 mm trapezoid 30 mm deep, got " +
+                  std::to_string(before - volume(document)));
+        checkValid(document, "after cutting a dovetail socket");
     }
 }
 

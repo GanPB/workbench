@@ -4842,8 +4842,33 @@ const char* jointPresetName(JointPreset preset)
         case JointPreset::Rabbet: return "Rabbet";
         case JointPreset::Dado: return "Dado";
         case JointPreset::HalfLap: return "Half lap";
+        case JointPreset::Dovetail: return "Dovetail";
     }
     return "";
+}
+
+double jointDefaultWidth(JointPreset preset)
+{
+    switch (preset) {
+        case JointPreset::Groove: return 0.006;
+        case JointPreset::Rabbet: return 0.012;
+        case JointPreset::Dado: return 0.012;
+        case JointPreset::HalfLap: return 0.0;
+        case JointPreset::Dovetail: return 0.012;
+    }
+    return 0.012;
+}
+
+double jointDefaultDepth(JointPreset preset)
+{
+    switch (preset) {
+        case JointPreset::Groove: return 0.006;
+        case JointPreset::Rabbet: return 0.012;
+        case JointPreset::Dado: return 0.008;
+        case JointPreset::HalfLap: return 0.025;
+        case JointPreset::Dovetail: return 0.025;
+    }
+    return 0.012;
 }
 
 namespace {
@@ -4893,26 +4918,10 @@ void JointTool::activate()
 void JointTool::setPreset(JointPreset preset)
 {
     preset_ = preset;
-    switch (preset) {
-        case JointPreset::Groove:
-            width_ = 0.006;
-            depth_ = 0.006;
-            break;
-        case JointPreset::Rabbet:
-            width_ = 0.012;
-            depth_ = 0.012;
-            break;
-        case JointPreset::Dado:
-            width_ = 0.012;
-            depth_ = 0.008;
-            break;
-        case JointPreset::HalfLap:
-            // Zero asks footprint() for half the face's width, which is what a
-            // half lap removes; a typed width overrides it.
-            width_ = 0.0;
-            depth_ = 0.025;
-            break;
-    }
+    // A half lap's zero width asks footprint() for half the face, which is what
+    // it removes; a typed width overrides it.
+    width_ = jointDefaultWidth(preset);
+    depth_ = jointDefaultDepth(preset);
     refusal_ = PushPullRefusal::None;
     tooBig_ = false;
     updatePreview();
@@ -4920,7 +4929,7 @@ void JointTool::setPreset(JointPreset preset)
 
 void JointTool::cyclePreset(int step)
 {
-    const int count = 4;
+    const int count = 5;
     int index = static_cast<int>(preset_) + (step < 0 ? -1 : 1);
     index = (index % count + count) % count;
     setPreset(static_cast<JointPreset>(index));
@@ -5082,47 +5091,70 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point) const
     if (preset_ == JointPreset::HalfLap && width <= kGeometryEpsilon) {
         width = (maxInward - minInward) * 0.5;
     }
-    width = std::min(width, maxInward - minInward);
+    // The width of a dovetail runs along the edge, not across the face, so the
+    // board's thickness must not cap it.
+    if (preset_ != JointPreset::Dovetail) width = std::min(width, maxInward - minInward);
     if (width <= kGeometryEpsilon || depth_ <= kGeometryEpsilon) return {};
 
     const glm::dvec2 d = cursor - edgeStart;
     const double cursorAlong = glm::dot(d, along);
     const double cursorInward = glm::dot(d, inward);
 
-    double a0 = 0.0;
-    double a1 = edgeLength;
-    double b0 = 0.0;
-    double b1 = width;
-    switch (preset_) {
-        case JointPreset::Rabbet:
-        case JointPreset::HalfLap:
-            break;
-        case JointPreset::Groove:
-            a0 = minAlong + kJointEndMargin;
-            a1 = maxAlong - kJointEndMargin;
-            if (a1 - a0 <= kGeometryEpsilon) return {};
-            b0 = std::clamp(cursorInward - width * 0.5, 0.0, maxInward - width);
-            b1 = b0 + width;
-            break;
-        case JointPreset::Dado:
-            // Across the face: the channel starts at this edge and runs to the
-            // far side, so it shows on both of the board's faces.
-            b0 = 0.0;
-            b1 = maxInward;
-            a0 = std::clamp(cursorAlong - width * 0.5, minAlong, maxAlong - width);
-            a1 = a0 + width;
-            break;
-    }
-
     const Vec3 along3 = u * along.x + v * along.y;
     const Vec3 inward3 = u * inward.x + v * inward.y;
     const Vec3 edgeStart3 = mesh.vertices()[loop[edge]].position;
-    std::vector<Vec3> corners = {
-        edgeStart3 + along3 * a0 + inward3 * b0,
-        edgeStart3 + along3 * a1 + inward3 * b0,
-        edgeStart3 + along3 * a1 + inward3 * b1,
-        edgeStart3 + along3 * a0 + inward3 * b1,
-    };
+
+    std::vector<Vec3> corners;
+    if (preset_ == JointPreset::Dovetail) {
+        // A socket, narrow at the mouth and flared toward the far side, so the
+        // matching tail cannot pull straight out. The flare is in the face:
+        // push/pull extrudes straight, which is what makes the undercut.
+        constexpr double kFlare = 0.002;
+        const double mouth0 = std::clamp(cursorAlong - width * 0.5, minAlong, maxAlong);
+        const double mouth1 = std::clamp(cursorAlong + width * 0.5, minAlong, maxAlong);
+        if (mouth1 - mouth0 <= kGeometryEpsilon) return {};
+        const double far0 = std::max(minAlong, mouth0 - kFlare);
+        const double far1 = std::min(maxAlong, mouth1 + kFlare);
+        corners = {
+            edgeStart3 + along3 * mouth0,
+            edgeStart3 + along3 * mouth1,
+            edgeStart3 + along3 * far1 + inward3 * maxInward,
+            edgeStart3 + along3 * far0 + inward3 * maxInward,
+        };
+    } else {
+        double a0 = 0.0;
+        double a1 = edgeLength;
+        double b0 = 0.0;
+        double b1 = width;
+        switch (preset_) {
+            case JointPreset::Rabbet:
+            case JointPreset::HalfLap:
+                break;
+            case JointPreset::Groove:
+                a0 = minAlong + kJointEndMargin;
+                a1 = maxAlong - kJointEndMargin;
+                if (a1 - a0 <= kGeometryEpsilon) return {};
+                b0 = std::clamp(cursorInward - width * 0.5, 0.0, maxInward - width);
+                b1 = b0 + width;
+                break;
+            case JointPreset::Dado:
+                // Across the face: the channel starts at this edge and runs to
+                // the far side, so it shows on both of the board's faces.
+                b0 = 0.0;
+                b1 = maxInward;
+                a0 = std::clamp(cursorAlong - width * 0.5, minAlong, maxAlong - width);
+                a1 = a0 + width;
+                break;
+            case JointPreset::Dovetail:
+                break;  // handled above
+        }
+        corners = {
+            edgeStart3 + along3 * a0 + inward3 * b0,
+            edgeStart3 + along3 * a1 + inward3 * b0,
+            edgeStart3 + along3 * a1 + inward3 * b1,
+            edgeStart3 + along3 * a0 + inward3 * b1,
+        };
+    }
 
     const Vec3 winding = glm::cross(corners[1] - corners[0], corners[3] - corners[0]);
     if (glm::dot(winding, normal) < 0.0) std::reverse(corners.begin(), corners.end());
@@ -5158,6 +5190,9 @@ Prompt JointTool::prompt(Unit unit) const
             return {"Joint: click a board face to cut a through dado - [ ] changes the preset"};
         case JointPreset::HalfLap:
             return {"Joint: click a board face to cut a half-lap notch - [ ] changes the preset"};
+        case JointPreset::Dovetail:
+            return {"Joint: click a board end face to cut a dovetail socket - [ ] changes the "
+                    "preset"};
     }
     return {"Joint: click a board face"};
 }

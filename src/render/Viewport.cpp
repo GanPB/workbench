@@ -1044,6 +1044,41 @@ void Viewport::setTool(ToolKind tool)
     update();
 }
 
+wb::JointPreset Viewport::jointPreset() const { return jointTool_.preset(); }
+
+double Viewport::jointWidth() const { return jointTool_.width(); }
+
+double Viewport::jointDepth() const { return jointTool_.depth(); }
+
+void Viewport::setJointPreset(wb::JointPreset preset)
+{
+    jointTool_.setPreset(preset);
+    if (tool_ == ToolKind::Joint)
+        refreshHoverAtCursor();
+    else {
+        updateOverlay();
+        emitToolStatus();
+        update();
+    }
+    emit jointSettingsChanged();
+}
+
+void Viewport::setJointDimensions(double width, double depth)
+{
+    if (std::abs(jointTool_.width() - width) <= 1e-9 &&
+        std::abs(jointTool_.depth() - depth) <= 1e-9)
+        return;
+    if (!jointTool_.previewDimensions(width, depth)) return;
+    if (tool_ == ToolKind::Joint)
+        refreshHoverAtCursor();
+    else {
+        updateOverlay();
+        emitToolStatus();
+        update();
+    }
+    emit jointSettingsChanged();
+}
+
 void Viewport::setUnit(wb::Unit unit)
 {
     if (unit == unit_) return;
@@ -3347,6 +3382,7 @@ void Viewport::keyPressEvent(QKeyEvent* event)
     if (tool_ == ToolKind::Joint && (event->key() == Qt::Key_BracketLeft ||
                                      event->key() == Qt::Key_BracketRight)) {
         jointTool_.cyclePreset(event->key() == Qt::Key_BracketRight ? 1 : -1);
+        emit jointSettingsChanged();
         refreshHoverAtCursor();
         updateOverlay();
         emitToolStatus();

@@ -29,6 +29,7 @@ class QToolButton;
 class PropertiesPanel;
 class CollectionsPanel;
 class FinishPanel;
+class JointsPanel;
 
 enum class ToolKind;
 
@@ -116,6 +117,7 @@ private:
     void setPropertiesVisible(bool visible);
     void setCollectionsVisible(bool visible);
     void setFinishVisible(bool visible);
+    void setJointsVisible(bool visible);
     void refreshCollections();
     /// Copy is offered when a face is selected, paste when the clipboard holds
     /// something; both are re-read whenever the selection or the model changes.
@@ -171,6 +173,7 @@ private:
     PropertiesPanel* propertiesPanel_ = nullptr;
     CollectionsPanel* collectionsPanel_ = nullptr;
     FinishPanel* finishPanel_ = nullptr;
+    JointsPanel* jointsPanel_ = nullptr;
     /// The material the Paint tool applies and the materials panel shows as
     /// checked. Kept by the shell so switching tools or documents does not lose
     /// the user's choice.
@@ -241,6 +244,7 @@ private:
     QAction* propertiesAct_ = nullptr;
     QAction* collectionsAct_ = nullptr;
     QAction* finishAct_ = nullptr;
+    QAction* jointsAct_ = nullptr;
     QAction* xrayAct_ = nullptr;
     QAction* referenceLinesAct_ = nullptr;
     QAction* cursorDotAct_ = nullptr;

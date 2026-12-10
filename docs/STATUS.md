@@ -2,6 +2,45 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 259 — a joints card, and a dovetail socket
+
+**Asked:** what about the dovetail, and should every joint thing live in one window now that the
+tool palette is growing.
+
+**What it does now.** A **Joints** card joins Properties, Groups and Materials in the right rail. It
+lists the five presets, shows width and depth in the project's units (Half for a half lap), and
+arms the Joint tool when a preset is picked. The palette's Joint button and the `[`/`]` keys still
+work; the card and the tool stay in step through `Viewport::jointSettingsChanged`.
+
+**Dovetail.** A fifth preset cuts a dovetail **socket**: a trapezoid on the end face, 12 mm at the
+mouth and 16 mm toward the far side, 25 mm deep. The flare is part of the footprint — a straight
+push on a flared outline is what gives the undercut — and the existing open-edge cut trims the two
+long faces. It is a stopped socket; a through socket still hits the no-floor refusal, so that
+remains a kernel job.
+
+**Organization.** The card groups the joint family; it does not regroup the rest of the palette. The
+palette is now 18 tools and reads as one flat list, so grouping it into Draw / Modify / Measure (or
+splitting the Joint entry into the card alone) is the next organization step, not something this
+pass pretended to solve.
+
+**Where.** New `src/ui/JointsPanel.{h,cpp}` (CMake UI sources), `src/ui/MainWindow.{h,cpp}` (rail
+button, card, view menu, mutual exclusion, unit sync), `src/render/Viewport.{h,cpp}` (preset and
+dimension accessors, `jointSettingsChanged`), `src/tools/tools.{h,cpp}` (`Dovetail`, default
+dimension helpers), Spanish strings, `docs/USER_GUIDE.md`, and the dovetail case in
+`jointCutsOpenThroughTheEdge` plus the preset-order checks in `jointPresetsCutBoards`.
+
+**Limits:** through dovetails (no floor) are still refused; the dovetail is a single socket, not a
+row of pins, and the flare is fixed at 2 mm rather than tied to the joint's angle. The card shows
+one joint at a time and does not preview it in the viewport until the tool is armed and the pointer
+is over a face. A unit change while the card is open reformats its fields but does not re-cut
+anything, as expected. The card is constructed with the main window, but it was
+not clicked by hand; the new dovetail geometry is checked by volume.
+
+**Verified:** build clean; `ctest` **11/11**. The dovetail socket removes 12–16 mm trapezoid area x 30
+mm depth (8,400 mm³) on a 200 x 100 x 20 mm board with `validate` clean; the preset order now runs
+Half lap → Dovetail → Groove and back. The joints card is constructed in `ui_test`'s main window via
+the existing shell path with no display.
+
 ## Session 258 — joint presets in a Joint tool
 
 **Asked:** presets for the joint work, so a rabbet, groove, dado or half lap does not have to be

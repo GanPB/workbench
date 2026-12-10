@@ -559,6 +559,12 @@ Four presets cycle with **[** and **]**:
 | Groove | runs parallel to the edge, stopped 10 mm short of each end | 6 mm wide, 6 mm deep |
 | Dado | crosses the face from that edge to the far side | 12 mm wide, 8 mm deep |
 | Half lap | takes half of the face from the edge, then cuts into the end | half the face wide, 25 mm deep |
+| Dovetail | a flared socket across the end face, narrow at the mouth | 12 mm mouth (16 mm inside), 25 mm deep |
+
+The **Joints** card in the right rail lists the same presets with their width and depth in the
+project's units. Choosing one there arms the Joint tool, so the presets can be found without knowing
+the bracket keys. The dovetail is a stopped socket with a floor: a socket that runs right through
+the board is refused until the kernel can cut through a solid's far side.
 
 Type `width,depth` (for example `12,8` in millimetres) while hovering to replace the preset's
 dimensions; one number changes the width and keeps the depth, and **Enter** cuts at the hovered

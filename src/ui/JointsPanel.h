@@ -1,0 +1,61 @@
+#pragma once
+
+#include <QWidget>
+
+#include <vector>
+
+#include "tools/tools.h"
+
+class QButtonGroup;
+class QDoubleSpinBox;
+class QLabel;
+class QPushButton;
+
+/// Floating card listing the joint presets and their dimensions. It is the one
+/// place all the joint choices live, so the Joint tool's palette button stays a
+/// shortcut rather than the only way to discover what it can cut. The card does
+/// not cut anything: choosing a preset arms the tool, and the click on a board
+/// face still happens in the viewport.
+class JointsPanel : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit JointsPanel(QWidget* parent = nullptr);
+
+    /// The project unit the width and depth fields are shown in. Geometry stays
+    /// in metres; changing this only reformats the two fields.
+    void setUnit(wb::Unit unit);
+
+    wb::JointPreset preset() const { return preset_; }
+    /// Checks a preset without emitting anything: the shell calls this when the
+    /// tool's preset changed from the keyboard.
+    void setPreset(wb::JointPreset preset);
+    /// Shows dimensions in metres, converting to the project unit.
+    void setDimensions(double width, double depth);
+
+    /// Rebuilds the panel's stylesheet from the active theme's colours.
+    void restyle();
+
+signals:
+    void collapseRequested();
+    /// The user picked a joint. The shell arms the Joint tool with it.
+    void presetChosen(wb::JointPreset preset);
+    /// The user edited a dimension, in metres. Width 0 means half the face.
+    void dimensionsChanged(double width, double depth);
+
+private:
+    void applyStyle();
+    void updateFields();
+    void emitDimensions();
+
+    wb::Unit unit_ = wb::Unit::Millimeter;
+    wb::JointPreset preset_ = wb::JointPreset::Rabbet;
+    /// Set while the fields are being filled from code, so valueChanged does not
+    /// bounce a half-converted value back into the tool.
+    bool updating_ = false;
+
+    QButtonGroup* choices_ = nullptr;
+    std::vector<QPushButton*> buttons_;
+    QDoubleSpinBox* width_ = nullptr;
+    QDoubleSpinBox* depth_ = nullptr;
+};
