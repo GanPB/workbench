@@ -285,6 +285,18 @@ visible and can be drawn on again; the redrawn face takes those lines back inste
 second copy. A tape-measure guide is drawn over the model, so the eraser takes a guide before the
 face it crosses, and clicking it removes the guide only. Every erase is one undo step.
 
+### Softened edges
+
+Select one or more edges and right-click: **Soften Edges** hides the line and averages the shading
+across it, so the two faces it joins read as one surface instead of two planes meeting at a seam.
+**Harden Edges** puts the line and the flat shading back. Both act on the whole edge selection as
+one undo step, and a softened edge is saved with the model.
+
+This is what makes a drawn curve look drawn: a circle is 24 straight segments, and softening its 24
+seams lets the cylinder shade as a round surface. It is a display property — the geometry, the
+volume and the picking are unchanged — and it survives later edits as long as the edge is still
+there. An edge that is split into two loses it, because the halves are new edges.
+
 ### Fillets on faces with openings
 
 Edges between a face with an opening and a neighbouring face can be filleted as usual, provided the
@@ -318,8 +330,8 @@ that is itself part of an opening's boundary is still refused.
   component being edited. It can be minimized with its header button and restored from
   View -> Properties.
 - Right-clicking a face, edge, vertex, or empty ground opens actions for the current context,
-  including Properties, Delete, Move, Push/Pull where applicable, Clear Selection, Zoom Extents,
-  and Reset View.
+  including Properties, Delete, Move, Push/Pull where applicable, Soften Edges and Harden Edges on
+  an edge, Clear Selection, Zoom Extents, and Reset View.
 - Right-clicking any member of the current selection keeps the whole selection, so Delete, Move,
   Colour, Wood Finish and the group actions apply to everything selected. The menu header reports how many
   faces, edges or vertices are selected. Right-clicking unselected geometry replaces the selection
@@ -372,10 +384,12 @@ chooses where it goes; with the cursor off the ground, or sitting exactly where 
 it goes one face-width beside the original instead. The clipboard lasts as long as the document is
 open.
 
-The separate **Copy with Move** context entry still starts a duplicate-then-place gesture: choose a
-base point, then a target, and the source stays where it was. Prefer it when you want to place the
-copy against existing geometry with inference; prefer Copy and Paste when you want the same object
-somewhere else without touching the source.
+A move can also leave a copy behind: hold **Alt** while placing the object and the source stays where
+it was while the duplicate follows the pointer, snapped against existing geometry by the same
+inference. The status line changes its verb from Move to Copy as soon as Alt goes down, so the click
+that follows does what the line says. This is the gesture to reach for when the copy has to land
+against something in the model; Copy and Paste is the one for putting an object somewhere else
+without touching the source.
 
 Ctrl+C and Ctrl+V act on geometry while the canvas has the keyboard. Inside the measurements box
 they do what they do everywhere else: copy and paste the text being typed.

@@ -2125,7 +2125,7 @@ void MoveTool::activate()
 {
     hasBase_ = false;
     allowBelowGround_ = false;
-    copyMode_ = false;
+    copyModifier_ = false;
     snap_ = SnapHit{};
     hoveredFace_ = -1;
     hoveredEdge_ = -1;
@@ -2430,7 +2430,7 @@ bool MoveTool::applyDistance(double distance)
 bool MoveTool::commit(const Vec3& delta)
 {
     bool changed = false;
-    if (copyMode_) {
+    if (copying()) {
         changed = document_.copyFaces(faces_, delta);
     } else {
         if (!movingVertexIndices_.empty() || !segmentIndices_.empty())
@@ -2441,7 +2441,7 @@ bool MoveTool::commit(const Vec3& delta)
     hasBase_ = false;
     preview_.clear();
     if (changed) {
-        if (copyMode_)
+        if (copying())
             setSelection(document_.selection().faces);
         else
             setSelection(faces_, edges_, vertexIndices_, pointIndices_, segmentIndices_);
@@ -2469,32 +2469,32 @@ Prompt MoveTool::prompt(Unit unit) const
     if (count == 0 && !hasBase_)
         return {"Move: click a face, edge, vertex, point, or drawn line"};
     if (!hasBase_)
-        return copyMode_ ? Prompt{"Copy: click a base point"} : Prompt{"Move: click a base point"};
+        return copying() ? Prompt{"Copy: click a base point"} : Prompt{"Move: click a base point"};
 
     // The verb is part of the sentence: a language cannot glue "Move" onto a
     // translated amount, so each state has one entry per verb.
     const std::string amount = formatLength(distance(), unit);
     if (allowBelowGround_)
-        return copyMode_
+        return copying()
                    ? Prompt{"Copy %1 freely, below the ground included - click the target point, or "
                             "type a distance",
                             nullptr, amount}
                    : Prompt{"Move %1 freely, below the ground included - click the target point, or "
-                            "type a distance",
+                            "type a distance, or hold Alt to copy",
                             nullptr, amount};
     if (snap_.point.z < base_.z - kWeldTolerance)
-        return copyMode_
+        return copying()
                    ? Prompt{"Copy %1 down - click to drop it, type a distance, or hold Ctrl to go "
                             "below the ground",
                             nullptr, amount}
-                   : Prompt{"Move %1 down - click to drop it, type a distance, or hold Ctrl to go "
-                            "below the ground",
+                   : Prompt{"Move %1 down - click to drop it, type a distance, hold Alt to copy, or "
+                            "hold Ctrl to go below the ground",
                             nullptr, amount};
-    return copyMode_ ? Prompt{"Copy %1 - click the target point, type a distance, or hold Ctrl to "
+    return copying() ? Prompt{"Copy %1 - click the target point, type a distance, or hold Ctrl to "
                               "go below the ground",
                               nullptr, amount}
-                      : Prompt{"Move %1 - click the target point, type a distance, or hold Ctrl to "
-                              "go below the ground",
+                     : Prompt{"Move %1 - click the target point, type a distance, hold Alt to copy, or "
+                              "hold Ctrl to go below the ground",
                               nullptr, amount};
 }
 

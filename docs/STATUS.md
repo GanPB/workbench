@@ -2,6 +2,37 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 251 — softened edges, and Alt to copy instead of Copy with Move
+
+**Soften/harden (the base of roadmap 15).** `Mesh` keeps a softened-edge flag in a map keyed by the
+edge's **stable id**, not on the half-edge: every edit rebuilds the half-edges, and the id is what
+lets the flag survive that. `triangulate` skips drawing a softened edge and, at the two vertices it
+runs between, shades both faces from the averaged normal, so the facets of a curve read as one
+surface; a face with openings stays flat because the bridged polygon no longer has the loop's corner
+order. `Document::setEdgeSmoothing` softens or hardens a whole edge selection as one undo step, and
+the context menu offers **Soften Edges** / **Harden Edges** when the selection is edges. The file
+format is now version 11: `smooth <a> <b>` names the edge by the two file vertex indices, a hard edge
+is absent (so older files load hard), and a record that names no rebuilt edge is a load error rather
+than a dropped flag. USER_GUIDE and PROJECT_GUIDE 7.11 describe it.
+
+**Limits:** an edge that is split loses the flag, because the halves are new edges; circles, arcs and
+polygons are not born with their own seams softened yet — that is what remains of roadmap item 15.
+The shading was checked through the packed triangle normals, not looked at on a display.
+
+**Alt to copy.** The "Copy with Move" context entry is gone; `MoveTool`'s copy mode is now the Alt
+modifier (`setCopyModifier` / `copying()`), read on the move itself and on Alt press/release so the
+prompt's verb changes from Move to Copy exactly when the next click would copy. Prompts in English
+and Spanish name the key, and USER_GUIDE's move section describes the gesture instead of the menu
+entry.
+
+**Verified:** build clean, no warnings; `ctest` **11/11** (`render_smoke` and both screenshot runs
+included), with `git diff --check` clean. New checks: `kernel_test::testSoftenedEdgesShadeAsOneSurface`
+(no geometry or volume change, line count drops by two, a corner is shaded away from its face normal,
+the flag survives an unrelated split, harden restores both), `io_test::softenedEdgeRoundTrips`
+(version 11 save/load, one edge flagged, still undrawn after reload) and
+`tools_test::altCopiesWhileMoving` (Alt changes the verb, the copy is left beside the source, one undo
+removes it).
+
 ## Session 250 — a short window took the process down inside std::clamp
 
 **Reported:** an occasional crash at use, `/usr/include/c++/16/bits/stl_algo.h:3616: std::clamp ...

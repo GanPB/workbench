@@ -482,8 +482,12 @@ public:
     /// lowest point on the ground. The tool has no Qt, so the viewport sets it.
     void setAllowBelowGround(bool on) { allowBelowGround_ = on; }
     bool allowBelowGround() const { return allowBelowGround_; }
-    /// Copy mode leaves the source geometry in place and moves a duplicate.
-    void setCopyMode(bool on) { copyMode_ = on; }
+    /// Alt leaves the source geometry in place and moves a duplicate, which is
+    /// the gesture the other modelers use for copy-and-place. The tool has no
+    /// Qt, so the viewport hands the modifier state over.
+    void setCopyModifier(bool on) { copyModifier_ = on; }
+    /// True while the gesture would leave a copy behind.
+    bool copying() const { return copyModifier_; }
     /// The point the selection would land on, following the cursor in plan
     /// and in height.
     const SnapHit& snap() const { return snap_; }
@@ -531,7 +535,7 @@ private:
     SnapHit snap_;
     bool hasBase_ = false;
     bool allowBelowGround_ = false;
-    bool copyMode_ = false;
+    bool copyModifier_ = false;
     int hoveredFace_ = -1;
     int hoveredEdge_ = -1;
     int hoveredVertex_ = -1;

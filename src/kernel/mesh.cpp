@@ -231,6 +231,7 @@ std::size_t Mesh::memoryFootprint() const
     bytes += faceColors_.size() * (sizeof(std::pair<const int, Vec3>) + 3 * sizeof(void*));
     bytes += faceFinishes_.size() *
              (sizeof(std::pair<const int, FaceFinish>) + 3 * sizeof(void*));
+    bytes += smoothEdges_.size() * (sizeof(std::pair<const int, bool>) + 3 * sizeof(void*));
     bytes += spatialHash_.size() * (sizeof(CellKey) + sizeof(std::vector<int>) +
                                     3 * sizeof(void*));
     return bytes;
@@ -247,6 +248,7 @@ Mesh Mesh::copyWithoutIndices() const
     copy.nextFaceId_ = nextFaceId_;
     copy.faceColors_ = faceColors_;
     copy.faceFinishes_ = faceFinishes_;
+    copy.smoothEdges_ = smoothEdges_;
     return copy;
 }
 
@@ -573,6 +575,37 @@ FaceFinish Mesh::faceFinish(int face) const
     if (face < 0 || face >= faceCount()) return FaceFinish::Plain;
     const auto it = faceFinishes_.find(faces_[face].id);
     return it == faceFinishes_.end() ? FaceFinish::Plain : it->second;
+}
+
+void Mesh::setEdgeSmooth(int halfEdge, bool smooth)
+{
+    const int id = edgeId(halfEdge);
+    if (id < 0) return;
+    if (smooth)
+        smoothEdges_[id] = true;
+    else
+        smoothEdges_.erase(id);
+}
+
+bool Mesh::isEdgeSmooth(int halfEdge) const
+{
+    const int id = edgeId(halfEdge);
+    return id >= 0 && smoothEdges_.find(id) != smoothEdges_.end();
+}
+
+bool Mesh::setEdgeSmoothBetween(int vertexA, int vertexB, bool smooth)
+{
+    if (vertexA < 0 || vertexB < 0 || vertexA >= vertexCount() || vertexB >= vertexCount() ||
+        vertexA == vertexB)
+        return false;
+
+    const auto key = std::minmax(vertexA, vertexB);
+    const auto it = edgeSlots_.find(std::make_pair(key.first, key.second));
+    if (it == edgeSlots_.end()) return false;
+    const int halfEdge = it->second[0] >= 0 ? it->second[0] : it->second[1];
+    if (halfEdge < 0) return false;
+    setEdgeSmooth(halfEdge, smooth);
+    return true;
 }
 
 void Mesh::bounds(Vec3& min, Vec3& max) const
@@ -4385,6 +4418,7 @@ void Mesh::clear()
     spatialHash_.clear();
     faceColors_.clear();
     faceFinishes_.clear();
+    smoothEdges_.clear();
     nextVertexId_ = 0;
     nextEdgeId_ = 0;
     nextFaceId_ = 0;

@@ -12,6 +12,7 @@
 
 #include "io/document_io.h"
 #include "io/export_mesh.h"
+#include "kernel/triangulate.h"
 #include "model/document.h"
 
 namespace {
@@ -528,6 +529,72 @@ void exportRoundTrips()
     }
 }
 
+/// A softened edge is written as the pair of vertices it runs between, because
+/// the edge ids are assigned as the faces are rebuilt on load.
+void softenedEdgeRoundTrips()
+{
+    const wb::Vec3 v[8] = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 1.0, 0.0}, {0.0, 1.0, 0.0},
+                           {0.0, 0.0, 1.0}, {1.0, 0.0, 1.0}, {1.0, 1.0, 1.0}, {0.0, 1.0, 1.0}};
+    wb::Document document;
+    document.addFace({v[0], v[3], v[2], v[1]});
+    document.addFace({v[4], v[5], v[6], v[7]});
+    document.addFace({v[0], v[1], v[5], v[4]});
+    document.addFace({v[1], v[2], v[6], v[5]});
+    document.addFace({v[2], v[3], v[7], v[6]});
+    document.addFace({v[3], v[0], v[4], v[7]});
+    document.clearHistory();
+
+    int edge = -1;
+    for (int h = 0; h < document.mesh().halfEdgeCount(); ++h) {
+        const wb::HalfEdge& half = document.mesh().halfEdges()[static_cast<std::size_t>(h)];
+        if (half.next < 0) continue;
+        const wb::Vec3 from = document.mesh().vertices()[static_cast<std::size_t>(half.origin)].position;
+        const wb::Vec3 to = document.mesh()
+                                .vertices()[static_cast<std::size_t>(
+                                    document.mesh().halfEdges()[static_cast<std::size_t>(half.next)]
+                                        .origin)]
+                                .position;
+        const bool wanted = near(from.x, 0.0) && near(from.y, 0.0) && near(from.z, 0.0) &&
+                            near(to.x, 1.0) && near(to.y, 0.0) && near(to.z, 0.0);
+        if (wanted) edge = h;
+    }
+    check(edge >= 0, "the box has the edge that will be softened");
+    if (edge < 0) return;
+
+    check(document.setEdgeSmoothing({edge}, true), "softening an edge is one edit");
+    check(document.mesh().isEdgeSmooth(edge), "the edge is softened before the save");
+
+    std::stringstream stream;
+    std::string error;
+    check(wb::saveDocument(document, stream, &error), "saving a softened edge: " + error);
+
+    wb::Document loaded;
+    check(wb::loadDocument(loaded, stream, &error), "loading a softened edge: " + error);
+
+    int loadedEdge = -1;
+    for (int h = 0; h < loaded.mesh().halfEdgeCount(); ++h) {
+        const wb::HalfEdge& half = loaded.mesh().halfEdges()[static_cast<std::size_t>(h)];
+        if (half.next < 0) continue;
+        const wb::Vec3 from = loaded.mesh().vertices()[static_cast<std::size_t>(half.origin)].position;
+        const wb::Vec3 to = loaded.mesh()
+                                .vertices()[static_cast<std::size_t>(
+                                    loaded.mesh().halfEdges()[static_cast<std::size_t>(half.next)]
+                                        .origin)]
+                                .position;
+        const bool wanted = near(from.x, 0.0) && near(from.y, 0.0) && near(from.z, 0.0) &&
+                            near(to.x, 1.0) && near(to.y, 0.0) && near(to.z, 0.0);
+        if (wanted) loadedEdge = h;
+    }
+    check(loadedEdge >= 0 && loaded.mesh().isEdgeSmooth(loadedEdge),
+          "the softened edge comes back softened");
+    check(loaded.mesh().smoothEdgeCount() == 1,
+          "no other edge gained the flag, got " +
+              std::to_string(loaded.mesh().smoothEdgeCount()));
+    check(wb::triangulate(loaded.mesh()).lineVertexCount() ==
+              wb::triangulate(document.mesh()).lineVertexCount(),
+          "the reloaded edge is still not drawn");
+}
+
 int main()
 {
     roundTrip();
@@ -539,6 +606,7 @@ int main()
     accentedPathRoundTrips();
     aFailedSaveKeepsTheOldFile();
     exportRoundTrips();
+    softenedEdgeRoundTrips();
 
     if (g_failures == 0) {
         std::printf("io_test: all checks passed\n");

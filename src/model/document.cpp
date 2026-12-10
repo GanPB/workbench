@@ -2256,6 +2256,30 @@ bool Document::setFaceColors(const std::vector<int>& faces, const Vec3& color)
     return true;
 }
 
+bool Document::setEdgeSmoothing(const std::vector<int>& edges, bool smooth)
+{
+    std::vector<int> ids;
+    for (int edge : edges) {
+        const int id = mesh_.edgeId(edge);
+        if (id >= 0 && std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
+    }
+    if (ids.empty()) return false;
+
+    const Snapshot before = snapshot();
+    bool changed = false;
+    for (int id : ids) {
+        const int halfEdge = mesh_.halfEdgeByEdgeId(id);
+        if (halfEdge < 0 || mesh_.isEdgeSmooth(halfEdge) == smooth) continue;
+        mesh_.setEdgeSmooth(halfEdge, smooth);
+        changed = true;
+    }
+    if (!changed) return false;
+
+    record(before);
+    touch();
+    return true;
+}
+
 bool Document::clearFaceColors(const std::vector<int>& faces)
 {
     std::vector<int> ids;

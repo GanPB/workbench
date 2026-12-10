@@ -23,8 +23,9 @@ namespace {
 // 6 adds the leader line's start as a second point on a text entry; 7 adds the
 // per-face finish, written as `facefinish <face> wood` (or brick/concrete);
 // 8 adds the brick and concrete surfaces; 9 names the wood species; 10 adds the
-// pattern finishes.
-constexpr int kFormatVersion = 10;
+// pattern finishes; 11 adds softened edges, written as `smooth <a> <b>` with the
+// two file vertex indices the edge runs between.
+constexpr int kFormatVersion = 11;
 
 /// The path handed in is UTF-8, which is what QString::toStdString() produces.
 /// Building the filesystem path from char8_t keeps that meaning on Windows too,
@@ -183,6 +184,20 @@ bool saveDocument(const Document& document, std::ostream& out, std::string* erro
         }
     }
 
+    // Softened edges are written as the pair of vertices they run between, not
+    // as edge ids: ids are assigned as the faces are rebuilt on load. A hard
+    // edge is absent, which is also how an older file reads.
+    for (int halfEdge = 0; halfEdge < mesh.halfEdgeCount(); ++halfEdge) {
+        const HalfEdge& half = mesh.halfEdges()[static_cast<std::size_t>(halfEdge)];
+        if (half.twin >= 0 &&
+            half.origin > mesh.halfEdges()[static_cast<std::size_t>(half.twin)].origin)
+            continue;
+        if (half.next < 0 || !mesh.isEdgeSmooth(halfEdge)) continue;
+        const int to = mesh.halfEdges()[static_cast<std::size_t>(half.next)].origin;
+        if (fileVertex[half.origin] < 0 || fileVertex[to] < 0) continue;
+        out << "smooth " << fileVertex[half.origin] << ' ' << fileVertex[to] << "\n";
+    }
+
     for (const Segment& edge : document.looseEdges())
         out << "edge " << edge.a.x << ' ' << edge.a.y << ' ' << edge.a.z << ' ' << edge.b.x << ' '
             << edge.b.y << ' ' << edge.b.z << "\n";
@@ -274,6 +289,7 @@ bool loadDocument(Document& document, std::istream& in, std::string* error)
     std::vector<PendingCollection> pendingCollections;
     std::vector<std::pair<int, Vec3>> pendingFaceColors;
     std::vector<std::pair<int, FaceFinish>> pendingFaceFinishes;
+    std::vector<std::pair<int, int>> pendingSmoothEdges;
 
     std::string line;
     int lineNumber = 1;
@@ -414,6 +430,13 @@ bool loadDocument(Document& document, std::istream& in, std::string* error)
                 pendingFaceFinishes.emplace_back(ordinal, FaceFinish::Plain);
             else
                 return bad("an unknown face finish.");
+        } else if (kind == "smooth") {
+            if (version < 11) return bad("a softened edge in an older file.");
+            int from = 0;
+            int to = 0;
+            if (!(stream >> from >> to) || !atEnd(stream)) return bad("malformed softened edge.");
+            if (from < 0 || to < 0) return bad("a softened edge refers to a missing vertex.");
+            pendingSmoothEdges.emplace_back(from, to);
         } else if (kind == "group" || kind == "component") {
             std::string ordinals;
             if (!(stream >> ordinals))
@@ -462,6 +485,16 @@ bool loadDocument(Document& document, std::istream& in, std::string* error)
         if (entry.first >= loaded.mesh().faceCount())
             return fail("A face finish refers to a face that does not exist.");
         loaded.setFaceFinishes({entry.first}, entry.second);
+    }
+
+    // Softened edges are applied once the faces exist: the vertices are already
+    // in file order, so the pair names the edge directly, and an edge the faces
+    // did not rebuild is a broken file rather than a flag to drop.
+    for (const auto& edge : pendingSmoothEdges) {
+        if (edge.first >= loaded.mesh().vertexCount() ||
+            edge.second >= loaded.mesh().vertexCount() ||
+            !loaded.mesh().setEdgeSmoothBetween(edge.first, edge.second, true))
+            return fail("A softened edge refers to an edge that does not exist.");
     }
 
     // Groups and components are attached after all faces exist, mapping file

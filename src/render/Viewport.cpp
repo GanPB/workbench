@@ -2424,9 +2424,11 @@ void Viewport::mousePressEvent(QMouseEvent* event)
         const wb::InferQuery query = inferQueryAt(event->position());
         if (tool_ == ToolKind::PushPull)
             pushPullTool_.setCreateNew(event->modifiers().testFlag(Qt::ControlModifier));
-        // Ctrl lets a move go under the grid.
-        if (tool_ == ToolKind::Move)
+        // Ctrl lets a move go under the grid; Alt leaves a copy behind.
+        if (tool_ == ToolKind::Move) {
             moveTool_.setAllowBelowGround(event->modifiers().testFlag(Qt::ControlModifier));
+            moveTool_.setCopyModifier(event->modifiers().testFlag(Qt::AltModifier));
+        }
         if (tool_ == ToolKind::Line)
             lineTool_.setDirectionLock(event->modifiers().testFlag(Qt::ShiftModifier));
         bool changed = false;
@@ -2573,8 +2575,16 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
     // handed over here.
     if (tool_ == ToolKind::PushPull)
         pushPullTool_.setCreateNew(event->modifiers().testFlag(Qt::ControlModifier));
-    if (tool_ == ToolKind::Move)
+    if (tool_ == ToolKind::Move) {
         moveTool_.setAllowBelowGround(event->modifiers().testFlag(Qt::ControlModifier));
+        // Alt turns the drag into copy-and-place. The prompt names the verb the
+        // next click would use, so it is refreshed when the modifier changes.
+        const bool copying = event->modifiers().testFlag(Qt::AltModifier);
+        if (copying != moveTool_.copying()) {
+            moveTool_.setCopyModifier(copying);
+            emitToolStatus();
+        }
+    }
     // Shift holds the line on the direction it was already following.
     if (tool_ == ToolKind::Line)
         lineTool_.setDirectionLock(event->modifiers().testFlag(Qt::ShiftModifier));
@@ -2956,15 +2966,6 @@ void Viewport::contextMenuEvent(QContextMenuEvent* event)
         pasteAction->setEnabled(!document_.clipboardEmpty());
         connect(pasteAction, &QAction::triggered, this, [this] { pasteClipboard(); });
 
-        if (!document_.selection().faces.empty()) {
-            QAction* copyMoveAction = menu.addAction(tr("Copy with Move"));
-            connect(copyMoveAction, &QAction::triggered, this, [this] {
-                setTool(ToolKind::Move);
-                moveTool_.setCopyMode(true);
-                emitToolStatus();
-            });
-        }
-
         QAction* deleteAction = menu.addAction(tr("Delete"));
         connect(deleteAction, &QAction::triggered, this, [this] {
             deleteSelection();
@@ -2972,6 +2973,23 @@ void Viewport::contextMenuEvent(QContextMenuEvent* event)
 
         QAction* moveAction = menu.addAction(tr("Move"));
         connect(moveAction, &QAction::triggered, this, [this] { setTool(ToolKind::Move); });
+
+        if (kind == wb::SelectionKind::Edge) {
+            // Soften: the edge stops being drawn and the shading is averaged
+            // across it, so the facets of a curve read as one surface. Harden
+            // puts the line and the flat shading back. Both act on the whole
+            // edge selection as one undo step.
+            QAction* softenAction = menu.addAction(tr("Soften Edges"));
+            connect(softenAction, &QAction::triggered, this, [this] {
+                if (document_.setEdgeSmoothing(document_.selection().edges, true))
+                    rebuildModel();
+            });
+            QAction* hardenAction = menu.addAction(tr("Harden Edges"));
+            connect(hardenAction, &QAction::triggered, this, [this] {
+                if (document_.setEdgeSmoothing(document_.selection().edges, false))
+                    rebuildModel();
+            });
+        }
 
         if (kind == wb::SelectionKind::Face) {
             QAction* pushPullAction = menu.addAction(tr("Push/Pull"));
@@ -3233,6 +3251,15 @@ void Viewport::wheelEvent(QWheelEvent* event)
 
 void Viewport::keyPressEvent(QKeyEvent* event)
 {
+    // Alt is read on the move itself, but pressing it without moving the mouse
+    // still has to change the prompt's verb from Move to Copy.
+    if (tool_ == ToolKind::Move && event->key() == Qt::Key_Alt) {
+        moveTool_.setCopyModifier(true);
+        emitToolStatus();
+        event->accept();
+        return;
+    }
+
     // Arrow keys constrain the next point to a world axis: right = red (X),
     // left = green (Y), up = blue (Z). Pressing the same arrow again, Down,
     // Esc or a tool change releases it. Latched rather than held, so a typed
@@ -3319,6 +3346,13 @@ void Viewport::keyPressEvent(QKeyEvent* event)
 
 void Viewport::keyReleaseEvent(QKeyEvent* event)
 {
+    if (tool_ == ToolKind::Move && event->key() == Qt::Key_Alt) {
+        moveTool_.setCopyModifier(false);
+        emitToolStatus();
+        event->accept();
+        return;
+    }
+
     if (tool_ == ToolKind::Line && event->key() == Qt::Key_Shift) {
         lineTool_.setDirectionLock(false);
         refreshHoverAtCursor();

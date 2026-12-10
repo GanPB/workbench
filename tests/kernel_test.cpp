@@ -890,6 +890,123 @@ void testStepLandingOnTheEdgeOfAnotherPart()
     checkValid(mesh, "after a step landing on another part's edge");
 }
 
+/// Soften: an edge stops being drawn and the two faces it joins average their
+/// normals at the vertices it runs between, so a curve's facets shade as one
+/// surface. The flag lives on the edge's stable id, which is what lets it
+/// survive an edit that rebuilds the half-edges.
+void testSoftenedEdgesShadeAsOneSurface()
+{
+    wb::Mesh mesh = wb::makeBox(wb::Vec3(0.0), wb::Vec3(1.0, 1.0, 1.0));
+    std::string error;
+    checkValid(mesh, "before an edge is softened");
+    const double volume = volumeOf(wb::triangulate(mesh));
+
+    // A corner of the box: two perpendicular faces meeting along one edge.
+    int cornerEdge = -1;
+    for (int h = 0; h < mesh.halfEdgeCount(); ++h) {
+        const wb::HalfEdge& half = mesh.halfEdges()[static_cast<std::size_t>(h)];
+        if (half.twin < 0) continue;
+        const wb::Vec3 a = mesh.faceNormal(half.face);
+        const wb::Vec3 b = mesh.faceNormal(mesh.halfEdges()[static_cast<std::size_t>(half.twin)].face);
+        if (std::abs(glm::dot(a, b)) < 0.1) {
+            cornerEdge = h;
+            break;
+        }
+    }
+    check(cornerEdge >= 0, "the box has an edge between two perpendicular faces");
+    if (cornerEdge < 0) return;
+
+    const int from = mesh.halfEdges()[static_cast<std::size_t>(cornerEdge)].origin;
+    const int to = mesh.halfEdges()[static_cast<std::size_t>(
+                       mesh.halfEdges()[static_cast<std::size_t>(cornerEdge)].next)]
+                       .origin;
+    const int linesBefore = wb::triangulate(mesh).lineVertexCount();
+
+    mesh.setEdgeSmooth(cornerEdge, true);
+    check(mesh.isEdgeSmooth(cornerEdge), "the edge is softened");
+    check(mesh.isEdgeSmooth(mesh.halfEdges()[static_cast<std::size_t>(cornerEdge)].twin),
+          "both half-edges of the edge agree");
+    check(mesh.smoothEdgeCount() == 1, "one edge carries the flag, got " +
+                                          std::to_string(mesh.smoothEdgeCount()));
+    checkValid(mesh, "after softening an edge");
+
+    const wb::RenderMesh shaded = wb::triangulate(mesh);
+    check(near(volumeOf(shaded), volume, 1e-12), "softening moves no geometry");
+    check(shaded.lineVertexCount() == linesBefore - 2,
+          "a softened edge is not drawn, got " + std::to_string(shaded.lineVertexCount()));
+
+    // No face shades from its own normal at the ends of that edge any more: the
+    // averaged normal leans between the two faces.
+    bool averaged = false;
+    for (int triangle = 0; triangle < shaded.triangleCount(); ++triangle) {
+        const int face = shaded.triangleFaces[static_cast<std::size_t>(triangle)];
+        const wb::Vec3 normal = mesh.faceNormal(face);
+        for (int corner = 0; corner < 3; ++corner) {
+            const std::size_t base =
+                static_cast<std::size_t>(triangle) * 9 + static_cast<std::size_t>(corner) * 3;
+            const wb::Vec3 shading(shaded.triangleNormals[base],
+                                   shaded.triangleNormals[base + 1],
+                                   shaded.triangleNormals[base + 2]);
+            if (glm::dot(normal, shading) < 0.99) averaged = true;
+        }
+    }
+    check(averaged, "the shading is averaged across the softened edge");
+
+    // Splitting another edge rebuilds the faces and half-edges; the softened
+    // edge still runs between the same two vertices, so it keeps its id and its
+    // flag.
+    int otherEdge = -1;
+    for (int h = 0; h < mesh.halfEdgeCount(); ++h) {
+        const wb::HalfEdge& half = mesh.halfEdges()[static_cast<std::size_t>(h)];
+        if (half.twin < 0 || h == cornerEdge) continue;
+        otherEdge = h;
+        break;
+    }
+    check(otherEdge >= 0, "there is another edge to split");
+    if (otherEdge >= 0) {
+        const wb::HalfEdge& half = mesh.halfEdges()[static_cast<std::size_t>(otherEdge)];
+        const wb::Vec3 middle =
+            0.5 * (mesh.vertices()[static_cast<std::size_t>(half.origin)].position +
+                   mesh.vertices()[static_cast<std::size_t>(
+                       mesh.halfEdges()[static_cast<std::size_t>(half.next)].origin)]
+                       .position);
+        check(mesh.splitEdge(otherEdge, middle) >= 0, "the other edge is split");
+        checkValid(mesh, "after a rebuild");
+
+        bool kept = false;
+        for (int h = 0; h < mesh.halfEdgeCount(); ++h) {
+            const wb::HalfEdge& edge = mesh.halfEdges()[static_cast<std::size_t>(h)];
+            if (edge.next < 0) continue;
+            const int far = mesh.halfEdges()[static_cast<std::size_t>(edge.next)].origin;
+            const bool sameEdge = (edge.origin == from && far == to) ||
+                                  (edge.origin == to && far == from);
+            if (sameEdge && mesh.isEdgeSmooth(h)) kept = true;
+        }
+        check(kept, "the flag survives an edit that rebuilds the half-edges");
+    }
+
+    // Harden puts the line and the flat shading back. The split above added an
+    // edge, so the count is taken now rather than from before it.
+    const int linesAfterSplit = wb::triangulate(mesh).lineVertexCount();
+    check(mesh.setEdgeSmoothBetween(from, to, false), "the edge is found to harden again");
+    bool stillSmooth = false;
+    for (int h = 0; h < mesh.halfEdgeCount(); ++h) {
+        const wb::HalfEdge& edge = mesh.halfEdges()[static_cast<std::size_t>(h)];
+        if (edge.next < 0) continue;
+        const int far = mesh.halfEdges()[static_cast<std::size_t>(edge.next)].origin;
+        const bool sameEdge = (edge.origin == from && far == to) ||
+                              (edge.origin == to && far == from);
+        if (sameEdge && mesh.isEdgeSmooth(h)) stillSmooth = true;
+    }
+    check(!stillSmooth, "the edge is hard again");
+    check(mesh.smoothEdgeCount() == 0, "no edge carries the flag, got " +
+                                           std::to_string(mesh.smoothEdgeCount()));
+    check(wb::triangulate(mesh).lineVertexCount() == linesAfterSplit + 2,
+          "the line is drawn again, got " +
+              std::to_string(wb::triangulate(mesh).lineVertexCount()) + " against " +
+              std::to_string(linesAfterSplit));
+}
+
 void testMovingFacesFreely()
 {
     // Move is push/pull without the normal: the same vertices travel, the
@@ -2044,6 +2161,7 @@ int main()
     testExtrudeChainStandsVolumesApart();
     testPushLandingOnAFaceLeavesOneFace();
     testStepLandingOnTheEdgeOfAnotherPart();
+    testSoftenedEdgesShadeAsOneSurface();
     testMovingFacesFreely();
     testSplittingAFaceWithAnInnerLoop();
     testFilletingEdges();

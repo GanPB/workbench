@@ -97,7 +97,6 @@ const Entry kSpanish[] = {
     {"&Copy", "&Copiar", nullptr},
     {"&Paste", "&Pegar", nullptr},
     {"Paste", "Pegar", nullptr},
-    {"Copy with Move", "Copiar con Mover", nullptr},
     {"Copy the selected faces so they can be pasted.",
      "Copiar las caras seleccionadas para poder pegarlas.", nullptr},
     {"Paste the copied faces as a new, selected copy.",
@@ -594,26 +593,31 @@ const Entry kSpanish[] = {
      "Copiar %1 libremente, incluso bajo el suelo - haz clic en el punto de destino o escribe "
      "una distancia",
      nullptr},
-    {"Move %1 freely, below the ground included - click the target point, or type a distance",
-     "Mover %1 libremente, incluso bajo el suelo - haz clic en el punto de destino o escribe "
-     "una distancia",
+    {"Move %1 freely, below the ground included - click the target point, or type a distance, "
+     "or hold Alt to copy",
+     "Mover %1 libremente, incluso bajo el suelo - haz clic en el punto de destino, escribe "
+     "una distancia o mantén Alt para copiar",
      nullptr},
     {"Copy %1 down - click to drop it, type a distance, or hold Ctrl to go below the ground",
      "Copiar %1 hacia abajo - haz clic para dejarlo, escribe una distancia o mantén Ctrl "
      "para bajar del suelo",
      nullptr},
-    {"Move %1 down - click to drop it, type a distance, or hold Ctrl to go below the ground",
-     "Mover %1 hacia abajo - haz clic para dejarlo, escribe una distancia o mantén Ctrl "
-     "para bajar del suelo",
+    {"Move %1 down - click to drop it, type a distance, hold Alt to copy, or hold Ctrl to go "
+     "below the ground",
+     "Mover %1 hacia abajo - haz clic para dejarlo, escribe una distancia, mantén Alt para "
+     "copiar o mantén Ctrl para bajar del suelo",
      nullptr},
     {"Copy %1 - click the target point, type a distance, or hold Ctrl to go below the ground",
      "Copiar %1 - haz clic en el punto de destino, escribe una distancia o mantén Ctrl para "
      "bajar del suelo",
      nullptr},
-    {"Move %1 - click the target point, type a distance, or hold Ctrl to go below the ground",
-     "Mover %1 - haz clic en el punto de destino, escribe una distancia o mantén Ctrl para "
-     "bajar del suelo",
+    {"Move %1 - click the target point, type a distance, hold Alt to copy, or hold Ctrl to go "
+     "below the ground",
+     "Mover %1 - haz clic en el punto de destino, escribe una distancia, mantén Alt para "
+     "copiar o mantén Ctrl para bajar del suelo",
      nullptr},
+    {"Soften Edges", "Suavizar aristas", nullptr},
+    {"Harden Edges", "Endurecer aristas", nullptr},
     {"Eraser: click or drag across geometry to remove it",
      "Borrador: haz clic o arrastra sobre la geometría para quitarla", nullptr},
     {"%1: radius %2 - type a new radius to resize the last one",

@@ -183,6 +183,20 @@ public:
     void setFaceFinish(int face, FaceFinish finish);
     FaceFinish faceFinish(int face) const;
 
+    /// Soften/smooth. A softened edge is not drawn and the shading is averaged
+    /// across it, so the facets of a curve read as one surface rather than as
+    /// many separate planes. The flag is kept on the edge's stable id, which is
+    /// what lets it survive the rebuilds an edit makes; an edge that is split
+    /// loses it, because the two halves are new edges.
+    void setEdgeSmooth(int halfEdge, bool smooth);
+    bool isEdgeSmooth(int halfEdge) const;
+    /// The same, for the edge running between two vertices: the file reader
+    /// knows the pair and not the half-edge. False when no such edge exists.
+    bool setEdgeSmoothBetween(int vertexA, int vertexB, bool smooth);
+    /// How many edges carry the flag, so a caller can skip the smoothing pass
+    /// when no face asks for it.
+    std::size_t smoothEdgeCount() const { return smoothEdges_.size(); }
+
     /// Inserts a vertex on the edge starting at `halfEdge`, at the point on that
     /// segment closest to `position`. The vertex is inserted into both adjacent
     /// face loops, so no T-junction is left behind. Returns the vertex index
@@ -499,6 +513,8 @@ private:
     std::unordered_map<int, Vec3> faceColors_;
     /// The same, for the finish. Plain faces are absent rather than stored.
     std::unordered_map<int, FaceFinish> faceFinishes_;
+    /// Softened edges, by stable edge id. Hard edges are absent.
+    std::unordered_map<int, bool> smoothEdges_;
 };
 
 }  // namespace wb

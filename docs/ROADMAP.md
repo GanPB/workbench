@@ -200,34 +200,27 @@ and an unchanged model; the existing landing cases must keep passing; `perf_test
 
 ---
 
-## 15. Soften and smooth edges — P1
+## 15. The rest of soften: curves born soft — P2
 
-**Why.** Every edge between two faces is drawn as a line and every face is shaded from its own
-normal, so a curve is a faceted polygon: a 24-segment circle shows 24 seams and 24 steps in the
-shading. Curves are polylines by design (`PROJECT_GUIDE` rule 5), so the facets are real geometry;
-what is missing is a way to say "these facets are one surface", after which the seams are hidden and
-the shading runs across them. This is SketchUp's soften/smooth, and it is the feature that makes
-drawn curves look drawn rather than chopped.
+**Why.** The base landed in session 251: `Mesh` carries a softened-edge flag on the edge's stable
+id, `triangulate` skips those edges and averages the shading across them, the file format is version
+11 (`smooth <a> <b>`, hard edges absent), and the context menu softens and hardens a selection as
+one undo step. What is still missing is the case the feature exists for: a circle is 24 straight
+segments, so drawing one and then softening 24 edges by hand is not how the tool should carry it.
 
-**What.** A per-edge flag. A softened edge is not drawn, and the normals of the vertices it joins are
-averaged when the vertex buffer is packed, so the light does not step there. The cost is not the
-drawing: the flag has to survive a topology rebuild, and `rebuildFromLoops` makes new half-edges on
-every edit, so the flag has to be keyed to the edge as a vertex pair (or carried through the rebuild
-explicitly) rather than kept on a half-edge. It also needs a command to set and clear it on the
-selected edges (undoable, like every other mutation), a threshold so that softening a box does not
-round its 90° corners into mush, a context-menu entry and a key for it, and a save-format field that
-defaults to "hard" so existing files reload with the shape they were drawn with. Once the flag
-exists, circles and arcs can be created with their segments already softened, which is the case the
-feature is for.
+**What.** A circle, arc or polygon should be created with the edges between its own segments already
+softened — not the edges that join it to a face it was drawn on, which have to stay hard. Nothing in
+the kernel changes: the loops the curve tools build are already known, so the step is to soften the
+edges between consecutive points of that loop as part of the same undo step that creates it. A
+follow-up worth considering at the same time is a threshold (SketchUp softens coplanar seams
+without being asked), but the explicit per-edge flag has to stay the primitive.
 
-**Where.** `src/kernel/mesh.h`/`.cpp` (edge records, the flag, the rebuild), `src/model/document.cpp`
-(command and edge selection), `src/render/MeshRenderer.cpp` (normal packing), `src/render/Viewport.cpp`
-(edge pass and the menu), `src/io/document_io.cpp`, `src/ui/SpanishText.cpp`, `docs/USER_GUIDE.md`.
+**Where.** `src/tools/tools.cpp` (`CircleTool`, `ArcTool`, `PolygonTool`), `src/model/document.cpp`
+(the creation commands take the new edges back), `docs/USER_GUIDE.md`.
 
-**Verify.** A kernel test that softening an edge leaves the triangles, the volume and `validate()`
-untouched and that the flag survives an edit that rebuilds the half-edges; `io_test` for the round
-trip and for an old file loading hard; `screenshot_check` on a cylinder for a shading gradient with no
-seam, which is the visual the feature exists for.
+**Verify.** A tools test that a drawn circle comes back with every segment edge softened and no edge
+to the face beneath it softened; `screenshot_check` on a softened circle, which is the gradient the
+whole item is for.
 
 ---
 

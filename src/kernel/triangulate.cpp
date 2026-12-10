@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <numeric>
+#include <unordered_map>
 
 namespace wb {
 namespace {
@@ -429,6 +431,70 @@ RenderMesh triangulate(const Mesh& mesh)
     bool anyFinish = false;
     const std::vector<FinishSpace> spaces = finishSpaces(mesh, &anyFinish);
 
+    // A softened edge makes its two faces one surface: at the vertices it runs
+    // between they share a normal instead of each shading from its own, so the
+    // light does not step where the line is gone. Faces are grouped per vertex,
+    // and a corner that belongs to no softened edge keeps its face's normal.
+    const long long cornerStride = static_cast<long long>(mesh.faceCount()) + 1;
+    const auto cornerKey = [cornerStride](int vertex, int face) {
+        return static_cast<long long>(vertex) * cornerStride + face;
+    };
+    std::unordered_map<long long, Vec3> cornerNormals;
+    if (mesh.smoothEdgeCount() > 0 && mesh.faceCount() > 0) {
+        std::unordered_map<long long, int> indexOf;
+        std::vector<long long> keyOf;
+        std::vector<int> parentOf;
+        const auto nodeFor = [&](int vertex, int face) {
+            const long long key = cornerKey(vertex, face);
+            const auto found = indexOf.find(key);
+            if (found != indexOf.end()) return found->second;
+            const int node = static_cast<int>(parentOf.size());
+            indexOf.emplace(key, node);
+            keyOf.push_back(key);
+            parentOf.push_back(node);
+            return node;
+        };
+        const auto rootOf = [&](int start) {
+            int node = start;
+            while (parentOf[static_cast<std::size_t>(node)] != node) {
+                const int up = parentOf[static_cast<std::size_t>(node)];
+                parentOf[static_cast<std::size_t>(node)] =
+                    parentOf[static_cast<std::size_t>(up)];
+                node = parentOf[static_cast<std::size_t>(node)];
+            }
+            return node;
+        };
+        const auto join = [&](int a, int b) {
+            const int rootA = rootOf(a);
+            const int rootB = rootOf(b);
+            if (rootA != rootB) parentOf[static_cast<std::size_t>(rootA)] = rootB;
+        };
+
+        for (int h = 0; h < mesh.halfEdgeCount(); ++h) {
+            const HalfEdge& half = mesh.halfEdges()[static_cast<std::size_t>(h)];
+            if (half.twin < 0 || half.face < 0 || half.next < 0) continue;
+            if (!mesh.isEdgeSmooth(h)) continue;
+            const int across = mesh.halfEdges()[static_cast<std::size_t>(half.twin)].face;
+            if (across < 0 || across == half.face) continue;
+            const int far = mesh.halfEdges()[static_cast<std::size_t>(half.next)].origin;
+            join(nodeFor(half.origin, half.face), nodeFor(half.origin, across));
+            join(nodeFor(far, half.face), nodeFor(far, across));
+        }
+
+        std::unordered_map<int, Vec3> sums;
+        for (std::size_t i = 0; i < keyOf.size(); ++i) {
+            const int face = static_cast<int>(keyOf[i] % cornerStride);
+            sums[rootOf(static_cast<int>(i))] += mesh.faceNormal(face);
+        }
+        for (std::size_t i = 0; i < keyOf.size(); ++i) {
+            const int root = rootOf(static_cast<int>(i));
+            const int face = static_cast<int>(keyOf[i] % cornerStride);
+            const Vec3 sum = sums[root];
+            cornerNormals[keyOf[i]] =
+                glm::length(sum) > 1e-12 ? glm::normalize(sum) : mesh.faceNormal(face);
+        }
+    }
+
     for (int face = 0; face < mesh.faceCount(); ++face) {
         const std::vector<std::vector<int>> loops = mesh.faceLoops(face);
         if (loops.empty() || loops.front().size() < 3) continue;
@@ -469,6 +535,12 @@ RenderMesh triangulate(const Mesh& mesh)
                                           : flat.front();
         if (polygon.size() < 3) continue;
 
+        // Smoothing is read off the face's own corners, which only the unbridged
+        // polygon keeps: a face with openings is bridged for the clipper and its
+        // corner order no longer matches the loop, so it stays flat.
+        const bool shadesCorners = flat.size() == 1 && !cornerNormals.empty();
+        const std::vector<int>& cornerVertex = loops.front();
+
         for (const std::array<int, 3>& triangle : earClip(polygon)) {
             out.triangleFaces.push_back(face);
             for (int corner : triangle) {
@@ -477,9 +549,15 @@ RenderMesh triangulate(const Mesh& mesh)
                 out.trianglePositions.push_back(position.x);
                 out.trianglePositions.push_back(position.y);
                 out.trianglePositions.push_back(position.z);
-                out.triangleNormals.push_back(static_cast<float>(normal.x));
-                out.triangleNormals.push_back(static_cast<float>(normal.y));
-                out.triangleNormals.push_back(static_cast<float>(normal.z));
+                Vec3 shade = normal;
+                if (shadesCorners) {
+                    const auto found = cornerNormals.find(
+                        cornerKey(cornerVertex[static_cast<std::size_t>(corner)], face));
+                    if (found != cornerNormals.end()) shade = found->second;
+                }
+                out.triangleNormals.push_back(static_cast<float>(shade.x));
+                out.triangleNormals.push_back(static_cast<float>(shade.y));
+                out.triangleNormals.push_back(static_cast<float>(shade.z));
                 out.triangleColors.push_back(static_cast<float>(color.x));
                 out.triangleColors.push_back(static_cast<float>(color.y));
                 out.triangleColors.push_back(static_cast<float>(color.z));
@@ -501,12 +579,14 @@ RenderMesh triangulate(const Mesh& mesh)
         }
     }
 
-    // One line per undirected edge.
+    // One line per undirected edge. A softened edge is not drawn: the point of
+    // the flag is that the surface reads as one piece there.
     for (int h = 0; h < mesh.halfEdgeCount(); ++h) {
         const HalfEdge& edge = mesh.halfEdges()[h];
         if (edge.twin >= 0 && edge.origin > mesh.halfEdges()[edge.twin].origin) continue;
         const int next = edge.next;
         if (next < 0) continue;
+        if (mesh.isEdgeSmooth(h)) continue;
 
         const Vec3& from = mesh.vertices()[edge.origin].position;
         const Vec3& to = mesh.vertices()[mesh.halfEdges()[next].origin].position;

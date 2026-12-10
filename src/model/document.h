@@ -180,6 +180,13 @@ public:
     /// one piece however they were selected. `FaceFinish::Plain` clears it.
     bool setFaceFinishes(const std::vector<int>& faces, FaceFinish finish);
 
+    /// Soften or harden mesh edges as one undo step. `edges` are half-edge
+    /// indices, the ones a selection holds. A softened edge stops being drawn
+    /// and the shading is averaged across it, which is what lets a drawn curve
+    /// read as one surface; the flag lives on the edge's stable id, so it
+    /// survives later edits that rebuild the topology.
+    bool setEdgeSmoothing(const std::vector<int>& edges, bool smooth);
+
     /// Applies one material to the given faces as a single undo step: the paint
     /// tool's fill, and what a click on a palette swatch does to the selection.
     /// A colour clears any finish and a finish clears any colour, so a face shows

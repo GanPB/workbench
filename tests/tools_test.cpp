@@ -1628,6 +1628,50 @@ void selectionPicksEdgesAndVertices()
     checkValid(document, "after moving a vertex");
 }
 
+/// Alt during a move leaves the source where it was and moves a duplicate: the
+/// duplicate-then-place gesture, on a key instead of a context entry.
+void altCopiesWhileMoving()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                      wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)});
+
+    wb::MoveTool move(document);
+    move.activate();
+    move.setSelection({0});
+    check(!move.copying(), "a move does not copy before the key is held");
+    check(!move.click(queryAt(camera, document, wb::Vec3(1.0, 1.0, 0.0))),
+          "the first click only sets a base point");
+
+    move.setCopyModifier(true);
+    check(move.copying(), "holding Alt turns the gesture into a copy");
+    check(std::string(move.prompt(wb::Unit::Millimeter).text).rfind("Copy", 0) == 0,
+          "the prompt names the copy, got " +
+              std::string(move.prompt(wb::Unit::Millimeter).text));
+    move.hover(queryAt(camera, document, wb::Vec3(2.0, 1.0, 0.0)));
+    move.setCopyModifier(false);
+    check(!move.copying(), "letting Alt go goes back to a move");
+
+    move.setCopyModifier(true);
+    check(move.click(queryAt(camera, document, wb::Vec3(2.0, 1.0, 0.0))),
+          "the second click places the copy");
+    check(document.mesh().faceCount() == 2,
+          "the source is left in place, got " +
+              std::to_string(document.mesh().faceCount()));
+
+    bool sourceKept = false;
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        if (near(document.mesh().faceCenter(face).x, 1.0, 1e-9) &&
+            near(document.mesh().faceCenter(face).y, 1.0, 1e-9))
+            sourceKept = true;
+    }
+    check(sourceKept, "the original face is still where it was");
+    checkValid(document, "after a copying move");
+    check(document.undo(), "a copying move is one undo step");
+    check(document.mesh().faceCount() == 1, "undo takes the copy away");
+}
+
 /// Move: base point, then target point or typed distance, on the selection.
 void moveTranslatesFaces()
 {
@@ -7044,6 +7088,7 @@ int main()
     boxSelectTakesWhatItTouches();
     selectionPicksEdgesAndVertices();
     moveTranslatesFaces();
+    altCopiesWhileMoving();
     moveFollowsThePointerInHeight();
     moveIsNotCapturedByAWorldAxis();
     moveWorksInALevelView();
