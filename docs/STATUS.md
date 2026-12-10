@@ -2,6 +2,38 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 260 — centre snapping, and cards that follow their tool
+
+**Asked:** the dado should detect when it is in the middle of a face (and most presets would
+benefit), and selecting a tool that has a window should always switch to that window.
+
+**Centre snap.** For the position-sensitive presets (groove, dado, dovetail), the hovered point
+jumps to `Mesh::faceCenter` when it is within 5% of the face's smaller span, capped at 5 mm and
+floored at 0.5 mm. The prompt gains ` - centred on the face`, so the reading says the placement is
+locked to the middle. Rabbet and half lap deliberately do not snap: they span the whole edge, so a
+position along it means nothing.
+
+**Tool cards.** `MainWindow::activateTool` now opens the card a tool owns: Joint opens Joints, Paint
+opens Materials. It runs on every activation, not only a change of tool, so minimizing a card while
+its tool is active and clicking the tool again brings it back. The cards remain mutually exclusive,
+and closing one does not change the active tool.
+
+**Where.** `src/tools/tools.{h,cpp}` (`centered`, `centreSnapRadius`, prompt suffix),
+`src/ui/MainWindow.cpp` (`activateTool`), `src/ui/SpanishText.cpp`, `docs/USER_GUIDE.md`,
+`tests/tools_test.cpp` (the dado block) and `tests/ui_test.cpp` (action cards).
+
+**Limits:** the snap is to the face's centre, not the solid's volume centre, and it uses a
+model-space zone rather than screen pixels, so it feels the same at every zoom but is not a
+click-distance snap. A concave face's centroid can lie outside the face; the footprint check then
+refuses the cut. Select does not open Properties: Properties is a selection readout, not a window
+owned by a tool. The feature was not clicked by hand; the actions are triggered in `ui_test`.
+
+**Verified:** build clean; `ctest` **11/11**. `tools_test` hovers 2.5 mm off a 100 mm-wide face's
+centre, checks `centered()` and the preview straddling 94–106 mm, then 50 mm away and checks it does
+not snap, and still cuts the dado. `ui_test` triggers Joint, closes its card, triggers Joint again
+and checks it reopens, then triggers Paint and checks Materials replaces it and the Joint card
+closes.
+
 ## Session 259 — a joints card, and a dovetail socket
 
 **Asked:** what about the dovetail, and should every joint thing live in one window now that the

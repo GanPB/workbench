@@ -777,6 +777,7 @@ const Entry kSpanish[] = {
      nullptr},
     {"Joint takes a width, or width,depth.",
      "Unión usa una anchura, o anchura,profundidad.", nullptr},
+    {" - centred on the face", " - centrado en la cara", nullptr},
     {"Joint: refused - the cut would pass through the board and leave no floor",
      "Unión: rechazada - el corte atravesaría el tablero y no dejaría fondo", nullptr},
     {"Joint: refused - a face with an opening cannot carry this joint",

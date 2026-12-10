@@ -683,6 +683,9 @@ public:
     double depth() const { return depth_; }
     bool hasFace() const { return face_ >= 0; }
     int face() const { return face_; }
+    /// True when the placement snapped to the middle of the face, which is what
+    /// a dado or groove usually wants.
+    bool centered() const { return centered_; }
 
     void hover(const InferQuery& query);
     /// Cuts the joint at the hovered point. True when the model changed.
@@ -715,6 +718,7 @@ private:
     PushPullRefusal refusal_ = PushPullRefusal::None;
     /// The footprint itself did not fit, rather than the kernel refusing it.
     bool tooBig_ = false;
+    bool centered_ = false;
     std::vector<Vec3> preview_;
 };
 

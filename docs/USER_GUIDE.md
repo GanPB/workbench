@@ -551,7 +551,7 @@ joint its direction and its open side, the point under the cursor sets where alo
 and the footprint is previewed before anything changes. Click to cut; the whole thing is one undo
 step.
 
-Four presets cycle with **[** and **]**:
+Five presets cycle with **[** and **]**:
 
 | Preset | Shape | Default |
 |---|---|---|
@@ -565,6 +565,15 @@ The **Joints** card in the right rail lists the same presets with their width an
 project's units. Choosing one there arms the Joint tool, so the presets can be found without knowing
 the bracket keys. The dovetail is a stopped socket with a floor: a socket that runs right through
 the board is refused until the kernel can cut through a solid's far side.
+
+Near the middle of a face the placement snaps to the face's **centre** — within 5% of the face's
+smaller span, capped at 5 mm and floored at 0.5 mm — so a dado or groove can be centred without
+measuring. The status line says `centred on the face` while it holds; move off the zone to place a
+joint anywhere else. The edge-flush joints (rabbet and half lap) do not use the centre, because
+they span the whole edge.
+
+Choosing the Joint tool opens the Joints card; choosing Paint opens Materials. Closing a card while
+the tool is active does not change the tool, and choosing the tool again brings its card back.
 
 Type `width,depth` (for example `12,8` in millimetres) while hovering to replace the preset's
 dimensions; one number changes the width and keeps the depth, and **Enter** cuts at the hovered

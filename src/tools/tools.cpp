@@ -4877,6 +4877,48 @@ namespace {
 // stop and keeps the groove from running out of the board.
 constexpr double kJointEndMargin = 0.010;
 
+/// How near the middle of a face a joint placement has to be to snap there:
+/// five percent of the face's smaller span, capped so a large board does not
+/// grab the pointer from across the face, and floored so a small end face still
+/// has a usable target.
+double centreSnapRadius(const Mesh& mesh, int face)
+{
+    const std::vector<int> loop = mesh.faceLoop(face);
+    if (loop.size() < 3) return 0.0;
+
+    const Vec3 normal = mesh.faceNormal(face);
+    const Vec3 origin = mesh.vertices()[loop.front()].position;
+    Vec3 u = mesh.vertices()[loop[1]].position - origin;
+    const double length = glm::length(u);
+    if (length <= kGeometryEpsilon) return 0.0;
+    u /= length;
+    const Vec3 v = glm::normalize(glm::cross(normal, u));
+
+    double minU = 0.0;
+    double maxU = 0.0;
+    double minV = 0.0;
+    double maxV = 0.0;
+    bool first = true;
+    for (int vertex : loop) {
+        const Vec3 d = mesh.vertices()[vertex].position - origin;
+        const double a = glm::dot(d, u);
+        const double b = glm::dot(d, v);
+        if (first) {
+            minU = maxU = a;
+            minV = maxV = b;
+            first = false;
+        } else {
+            minU = std::min(minU, a);
+            maxU = std::max(maxU, a);
+            minV = std::min(minV, b);
+            maxV = std::max(maxV, b);
+        }
+    }
+
+    const double smaller = std::min(maxU - minU, maxV - minV);
+    return std::clamp(smaller * 0.05, 0.0005, 0.005);
+}
+
 /// The kernel's refusals, in the Joint tool's own voice: a joint that cannot
 /// be cut is not a failed push/pull, even though it uses the same kernel path.
 const char* jointRefusalText(PushPullRefusal refusal)
@@ -4912,6 +4954,7 @@ void JointTool::activate()
     snap_ = SnapHit{};
     refusal_ = PushPullRefusal::None;
     tooBig_ = false;
+    centered_ = false;
     preview_.clear();
 }
 
@@ -4924,6 +4967,7 @@ void JointTool::setPreset(JointPreset preset)
     depth_ = jointDefaultDepth(preset);
     refusal_ = PushPullRefusal::None;
     tooBig_ = false;
+    centered_ = false;
     updatePreview();
 }
 
@@ -4949,6 +4993,7 @@ void JointTool::hover(const InferQuery& query)
     refusal_ = PushPullRefusal::None;
     tooBig_ = false;
 
+    centered_ = false;
     if (face_ >= 0) {
         const Vec3 normal = query.mesh->faceNormal(face_);
         const Vec3 planePoint = query.mesh->vertices()[query.mesh->faceLoop(face_).front()].position;
@@ -4956,6 +5001,20 @@ void JointTool::hover(const InferQuery& query)
         // A snap can come from geometry off this face; the footprint is built
         // in the face's plane, so the point is pulled onto it.
         point_ -= normal * glm::dot(point_ - planePoint, normal);
+
+        // Dado, groove and dovetail are placed by where along the face they
+        // sit, so the middle is a useful stop. The edge-flush joints span the
+        // whole edge and gain nothing from it.
+        if (preset_ == JointPreset::Groove || preset_ == JointPreset::Dado ||
+            preset_ == JointPreset::Dovetail) {
+            const Vec3 centre = query.mesh->faceCenter(face_);
+            Vec3 toCentre = centre - point_;
+            toCentre -= normal * glm::dot(toCentre, normal);
+            if (glm::length(toCentre) <= centreSnapRadius(*query.mesh, face_)) {
+                point_ = centre;
+                centered_ = true;
+            }
+        }
     } else {
         point_ = Vec3(0.0);
     }
@@ -5181,20 +5240,30 @@ Prompt JointTool::prompt(Unit unit) const
         return refusal;
     }
 
+    Prompt result;
     switch (preset_) {
         case JointPreset::Groove:
-            return {"Joint: click a board face to cut a stopped groove - [ ] changes the preset"};
+            result.text =
+                "Joint: click a board face to cut a stopped groove - [ ] changes the preset";
+            break;
         case JointPreset::Rabbet:
-            return {"Joint: click a board face to cut a rabbet - [ ] changes the preset"};
+            result.text = "Joint: click a board face to cut a rabbet - [ ] changes the preset";
+            break;
         case JointPreset::Dado:
-            return {"Joint: click a board face to cut a through dado - [ ] changes the preset"};
+            result.text =
+                "Joint: click a board face to cut a through dado - [ ] changes the preset";
+            break;
         case JointPreset::HalfLap:
-            return {"Joint: click a board face to cut a half-lap notch - [ ] changes the preset"};
+            result.text =
+                "Joint: click a board face to cut a half-lap notch - [ ] changes the preset";
+            break;
         case JointPreset::Dovetail:
-            return {"Joint: click a board end face to cut a dovetail socket - [ ] changes the "
-                    "preset"};
+            result.text = "Joint: click a board end face to cut a dovetail socket - [ ] changes "
+                          "the preset";
+            break;
     }
-    return {"Joint: click a board face"};
+    if (centered_) result.suffix = " - centred on the face";
+    return result;
 }
 
 }  // namespace wb

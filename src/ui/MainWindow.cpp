@@ -1453,6 +1453,13 @@ void MainWindow::layoutAutoSaveToast()
 void MainWindow::activateTool(ToolKind tool)
 {
     measurements_->clear();
+
+    // A tool with its own card brings that card up whenever it is chosen, so the
+    // tool and its window cannot get out of step — including after the user
+    // minimized the card while the tool stayed active.
+    if (tool == ToolKind::Joint) setJointsVisible(true);
+    else if (tool == ToolKind::Paint) setFinishVisible(true);
+
     // The Paint tool always starts with the swatch shown as chosen, even if the
     // panel has not been opened since the last material was picked.
     if (tool == ToolKind::Paint) viewport_->setPaintMaterial(activeMaterial_);

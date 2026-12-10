@@ -480,6 +480,41 @@ int main(int argc, char** argv)
                   "the live switch restyles the finish panel");
     }
 
+    // A tool that owns a card brings it up whenever it is chosen, even if the
+    // card was minimized while the tool stayed active; choosing the other
+    // tool's card closes the first.
+    {
+        QAction* jointAction = nullptr;
+        QAction* paintAction = nullptr;
+        for (QAction* action : window.findChildren<QAction*>()) {
+            if (action->text() == QStringLiteral("Joint")) jointAction = action;
+            if (action->text() == QStringLiteral("Paint")) paintAction = action;
+        }
+        auto* joints = window.findChild<QWidget*>(QStringLiteral("jointsPanel"));
+        auto* finish = window.findChild<QWidget*>(QStringLiteral("finishPanel"));
+        check(jointAction != nullptr && paintAction != nullptr,
+              "the palette has Joint and Paint actions");
+        check(joints != nullptr && finish != nullptr,
+              "the window owns its joints and materials cards");
+        if (jointAction && paintAction && joints && finish) {
+            check(joints->isHidden(), "the joints card starts closed");
+            jointAction->trigger();
+            check(!joints->isHidden(), "choosing Joint opens the joints card");
+            check(window.viewport()->tool() == ToolKind::Joint,
+                  "choosing the Joint action runs the Joint tool");
+
+            joints->hide();
+            jointAction->trigger();
+            check(!joints->isHidden(),
+                  "choosing Joint again reopens its card while it is active");
+
+            paintAction->trigger();
+            check(!finish->isHidden() && joints->isHidden(),
+                  "choosing Paint switches to the materials card");
+            finish->hide();
+        }
+    }
+
     // The materials card under the side panels: closed until asked for, grouped
     // into colours and textures, and each choice acts on the whole selection as
     // one step when it is used.

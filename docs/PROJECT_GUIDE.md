@@ -218,9 +218,10 @@ direction and the open side, and a preset (rabbet, stopped groove, through dado,
 the width and depth, which can be typed. `Document::cutJoint` draws the footprint and pushes it as
 **one command**, so a joint is one undo step rather than a face followed by a cut; on any refusal
 the snapshot is restored and no history is recorded. The dovetail preset is a trapezoid in the end
-face: the flare lives in the footprint, because a straight push is what makes the undercut. The
-**Joints** side card is the discovery surface for the presets and dimensions, and the palette's
-Joint button arms the same tool.
+face: the flare lives in the footprint, because a straight push is what makes the undercut.The **Joints** side card is the discovery surface for the presets and dimensions, and the palette's
+Joint button arms the same tool. Placement snaps to `Mesh::faceCenter` for the presets whose
+position matters, and a tool that owns a card opens it on activation (`MainWindow::activateTool`),
+so the palette, the tool and the card cannot drift apart.
 
 Move reuses the same primitive: `Mesh::moveFaces(faces, delta)` translates the vertices of the moving
 faces and lets neighbours stretch. Note the consequence of the planarity rule — a single face move

@@ -7178,10 +7178,32 @@ void jointPresetsCutBoards()
         wb::JointTool joint(document);
         joint.setPreset(wb::JointPreset::Dado);
 
-        const wb::Vec3 point(0.1, 0.05, 0.02);
-        joint.hover(queryAt(camera, document, point));
+        // The default test camera frames metres, which makes this 200 mm board
+        // only a few pixels wide; a closer camera keeps the middle an On Face
+        // hit instead of an edge snap.
+        Camera close = testCamera();
+        close.setDistance(1.0);
+
+        // A dado is usually wanted in the middle. Two and a half millimetres
+        // off the centre still snaps there: the face's smaller span is 100 mm,
+        // so the snap zone is 5 mm.
+        const wb::Vec3 offCentre(0.1025, 0.05, 0.02);
+        joint.hover(queryAt(close, document, offCentre));
+        check(joint.centered(), "the dado snaps to the middle of the face");
+        double minX = 1e9;
+        double maxX = -1e9;
+        for (const wb::Vec3& point : joint.previewLines()) {
+            minX = std::min(minX, point.x);
+            maxX = std::max(maxX, point.x);
+        }
+        check(near(minX, 0.094, 1e-9) && near(maxX, 0.106, 1e-9),
+              "the centred dado straddles the face's middle");
+        const wb::Vec3 awayFromCentre(0.15, 0.05, 0.02);
+        joint.hover(queryAt(close, document, awayFromCentre));
+        check(!joint.centered(), "the dado does not snap away from the middle");
+
         const double before = volume(document);
-        check(joint.click(queryAt(camera, document, point)), "the dado is cut");
+        check(joint.click(queryAt(close, document, offCentre)), "the dado is cut");
         check(near(before - volume(document), 0.012 * 0.1 * 0.008, 1e-9),
               "the dado removes a 12 x 100 x 8 mm channel, got " +
                   std::to_string(before - volume(document)));
