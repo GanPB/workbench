@@ -1163,6 +1163,93 @@ int Document::extrudeFace(int face, double distance, bool asNew, PushPullRefusal
     return top;
 }
 
+int Document::cutJoint(int face, const std::vector<Vec3>& footprint, double depth,
+                       PushPullRefusal* refusal)
+{
+    if (refusal) *refusal = PushPullRefusal::None;
+    if (face < 0 || face >= mesh_.faceCount()) {
+        if (refusal) *refusal = PushPullRefusal::InvalidFace;
+        return -1;
+    }
+    if (!(depth > kGeometryEpsilon)) {
+        if (refusal) *refusal = PushPullRefusal::NoDistance;
+        return -1;
+    }
+    if (footprint.size() < 3) {
+        if (refusal) *refusal = PushPullRefusal::RebuildFailed;
+        return -1;
+    }
+
+    // Drawing the footprint and pushing it are one edit: the history must not
+    // hold a face with no cut in it. The mesh is edited directly, not through
+    // addFace, so nothing is recorded until both steps have worked.
+    const Snapshot before = snapshot();
+    const SelectionIds selected = selectionIds();
+    const auto rollback = [&]() {
+        mesh_ = before.mesh;
+        mesh_.rebuildDerivedIndices();
+        looseEdges_ = before.looseEdges;
+        guides_ = before.guides;
+        texts_ = before.texts;
+        points_ = before.points;
+        groups_ = before.groups;
+        components_ = before.components;
+        selection_ = before.selection;
+        nextGroupId_ = before.nextGroupId;
+        nextComponentId_ = before.nextComponentId;
+    };
+
+    if (!addFaceInternal(footprint)) {
+        rollback();
+        if (refusal) *refusal = PushPullRefusal::RebuildFailed;
+        return -1;
+    }
+
+    // The footprint is its own face now, inside a ring or beside the old
+    // boundary. Find it by its corners: after a split it is not the last face
+    // the mesh appended.
+    int cutFace = -1;
+    for (int candidate = 0; candidate < mesh_.faceCount(); ++candidate) {
+        const std::vector<int> loop = mesh_.faceLoop(candidate);
+        if (loop.size() != footprint.size()) continue;
+        bool all = true;
+        for (const Vec3& corner : footprint) {
+            bool found = false;
+            for (int vertex : loop) {
+                if (glm::distance(mesh_.vertices()[vertex].position, corner) <= kWeldTolerance) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                all = false;
+                break;
+            }
+        }
+        if (all) {
+            cutFace = candidate;
+            break;
+        }
+    }
+    if (cutFace < 0) {
+        rollback();
+        if (refusal) *refusal = PushPullRefusal::RebuildFailed;
+        return -1;
+    }
+
+    const int floor = mesh_.extrudeFace(cutFace, -depth, false, refusal);
+    if (floor < 0) {
+        rollback();
+        return -1;
+    }
+
+    consumeLooseEdgesUnderFaces();
+    reconcileEntities(selected);
+    record(before);
+    touch();
+    return floor;
+}
+
 int Document::offsetFace(int face, double distance)
 {
     const Snapshot before = snapshot();

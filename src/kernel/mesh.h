@@ -169,6 +169,12 @@ public:
     /// added, or -1 when the rim cannot be closed.
     int fillRim(const std::vector<int>& rim);
 
+    /// True when `point` lies on `face`'s plane, inside its outer loop or on
+    /// its boundary, and outside every opening. Unlike `pointIsInsideFace` it
+    /// accepts the boundary, because a cap that shares an edge with a face still
+    /// covers the same patch. Tools use it to check a footprint before cutting.
+    bool pointWithinFace(int face, const Vec3& point) const;
+
     /// Flat per-face colour. An unset face uses the renderer's default. The
     /// colour is keyed by the face's stable id, so it survives splits and
     /// rebuilds the same way a selection does.
@@ -309,6 +315,16 @@ public:
     /// the cap face index, or -1 when the walls cannot be placed.
     int extrudeFaceStep(int face, double distance, PushPullRefusal* refusal = nullptr);
 
+    /// Pushes `face` into the solid where part of its boundary lies on the
+    /// solid's surface, so the cut opens out of the side instead of building a
+    /// wall in the neighbour's plane. `openEdges` are the loop edges whose wall
+    /// would sweep into a coplanar neighbour (the edges `extrudeFaceStep` used
+    /// to refuse); the neighbours across them are trimmed back to the cut floor.
+    /// Only inward pushes, on a simple face with at least one interior edge and
+    /// no opening. Returns the floor face, or -1 without touching the mesh.
+    int extrudeFaceOpen(int face, double distance, const std::vector<int>& openEdges,
+                        PushPullRefusal* refusal = nullptr);
+
     /// Translates the given vertices by `delta`. Connected faces are dragged
     /// with them and the move is refused (and rolled back) when any face would
     /// become non-planar.
@@ -441,12 +457,6 @@ private:
     /// top of the coplanar face across that edge. Two independent faces in one
     /// plane z-fight, so such a push has to be refused or built a different way.
     bool wallSweepsIntoNeighbour(int face, int from, int to, const Vec3& delta) const;
-
-    /// True when `point` lies on the face's plane, inside its outer loop or on
-    /// its boundary, and outside every opening. Unlike `pointIsInsideFace` it
-    /// accepts the boundary, because a cap that shares an edge with a face still
-    /// covers the same patch.
-    bool pointWithinFace(int face, const Vec3& point) const;
 
     /// Index of an existing face that already covers the whole patch `loop`
     /// (a cap about to be built), or -1. Such a cap would be a second face on

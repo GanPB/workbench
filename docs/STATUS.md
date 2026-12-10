@@ -2,6 +2,92 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 258 — joint presets in a Joint tool
+
+**Asked:** presets for the joint work, so a rabbet, groove, dado or half lap does not have to be
+drawn by hand first.
+
+**What it does now.** **J** is the Joint tool. Hover a board face: the nearest face edge gives the
+joint its direction and its open side, the point under the cursor sets the offset, and the footprint
+is previewed on the face. Click to cut; **[** and **]** cycle the preset. Typing `width,depth` while
+hovering replaces the preset's dimensions (one number changes the width), and
+**Enter** cuts at the hovered point, so no dialog is needed. The measurements box shows the current
+width x depth. A joint that does not fit, or that the kernel refuses, says why in the status line
+and leaves the model alone.
+
+**Presets.** Rabbet 12 x 12 mm, flush with the edge; Groove 6 x 6 mm, parallel to the edge and
+stopped 10 mm short of each end; Dado 12 x 8 mm, crossing the face from that edge to the far side;
+Half lap, half the face across and 25 mm deep, for an end face. They are ordinary footprints, so the
+drawn-face path and the open-edge kernel from session 257 do the cutting.
+
+**One undo step.** `Document::cutJoint` draws the footprint with the same internal path as
+`addFace`, finds it after the split, pushes it, then records once. A refusal rolls the whole snapshot
+back, so a failed joint cannot leave a stray face in the history.
+
+**Where.** `src/tools/tools.{h,cpp}` (`JointTool`, `JointPreset`), `src/model/document.{h,cpp}`
+(`cutJoint`), `src/render/Viewport.{h,cpp}` (tool wiring, `[`/`]`, typed path, preview), the palette
+and a new board-with-rebate glyph (`src/ui/LucideIcons.*`, `MainWindow.cpp`), Spanish prompts, and
+`tests/tools_test.cpp` (`jointPresetsCutBoards`).
+
+**Limits:** placement is a heuristic — the nearest edge, not an explicitly chosen one — so a click in
+the middle of a wide face picks whichever edge is closest; the preview is the guide. Groove is a
+stopped groove only (through grooves need a dado), a half lap defaults to half the face but can be
+typed smaller, and a through dovetail socket is still refused by the no-floor guard. There is still
+no joint dialog and no face-to-face mate. The tool cuts one joint per click; it does not stay on the
+face for a second cut.
+
+**Verified:** build clean; `ctest` **11/11**. The new `jointPresetsCutBoards` checks the rabbet
+footprint preview, the exact removed volume (200 x 12 x 12 mm) and one-step undo, a dado's 12 x 100 x
+8 mm channel, a stopped groove with typed 8 x 4 mm dimensions, the half-lap defaults and preset
+wrapping, with `validate` clean after each cut. Screenshot checks passed with the extra palette
+button. The tool was not driven by a real mouse; its state is exercised through `queryAt` queries.
+
+## Session 257 — a push that reaches the edge cuts a joint
+
+**Asked:** woodworking joints — dovetails, half laps, grooves, rabbets, dados — and, later, a way
+to join objects. The session started by measuring the kernel: a stopped groove worked, but a
+footprint touching a face's boundary was accepted by `addFace` and then refused by push/pull
+(`SweepsIntoNeighbour`), because the cut's wall would lie in the plane of the board's own side. The
+first slice chosen was therefore **kernel open-edge cuts**, not a joint dialog.
+
+**What it does now.** When an inward push would build a wall coplanar with a neighbouring face, the
+push is no longer refused: those neighbours are **trimmed** back to the cut floor. The footprint
+stays the mouth of the cut, the interior edges keep their walls, and the cut leaves a floor before
+the far side of the solid. Drawn on a board's face and pushed in with Push/Pull, that is now:
+
+- a **rabbet** — footprint flush with a long edge, three walls and one open side;
+- a **through dado** — footprint spanning the face, open out of both long sides, floor left;
+- a **half-lap notch** — footprint on an end face taking part of the thickness, open at the end and
+  the two sides;
+- and still a **stopped groove** when the footprint is inside the face (that path was already there).
+
+**Behavior reversal.** Two old refusals are now valid cuts, because they are the same geometry:
+half of a divided top pushed down cuts a step, and half of a split side pushed in cuts a notch open
+at the top, bottom and that side. `kernel_test` changed from asserting the refusal to asserting the
+cut's volume and validity. This is recorded in `PROJECT_GUIDE` 7.2 and `USER_GUIDE`'s push/pull
+section, so the next session does not "restore" the refusal.
+
+**How.** `extrudeFaceStep` collects the loop edges whose wall sweeps into a coplanar neighbour; a
+single-loop inward push goes to the new `Mesh::extrudeFaceOpen`. It lowers the footprint to the
+floor, removes the matching rectangle from each neighbour across an open edge (dropping a mouth
+corner where the next edge is open too, so the trim stays a simple loop), keeps walls only on
+interior edges, rebuilds, validates, and commits only on success. `pointWithinFace` checks every
+lowered corner against the neighbour it trims, so a cut too deep to stay inside that face is still
+refused with `RecessNeedsFloor`. A ring face and an outward push keep the old refusal.
+
+**Limits:** no joint tool, dialog or library yet — these are ordinary drawn faces and Push/Pull,
+which is the whole point of the slice, but the user has to know the footprint trick. A **through**
+dovetail socket (one that runs end to end and leaves no floor) is still refused by the through-push
+guard; a blind one with a floor can be cut. Joints are not recorded as relationships, and there is
+still no face-to-face mate for positioning two boards; both are separate work. At a corner shared by
+several faces, the footprint's plane is the face under the pointer, as for any drawing tool.
+
+**Verified:** build clean; `ctest` **11/11**. `tools_test`'s new `jointCutsOpenThroughTheEdge` draws
+each footprint with `Document::addFace`, pushes it inward, and checks the exact volume removed
+against the nominal joint, plus `validate` on the document: through dado 80,000 mm³, rabbet
+19,200 mm³, half-lap notch 36,000 mm³. `kernel_test` pins the two changed partial-face cuts at
+their measured volumes (notch 0.5 m³ of a 4 m³ box; step 0.4 m³) and checks the trimmed faces remain.
+
 ## Session 256 — the protractor leaves its angle as a dotted guide
 
 **Asked:** after reading an angle, the protractor should leave a dotted line so the angle can be

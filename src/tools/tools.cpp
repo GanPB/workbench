@@ -4831,4 +4831,335 @@ Prompt TextTool::prompt() const
     return {"Text: type the label and press Enter"};
 }
 
+// ---------------------------------------------------------------------------
+// Joint
+// ---------------------------------------------------------------------------
+
+const char* jointPresetName(JointPreset preset)
+{
+    switch (preset) {
+        case JointPreset::Groove: return "Groove";
+        case JointPreset::Rabbet: return "Rabbet";
+        case JointPreset::Dado: return "Dado";
+        case JointPreset::HalfLap: return "Half lap";
+    }
+    return "";
+}
+
+namespace {
+
+// A stopped groove leaves a shoulder at each end. 10 mm is a common router
+// stop and keeps the groove from running out of the board.
+constexpr double kJointEndMargin = 0.010;
+
+/// The kernel's refusals, in the Joint tool's own voice: a joint that cannot
+/// be cut is not a failed push/pull, even though it uses the same kernel path.
+const char* jointRefusalText(PushPullRefusal refusal)
+{
+    switch (refusal) {
+        case PushPullRefusal::None:
+            return "";
+        case PushPullRefusal::RecessNeedsFloor:
+            return "Joint: refused - the cut would pass through the board and leave no floor";
+        case PushPullRefusal::FaceHasOpening:
+            return "Joint: refused - a face with an opening cannot carry this joint";
+        case PushPullRefusal::RebuildFailed:
+            return "Joint: refused - the new faces could not be joined to the board";
+        case PushPullRefusal::SweepsIntoNeighbour:
+            return "Joint: refused - the cut cannot open along that edge";
+        case PushPullRefusal::NeighbourWouldFold:
+            return "Joint: refused - the faces beside the cut would fold over";
+        case PushPullRefusal::LandsOnFace:
+            return "Joint: refused - the cut would land on a face already there";
+        case PushPullRefusal::NoDistance:
+        case PushPullRefusal::InvalidFace:
+            break;
+    }
+    return "Joint: refused - the joint could not be cut";
+}
+
+}  // namespace
+
+void JointTool::activate()
+{
+    face_ = -1;
+    point_ = Vec3(0.0);
+    snap_ = SnapHit{};
+    refusal_ = PushPullRefusal::None;
+    tooBig_ = false;
+    preview_.clear();
+}
+
+void JointTool::setPreset(JointPreset preset)
+{
+    preset_ = preset;
+    switch (preset) {
+        case JointPreset::Groove:
+            width_ = 0.006;
+            depth_ = 0.006;
+            break;
+        case JointPreset::Rabbet:
+            width_ = 0.012;
+            depth_ = 0.012;
+            break;
+        case JointPreset::Dado:
+            width_ = 0.012;
+            depth_ = 0.008;
+            break;
+        case JointPreset::HalfLap:
+            // Zero asks footprint() for half the face's width, which is what a
+            // half lap removes; a typed width overrides it.
+            width_ = 0.0;
+            depth_ = 0.025;
+            break;
+    }
+    refusal_ = PushPullRefusal::None;
+    tooBig_ = false;
+    updatePreview();
+}
+
+void JointTool::cyclePreset(int step)
+{
+    const int count = 4;
+    int index = static_cast<int>(preset_) + (step < 0 ? -1 : 1);
+    index = (index % count + count) % count;
+    setPreset(static_cast<JointPreset>(index));
+}
+
+void JointTool::hover(const InferQuery& query)
+{
+    if (!query.mesh || !query.camera) {
+        activate();
+        return;
+    }
+
+    snap_ = infer(query);
+    int face = pickFace(*query.mesh, *query.camera, query.screen);
+    if (face < 0) face = snap_.face;
+    face_ = face;
+    refusal_ = PushPullRefusal::None;
+    tooBig_ = false;
+
+    if (face_ >= 0) {
+        const Vec3 normal = query.mesh->faceNormal(face_);
+        const Vec3 planePoint = query.mesh->vertices()[query.mesh->faceLoop(face_).front()].position;
+        point_ = snap_.valid ? snap_.point : query.mesh->faceCenter(face_);
+        // A snap can come from geometry off this face; the footprint is built
+        // in the face's plane, so the point is pulled onto it.
+        point_ -= normal * glm::dot(point_ - planePoint, normal);
+    } else {
+        point_ = Vec3(0.0);
+    }
+
+    updatePreview();
+}
+
+bool JointTool::click(const InferQuery& query)
+{
+    hover(query);
+    if (face_ < 0) return false;
+    return cut(point_);
+}
+
+bool JointTool::previewDimensions(double width, double depth)
+{
+    if (width < 0.0 || depth <= kGeometryEpsilon) return false;
+    width_ = width;
+    depth_ = depth;
+    updatePreview();
+    return true;
+}
+
+bool JointTool::applyDimensions()
+{
+    if (face_ < 0) return false;
+    return cut(point_);
+}
+
+bool JointTool::cut(const Vec3& point)
+{
+    const std::vector<Vec3> loop = footprint(face_, point);
+    if (loop.size() < 3) {
+        tooBig_ = true;
+        preview_.clear();
+        return false;
+    }
+
+    const int floor = document_.cutJoint(face_, loop, depth_, &refusal_);
+    if (floor < 0) {
+        updatePreview();
+        return false;
+    }
+    activate();
+    return true;
+}
+
+void JointTool::updatePreview()
+{
+    preview_.clear();
+    if (face_ < 0) return;
+
+    const std::vector<Vec3> loop = footprint(face_, point_);
+    if (loop.size() < 3) return;
+    for (std::size_t i = 0; i < loop.size(); ++i) {
+        preview_.push_back(loop[i]);
+        preview_.push_back(loop[(i + 1) % loop.size()]);
+    }
+}
+
+std::vector<Vec3> JointTool::footprint(int face, const Vec3& point) const
+{
+    const Mesh& mesh = document_.mesh();
+    if (face < 0 || face >= mesh.faceCount()) return {};
+    if (mesh.faceLoops(face).size() != 1) return {};
+    const std::vector<int> loop = mesh.faceLoop(face);
+    if (loop.size() < 3) return {};
+
+    const Vec3 normal = mesh.faceNormal(face);
+    const Vec3 origin = mesh.vertices()[loop.front()].position;
+    Vec3 u = mesh.vertices()[loop[1]].position - origin;
+    const double uLength = glm::length(u);
+    if (uLength <= kGeometryEpsilon) return {};
+    u /= uLength;
+    const Vec3 v = glm::normalize(glm::cross(normal, u));
+    const auto to2D = [&](const Vec3& p) {
+        const Vec3 d = p - origin;
+        return glm::dvec2(glm::dot(d, u), glm::dot(d, v));
+    };
+
+    std::vector<glm::dvec2> points;
+    points.reserve(loop.size());
+    for (int vertex : loop) points.push_back(to2D(mesh.vertices()[vertex].position));
+
+    // The nearest boundary edge is the joint's reference: a rabbet is flush
+    // with it, a dado runs in from it, and a groove runs parallel to it.
+    const glm::dvec2 cursor = to2D(point);
+    std::size_t edge = 0;
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const glm::dvec2 a = points[i];
+        const glm::dvec2 b = points[(i + 1) % points.size()];
+        const glm::dvec2 ab = b - a;
+        const double length2 = glm::dot(ab, ab);
+        const double t = length2 <= 1e-18
+                             ? 0.0
+                             : std::clamp(glm::dot(cursor - a, ab) / length2, 0.0, 1.0);
+        const double distance = glm::length(cursor - (a + ab * t));
+        if (distance < best) {
+            best = distance;
+            edge = i;
+        }
+    }
+
+    const glm::dvec2 edgeStart = points[edge];
+    const glm::dvec2 edgeEnd = points[(edge + 1) % points.size()];
+    glm::dvec2 along = edgeEnd - edgeStart;
+    const double edgeLength = glm::length(along);
+    if (edgeLength <= kGeometryEpsilon) return {};
+    along /= edgeLength;
+    glm::dvec2 inward(-along.y, along.x);
+
+    glm::dvec2 centroid(0.0);
+    for (const glm::dvec2& p : points) centroid += p;
+    centroid /= static_cast<double>(points.size());
+    if (glm::dot(centroid - (edgeStart + edgeEnd) * 0.5, inward) < 0.0) inward = -inward;
+
+    double minAlong = std::numeric_limits<double>::infinity();
+    double maxAlong = -minAlong;
+    double minInward = minAlong;
+    double maxInward = -minAlong;
+    for (const glm::dvec2& p : points) {
+        const glm::dvec2 d = p - edgeStart;
+        const double a = glm::dot(d, along);
+        const double b = glm::dot(d, inward);
+        minAlong = std::min(minAlong, a);
+        maxAlong = std::max(maxAlong, a);
+        minInward = std::min(minInward, b);
+        maxInward = std::max(maxInward, b);
+    }
+
+    double width = width_;
+    if (preset_ == JointPreset::HalfLap && width <= kGeometryEpsilon) {
+        width = (maxInward - minInward) * 0.5;
+    }
+    width = std::min(width, maxInward - minInward);
+    if (width <= kGeometryEpsilon || depth_ <= kGeometryEpsilon) return {};
+
+    const glm::dvec2 d = cursor - edgeStart;
+    const double cursorAlong = glm::dot(d, along);
+    const double cursorInward = glm::dot(d, inward);
+
+    double a0 = 0.0;
+    double a1 = edgeLength;
+    double b0 = 0.0;
+    double b1 = width;
+    switch (preset_) {
+        case JointPreset::Rabbet:
+        case JointPreset::HalfLap:
+            break;
+        case JointPreset::Groove:
+            a0 = minAlong + kJointEndMargin;
+            a1 = maxAlong - kJointEndMargin;
+            if (a1 - a0 <= kGeometryEpsilon) return {};
+            b0 = std::clamp(cursorInward - width * 0.5, 0.0, maxInward - width);
+            b1 = b0 + width;
+            break;
+        case JointPreset::Dado:
+            // Across the face: the channel starts at this edge and runs to the
+            // far side, so it shows on both of the board's faces.
+            b0 = 0.0;
+            b1 = maxInward;
+            a0 = std::clamp(cursorAlong - width * 0.5, minAlong, maxAlong - width);
+            a1 = a0 + width;
+            break;
+    }
+
+    const Vec3 along3 = u * along.x + v * along.y;
+    const Vec3 inward3 = u * inward.x + v * inward.y;
+    const Vec3 edgeStart3 = mesh.vertices()[loop[edge]].position;
+    std::vector<Vec3> corners = {
+        edgeStart3 + along3 * a0 + inward3 * b0,
+        edgeStart3 + along3 * a1 + inward3 * b0,
+        edgeStart3 + along3 * a1 + inward3 * b1,
+        edgeStart3 + along3 * a0 + inward3 * b1,
+    };
+
+    const Vec3 winding = glm::cross(corners[1] - corners[0], corners[3] - corners[0]);
+    if (glm::dot(winding, normal) < 0.0) std::reverse(corners.begin(), corners.end());
+    for (const Vec3& corner : corners) {
+        if (!mesh.pointWithinFace(face, corner)) return {};
+    }
+    return corners;
+}
+
+Prompt JointTool::prompt(Unit unit) const
+{
+    (void)unit;
+    if (refusal_ != PushPullRefusal::None) {
+        Prompt refusal;
+        refusal.text = jointRefusalText(refusal_);
+        refusal.alert = true;
+        return refusal;
+    }
+    if (tooBig_) {
+        Prompt refusal;
+        refusal.text = "Joint: that joint does not fit on this face - move nearer an edge or "
+                       "type smaller dimensions";
+        refusal.alert = true;
+        return refusal;
+    }
+
+    switch (preset_) {
+        case JointPreset::Groove:
+            return {"Joint: click a board face to cut a stopped groove - [ ] changes the preset"};
+        case JointPreset::Rabbet:
+            return {"Joint: click a board face to cut a rabbet - [ ] changes the preset"};
+        case JointPreset::Dado:
+            return {"Joint: click a board face to cut a through dado - [ ] changes the preset"};
+        case JointPreset::HalfLap:
+            return {"Joint: click a board face to cut a half-lap notch - [ ] changes the preset"};
+    }
+    return {"Joint: click a board face"};
+}
+
 }  // namespace wb

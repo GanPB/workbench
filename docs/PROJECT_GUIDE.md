@@ -30,7 +30,7 @@ push a face and the side walls follow; erase an edge and two coplanar faces heal
 |---|---|
 | Navigation | orbit, pan, zoom-to-cursor, perspective ⇄ parallel |
 | Draw | Line, Rectangle, Circle, Polygon, Arc |
-| Modify | Push/Pull (extrude a planar face), Erase, Move/Copy, Rotate, Scale, Offset, Fillet |
+| Modify | Push/Pull (extrude a planar face), Joint (preset rabbet, groove, dado, half lap), Erase, Move/Copy, Rotate, Scale, Offset, Fillet |
 | Annotate | Tape Measure (distance + guide line), Protractor (angle between two edges), Text (screen-facing leader) |
 | Core | Inference/snapping, numeric entry (VCB), selection, undo/redo |
 | Document | Groups, named components, save/load own format, flat colours and procedural finishes |
@@ -192,6 +192,15 @@ Implemented in M4 (`Mesh::extrudeFace`) with two cases:
   asks for the other answer: a separate volume whose boundary is a copy, standing on the face and
   leaving it untouched. The same construction with a negative distance carves a **recess** into a
   stitched face; its depth is bounded by `Mesh::clearanceAlong`, so it cannot leave the solid.
+- **A cut that opens out of the solid:** when the footprint's boundary partly lies on the solid's
+  surface — a rectangle drawn flush with a board's edge, a groove spanning the whole face, half of a
+  divided end — the wall that would lie in the neighbour's plane would duplicate that face. An
+  inward push instead trims the neighbours across those edges (`extrudeFaceOpen`): the footprint
+  becomes the cut's floor, walls stand only on the edges that stay interior, and the mouth is open.
+  `pointWithinFace` on every lowered corner keeps the cut from passing out of the face it trims, so
+  the trimmed loop stays simple; the result is validated and rolled back like any other push. This
+  is what makes rabbets, through dados and half-lap notches cuts rather than refusals. An *outward*
+  push of the same footprint is still refused, because it would leave open, flap-like geometry.
 - **A push that passes the cap beside it:** the wall that would turn over is cut at that cap. The
   face first meets the neighbouring cap (`extrudeFaceMeet`), the joined cap is split along the edge
   the two shared, and the pushed half steps up by the remainder (`extrudeFacePast`). One wall at a
@@ -203,6 +212,12 @@ Implemented in M4 (`Mesh::extrudeFace`) with two cases:
 
 A push that would need more new geometry than the cases above — two walls passed at once, or a
 corner driven through a face — is refused instead of half-done.
+
+The **Joint** tool builds those footprints from a hovered face: the nearest boundary edge sets the
+direction and the open side, and a preset (rabbet, stopped groove, through dado, half lap) supplies
+the width and depth, which can be typed. `Document::cutJoint` draws the footprint and pushes it as
+**one command**, so a joint is one undo step rather than a face followed by a cut; on any refusal
+the snapshot is restored and no history is recorded.
 
 Move reuses the same primitive: `Mesh::moveFaces(faces, delta)` translates the vertices of the moving
 faces and lets neighbours stretch. Note the consequence of the planarity rule — a single face move

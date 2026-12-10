@@ -170,6 +170,7 @@ more columns rather than hiding the ones at the bottom. The following shortcuts 
 | Scale | S | Scale the selection uniformly about a pivot |
 | Tape Measure | T | Measure between two points and leave a guide line |
 | Protractor | D | Read the angle between two edges |
+| Joint | J | Cut a preset rabbet, groove, through dado or half-lap notch |
 | Offset | F | Shrink or grow a face's boundary, keeping the plane covered |
 | Fillet | I | Round an edge with a radius between the two faces it joins |
 | Text | X | Place a screen-facing text label |
@@ -220,6 +221,14 @@ a wall of that step grows the step the same way, again without creating anything
 A face pushed **into** a solid carves a **recess**: the face becomes the floor, walls drop from the
 boundary it had, and the faces around it keep their shape. A shape cut into a larger face does the
 same. The recess stops at the far side of the solid — a push deep enough to pass through is refused.
+
+When the shape reaches the **edge** of the solid, the cut opens out instead: the faces it runs into
+are trimmed rather than the push being refused. Draw the footprint on the board first, flush with
+the edge it should open through, and push it in — that is a **rabbet** when the footprint runs along
+an edge, a **through dado** when it crosses the whole face, and a **half-lap notch** when it takes
+half of an end face. A groove that stays inside the face is still the closed recess above. All of
+these are ordinary push/pull on a drawn face: no special joint tool is needed, and the cut is one
+undo step like any other push.
 
 Press **Ctrl** to ask for a **separate volume** instead: four side walls and a cap standing on the
 face, leaving the face and the existing geometry untouched, so it can be selected and moved on its
@@ -534,6 +543,29 @@ there is no face there, so a mitre on a tilted board reads its true angle in tha
 board's surface. Both points snap through the usual inference, and a point snapped to
 geometry off that plane is projected into it. The protractor adds no mesh geometry and
 takes no typed input; the angle guide is its one edit, and that is one undo step.
+
+### Joint
+
+Press **J** to cut a standard joint into a board. Hover a face: the nearest face edge gives the
+joint its direction and its open side, the point under the cursor sets where along the face it sits,
+and the footprint is previewed before anything changes. Click to cut; the whole thing is one undo
+step.
+
+Four presets cycle with **[** and **]**:
+
+| Preset | Shape | Default |
+|---|---|---|
+| Rabbet | runs along the edge, flush with it | 12 mm wide, 12 mm deep |
+| Groove | runs parallel to the edge, stopped 10 mm short of each end | 6 mm wide, 6 mm deep |
+| Dado | crosses the face from that edge to the far side | 12 mm wide, 8 mm deep |
+| Half lap | takes half of the face from the edge, then cuts into the end | half the face wide, 25 mm deep |
+
+Type `width,depth` (for example `12,8` in millimetres) while hovering to replace the preset's
+dimensions; one number changes the width and keeps the depth, and **Enter** cuts at the hovered
+point, so the keyboard alone is enough. A joint that does not fit on the face, or one the kernel
+cannot cut without passing through the board, is refused with the reason in the status line and
+leaves the model alone. The last cut can be undone in one step, and the footprint's edges snap like
+any drawn geometry, so a joint can be measured or used as a reference afterwards.
 
 ### Text
 

@@ -3995,12 +3995,28 @@ int Mesh::extrudeFaceStep(int face, double distance, PushPullRefusal* refusal)
         return refuse(PushPullRefusal::FaceHasOpening);
 
     const Vec3 delta = faces_[face].normal * distance;
+
+    // A wall that would lie in the plane of the neighbour across its edge is
+    // the symptom of a cut that opens out of the solid: a rectangle drawn flush
+    // with a board's edge, then pushed in, should trim that edge instead of
+    // building a duplicate wall. Collect those edges; a ring face keeps the old
+    // refusal, because its neighbours are what keeps the opening closed.
+    std::vector<int> openEdges;
     for (const std::vector<int>& loop : stepLoops) {
         const int count = static_cast<int>(loop.size());
         for (int i = 0; i < count; ++i) {
-            if (wallSweepsIntoNeighbour(face, loop[i], loop[(i + 1) % count], delta))
-                return refuse(PushPullRefusal::SweepsIntoNeighbour);
+            if (!wallSweepsIntoNeighbour(face, loop[i], loop[(i + 1) % count], delta)) continue;
+            if (stepLoops.size() != 1) return refuse(PushPullRefusal::SweepsIntoNeighbour);
+            openEdges.push_back(i);
         }
+    }
+    if (!openEdges.empty()) {
+        if (distance < 0.0) {
+            const int opened = extrudeFaceOpen(face, distance, openEdges, refusal);
+            if (opened >= 0) return opened;
+            return -1;  // the open cut named its own reason
+        }
+        return refuse(PushPullRefusal::SweepsIntoNeighbour);
     }
 
     // The same construction works inwards. A forward push raises the cap and
@@ -4168,6 +4184,146 @@ int Mesh::extrudeFaceStep(int face, double distance, PushPullRefusal* refusal)
     }
 
     return faceIndexById(faceId);
+}
+
+int Mesh::extrudeFaceOpen(int face, double distance, const std::vector<int>& openEdges,
+                          PushPullRefusal* refusal)
+{
+    const auto refuse = [refusal](PushPullRefusal reason) {
+        if (refusal) *refusal = reason;
+        return -1;
+    };
+    if (refusal) *refusal = PushPullRefusal::None;
+    if (face < 0 || face >= faceCount()) return refuse(PushPullRefusal::InvalidFace);
+    if (!(distance < -kGeometryEpsilon)) return refuse(PushPullRefusal::NoDistance);
+
+    const std::vector<std::vector<int>> faceRings = faceLoops(face);
+    if (faceRings.size() != 1 || faceRings.front().size() < 3)
+        return refuse(PushPullRefusal::FaceHasOpening);
+    const std::vector<int> loop = faceRings.front();
+    const int count = static_cast<int>(loop.size());
+
+    std::vector<int> isOpen(static_cast<std::size_t>(count), 0);
+    for (int index : openEdges)
+        if (index >= 0 && index < count) isOpen[static_cast<std::size_t>(index)] = 1;
+
+    // The cut has to leave a wall standing somewhere: a footprint bounded only
+    // by open edges is the whole surface, which is an ordinary push (or one
+    // through the solid), not a joint.
+    int interiorEdges = 0;
+    for (int i = 0; i < count; ++i) interiorEdges += isOpen[i] ? 0 : 1;
+    if (interiorEdges == 0) return refuse(PushPullRefusal::SweepsIntoNeighbour);
+
+    // Every boundary must be stitched: the cut is a recess whose sides are
+    // already part of the solid, and its floor must stay inside the far side.
+    for (int i = 0; i < count; ++i) {
+        const auto slot = edgeSlots_.find(std::minmax(loop[i], loop[(i + 1) % count]));
+        if (slot == edgeSlots_.end()) return refuse(PushPullRefusal::RecessNeedsFloor);
+        const int halfEdge = slot->second[loop[i] < loop[(i + 1) % count] ? 0 : 1];
+        if (halfEdge < 0 || halfEdges_[halfEdge].twin < 0)
+            return refuse(PushPullRefusal::RecessNeedsFloor);
+    }
+
+    const Vec3 normal = faces_[face].normal;
+    const Vec3 delta = normal * distance;
+    if (-distance >= clearanceAlong(face, delta)) return refuse(PushPullRefusal::RecessNeedsFloor);
+
+    // Work on a copy: a refusal halfway through must leave the model untouched.
+    Mesh scratch = *this;
+    const int pushedId = faces_[face].id;
+
+    std::vector<int> lowered(static_cast<std::size_t>(count), -1);
+    for (int i = 0; i < count; ++i)
+        lowered[static_cast<std::size_t>(i)] = scratch.addVertexWelded(
+            vertices_[loop[static_cast<std::size_t>(i)]].position + delta);
+
+    std::vector<std::vector<int>> loops = scratch.allLoops();
+    std::vector<int> faceIds;
+    faceIds.reserve(scratch.faces_.size());
+    for (const Face& entry : scratch.faces_) faceIds.push_back(entry.id);
+
+    // Trim each neighbour the cut opens into. The footprint edge runs a -> b;
+    // the neighbour's loop runs b -> a, and the rectangle b, b', a', a is removed
+    // from it. The notch's own sides stay only where the footprint's neighbouring
+    // edge is interior, because there a wall of the cut stands on them.
+    for (int i : openEdges) {
+        const int a = loop[static_cast<std::size_t>(i)];
+        const int b = loop[static_cast<std::size_t>((i + 1) % count)];
+        const auto slot = scratch.edgeSlots_.find(std::minmax(a, b));
+        if (slot == scratch.edgeSlots_.end()) return refuse(PushPullRefusal::RebuildFailed);
+        const int halfEdge = slot->second[a < b ? 0 : 1];
+        const int twin = scratch.halfEdges_[static_cast<std::size_t>(halfEdge)].twin;
+        if (twin < 0) return refuse(PushPullRefusal::RebuildFailed);
+        const int neighbour = scratch.halfEdges_[static_cast<std::size_t>(twin)].face;
+        if (neighbour < 0 || neighbour == face) return refuse(PushPullRefusal::RebuildFailed);
+        if (scratch.faceLoops(neighbour).size() != 1)
+            return refuse(PushPullRefusal::FaceHasOpening);
+
+        // Both ends of the notch have to stay on the neighbour: a deeper cut
+        // would pass out of its far side and leave a face folded through itself.
+        for (int corner : {a, b}) {
+            const Vec3 loweredPoint =
+                vertices_[static_cast<std::size_t>(corner)].position + delta;
+            if (!scratch.pointWithinFace(neighbour, loweredPoint))
+                return refuse(PushPullRefusal::RecessNeedsFloor);
+        }
+
+        std::vector<int>& target = loops[static_cast<std::size_t>(neighbour)];
+        const std::size_t targetCount = target.size();
+        std::size_t at = targetCount;
+        for (std::size_t j = 0; j < targetCount; ++j) {
+            if (target[j] == b && target[(j + 1) % targetCount] == a) {
+                at = j;
+                break;
+            }
+        }
+        if (at == targetCount) return refuse(PushPullRefusal::RebuildFailed);
+
+        const bool keepA = !isOpen[static_cast<std::size_t>((i + count - 1) % count)];
+        const bool keepB = !isOpen[static_cast<std::size_t>((i + 1) % count)];
+
+        std::vector<int> trimmed;
+        trimmed.reserve(targetCount + 2);
+        for (std::size_t j = 0; j < targetCount; ++j) {
+            if (j == at) {
+                if (keepB) trimmed.push_back(b);
+                trimmed.push_back(lowered[static_cast<std::size_t>((i + 1) % count)]);
+                trimmed.push_back(lowered[static_cast<std::size_t>(i)]);
+                if (keepA) trimmed.push_back(a);
+                continue;
+            }
+            if (j == (at + 1) % targetCount) continue;  // a, already placed or removed
+            trimmed.push_back(target[j]);
+        }
+        if (trimmed.size() < 3) return refuse(PushPullRefusal::RebuildFailed);
+        target = std::move(trimmed);
+    }
+
+    // The face leaves the surface and becomes the cut's floor, keeping its id
+    // so its colour and selection travel with it. Walls stand only on the
+    // interior edges; the open ones are now the mouth of the cut.
+    std::vector<int> floorLoop;
+    floorLoop.reserve(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) floorLoop.push_back(lowered[static_cast<std::size_t>(i)]);
+    loops[static_cast<std::size_t>(face)] = std::move(floorLoop);
+
+    for (int i = 0; i < count; ++i) {
+        if (isOpen[static_cast<std::size_t>(i)]) continue;
+        const int j = (i + 1) % count;
+        loops.push_back({loop[static_cast<std::size_t>(i)], loop[static_cast<std::size_t>(j)],
+                         lowered[static_cast<std::size_t>(j)],
+                         lowered[static_cast<std::size_t>(i)]});
+        faceIds.push_back(scratch.nextFaceId_++);
+    }
+
+    if (!scratch.rebuildFromLoops(loops, faceIds)) return refuse(PushPullRefusal::RebuildFailed);
+    std::string error;
+    if (!scratch.validate(&error)) return refuse(PushPullRefusal::RebuildFailed);
+
+    const int floor = scratch.faceIndexById(pushedId);
+    if (floor < 0) return refuse(PushPullRefusal::RebuildFailed);
+    *this = std::move(scratch);
+    return floor;
 }
 
 bool Mesh::moveFaceAlongNormal(int face, double distance)

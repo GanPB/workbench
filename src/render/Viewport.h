@@ -34,6 +34,7 @@ enum class ToolKind {
     Fillet,
     TapeMeasure,
     Protractor,
+    Joint,
     Paint,
     Text
 };
@@ -329,6 +330,7 @@ private:
     wb::PushPullTool pushPullTool_;
     wb::OffsetTool offsetTool_;
     wb::FilletTool filletTool_;
+    wb::JointTool jointTool_;
     wb::Unit unit_ = wb::Unit::Millimeter;
     ToolKind tool_ = ToolKind::None;
     wb::SnapHit hoverSnap_;

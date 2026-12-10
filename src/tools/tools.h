@@ -649,6 +649,70 @@ private:
     std::vector<Vec3> preview_;
 };
 
+/// The standard joints the Joint tool can cut. Groove is stopped inside the
+/// face; the others are open along an edge, which is the kernel's open cut.
+enum class JointPreset { Groove, Rabbet, Dado, HalfLap };
+
+/// The preset's English name, for prompts. The viewport translates it.
+const char* jointPresetName(JointPreset preset);
+
+/// Joint: hover a board face and click to cut a preset joint. The nearest face
+/// edge gives the joint its direction and its open side; the hovered point says
+/// where along the face it sits. Width and depth default per preset and can be
+/// typed as `width,depth`. The face under the cursor is highlighted and the
+/// footprint is previewed before the cut, so the placement is visible first.
+class JointTool {
+public:
+    explicit JointTool(Document& document) : document_(document) {}
+
+    void activate();
+    void cancel() { activate(); }
+
+    JointPreset preset() const { return preset_; }
+    /// Switches preset and restores that preset's default dimensions.
+    void setPreset(JointPreset preset);
+    /// Steps through the presets in order, wrapping at either end.
+    void cyclePreset(int step);
+
+    double width() const { return width_; }
+    double depth() const { return depth_; }
+    bool hasFace() const { return face_ >= 0; }
+    int face() const { return face_; }
+
+    void hover(const InferQuery& query);
+    /// Cuts the joint at the hovered point. True when the model changed.
+    bool click(const InferQuery& query);
+
+    /// Sets the dimensions for the preview without cutting. `width` may be 0
+    /// for a half lap, which asks for half the face's width.
+    bool previewDimensions(double width, double depth);
+    /// Cuts at the hovered point with the current dimensions.
+    bool applyDimensions();
+
+    const SnapHit& snap() const { return snap_; }
+    const std::vector<Vec3>& previewLines() const { return preview_; }
+    Prompt prompt(Unit unit) const;
+
+private:
+    /// Builds the footprint on `face` for the current preset. Empty when the
+    /// face has an opening or the footprint does not fit on it.
+    std::vector<Vec3> footprint(int face, const Vec3& point) const;
+    bool cut(const Vec3& point);
+    void updatePreview();
+
+    Document& document_;
+    JointPreset preset_ = JointPreset::Rabbet;
+    double width_ = 0.012;
+    double depth_ = 0.012;
+    int face_ = -1;
+    Vec3 point_{0.0};
+    SnapHit snap_;
+    PushPullRefusal refusal_ = PushPullRefusal::None;
+    /// The footprint itself did not fit, rather than the kernel refusing it.
+    bool tooBig_ = false;
+    std::vector<Vec3> preview_;
+};
+
 /// Rotate: pivot point, then an angle around the vertical axis (typed in
 /// degrees), applied to the selected faces, edges, or vertices.
 class RotateTool {

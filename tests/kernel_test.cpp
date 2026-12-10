@@ -468,10 +468,9 @@ void testPushingThroughTheFarSide()
     checkValid(box, "after a legal inward push");
 }
 
-void testSplitSidePushDoesNotOverlapBottom()
+/// Splits the front side of a 2 x 2 x 1 box in two and returns the left half.
+int splitFrontHalf(wb::Mesh& box)
 {
-    wb::Mesh box = wb::makeBox(wb::Vec3(0.0), wb::Vec3(2.0, 2.0, 1.0));
-
     const auto same = [](const wb::Vec3& a, const wb::Vec3& b) {
         return glm::distance(a, b) <= 1e-9;
     };
@@ -509,36 +508,53 @@ void testSplitSidePushDoesNotOverlapBottom()
         }
     }
     check(side >= 0, "the front side is found after splitting its edges");
-    if (side < 0) return;
+    if (side < 0) return -1;
 
     check(box.splitFace(side, middleBottom, middleTop), "the front side is split in two");
-    int half = -1;
     for (int face = 0; face < box.faceCount(); ++face) {
-        if (box.faceNormal(face).y < -0.99 && box.faceCenter(face).x < 1.0) {
-            half = face;
-            break;
-        }
+        if (box.faceNormal(face).y < -0.99 && box.faceCenter(face).x < 1.0) return face;
     }
-    check(half >= 0, "one split side half is found");
-    if (half < 0) return;
+    return -1;
+}
 
-    const double volume = volumeOf(wb::triangulate(box));
-    check(box.extrudeFace(half, -0.5) < 0,
-          "an inward detached push that overlaps the bottom is refused");
-    check(box.faceCount() == 7, "the refused push does not add duplicate faces");
-    check(near(volumeOf(wb::triangulate(box)), volume, 1e-9),
-          "the refused push leaves the solid unchanged");
+void testSplitSidePushCutsAnOpenNotch()
+{
+    // Pushing half of a side face inward cuts a notch through the top, bottom
+    // and side faces, instead of refusing: the walls that would have stood in
+    // those planes trim the faces they are coplanar with.
+    {
+        wb::Mesh box = wb::makeBox(wb::Vec3(0.0), wb::Vec3(2.0, 2.0, 1.0));
+        const int half = splitFrontHalf(box);
+        check(half >= 0, "one split side half is found");
+        if (half < 0) return;
 
-    int bottom = -1;
-    for (int face = 0; face < box.faceCount(); ++face)
-        if (box.faceNormal(face).z < -0.99) bottom = face;
-    check(bottom >= 0, "the original bottom remains after the refused push");
-    checkValid(box, "after refusing an overlapping split-side push");
+        const double volume = volumeOf(wb::triangulate(box));
+        check(box.extrudeFace(half, -0.5) >= 0,
+              "an inward split-side push cuts a notch open at the side");
+        check(near(volumeOf(wb::triangulate(box)), volume - 0.5, 1e-6),
+              "the notch removes a 1 x 2 x 0.5 block, got " +
+                  std::to_string(volumeOf(wb::triangulate(box))));
+        checkValid(box, "after an inward split-side cut");
 
-    check(box.extrudeFace(half, 0.5) >= 0, "an outward split-side push still works");
-    check(box.faceCount() == 8, "the outward push heals coplanar seams into an L-shaped solid, got " +
-                                    topology(box));
-    checkValid(box, "after an outward split-side push");
+        int bottom = -1;
+        for (int face = 0; face < box.faceCount(); ++face)
+            if (box.faceNormal(face).z < -0.99) bottom = face;
+        check(bottom >= 0, "the trimmed bottom face remains part of the solid");
+    }
+
+    // An outward push of the same half still builds the L-shaped step.
+    {
+        wb::Mesh box = wb::makeBox(wb::Vec3(0.0), wb::Vec3(2.0, 2.0, 1.0));
+        const int half = splitFrontHalf(box);
+        check(half >= 0, "one split side half is found for the outward push");
+        if (half < 0) return;
+
+        check(box.extrudeFace(half, 0.5) >= 0, "an outward split-side push still works");
+        check(box.faceCount() == 8,
+              "the outward push heals coplanar seams into an L-shaped solid, got " +
+                  topology(box));
+        checkValid(box, "after an outward split-side push");
+    }
 }
 
 void testPushOnHalfADividedTopBecomesAStep()
@@ -628,7 +644,7 @@ void testPushOnHalfADividedTopBecomesAStep()
 /// Without Ctrl, a push that can neither move the face nor build a step is
 /// refused. Standing a volume inside the figure would be geometry the user never
 /// asked for.
-void testPushIntoADividedTopIsRefused()
+void testPushIntoADividedTopCutsAStep()
 {
     wb::Mesh mesh;
     mesh.addFaceWelded({{0.0, 0.0, 0.0}, {2.0, 0.0, 0.0}, {2.0, 2.0, 0.0}, {0.0, 2.0, 0.0}});
@@ -667,12 +683,15 @@ void testPushIntoADividedTopIsRefused()
     check(half >= 0, "one half of the split top is found");
     if (half < 0) return;
 
-    const int faces = mesh.faceCount();
-    const int vertices = mesh.vertexCount();
-    check(mesh.extrudeFace(half, -0.2) < 0, "a push into the divided top is refused");
-    check(mesh.faceCount() == faces && mesh.vertexCount() == vertices,
-          "the refused push leaves nothing behind, got " + topology(mesh));
-    checkValid(mesh, "after refusing a push into a divided top");
+    // Pushing half of a divided top down cuts a step into the box: the half
+    // becomes the floor of the notch and the three side faces it reaches are
+    // trimmed, instead of the push being refused.
+    const double volume = volumeOf(wb::triangulate(mesh));
+    check(mesh.extrudeFace(half, -0.2) >= 0, "a push into the divided top cuts a step");
+    check(near(volumeOf(wb::triangulate(mesh)), volume - 0.4, 1e-6),
+          "the step removes half the box top 0.2 deep, got " +
+              std::to_string(volumeOf(wb::triangulate(mesh))));
+    checkValid(mesh, "after cutting a step into a divided top");
 }
 
 void testExtrudeChainStandsVolumesApart()
@@ -2154,10 +2173,10 @@ int main()
     testErasingEdges();
     testSplittingASharedEdge();
     testPushingThroughTheFarSide();
-    testSplitSidePushDoesNotOverlapBottom();
+    testSplitSidePushCutsAnOpenNotch();
     testPushOnHalfADividedTopBecomesAStep();
     testRingTopPushesIntoCollar();
-    testPushIntoADividedTopIsRefused();
+    testPushIntoADividedTopCutsAStep();
     testExtrudeChainStandsVolumesApart();
     testPushLandingOnAFaceLeavesOneFace();
     testStepLandingOnTheEdgeOfAnotherPart();

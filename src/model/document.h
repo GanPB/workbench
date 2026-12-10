@@ -208,6 +208,13 @@ public:
     int extrudeFace(int face, double distance, bool asNew = false,
                     PushPullRefusal* refusal = nullptr);
 
+    /// Cut a joint: draws `footprint` on `face` and pushes it `depth` into the
+    /// solid, as one undo step. The footprint must already be in the face's
+    /// plane and inside it; the kernel still refuses a cut that cannot leave a
+    /// floor. Returns the cut's floor face, or -1 with `refusal` explaining why.
+    int cutJoint(int face, const std::vector<Vec3>& footprint, double depth,
+                 PushPullRefusal* refusal = nullptr);
+
     /// Offset: replaces `face` with an inner face and a ring of quads between
     /// the old and new boundary, as one undo step.
     int offsetFace(int face, double distance);

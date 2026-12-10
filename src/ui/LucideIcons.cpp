@@ -396,6 +396,10 @@ const char* const kProtractorData[] = {
     "M3 17h18",
     "m12 17 5-8",
 };
+// A board with a rebate cut along its top edge: the joint tool's preset cut.
+const char* const kJointData[] = {
+    "M3 6h6v4h6V6h6v12H3z",
+};
 // `copy` is a rect plus one path in Lucide; the rect is written as a path here.
 const char* const kCopyData[] = {
     "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z",
@@ -491,6 +495,10 @@ QPainterPath lucidePath(LucideGlyph glyph)
         case LucideGlyph::Protractor:
             data = kProtractorData;
             count = static_cast<int>(sizeof(kProtractorData) / sizeof(kProtractorData[0]));
+            break;
+        case LucideGlyph::Joint:
+            data = kJointData;
+            count = static_cast<int>(sizeof(kJointData) / sizeof(kJointData[0]));
             break;
         case LucideGlyph::Copy:
             data = kCopyData;

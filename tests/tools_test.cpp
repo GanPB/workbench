@@ -56,6 +56,21 @@ double area(const wb::Document& document)
     return total;
 }
 
+/// Signed volume of a closed model, from its outward-wound triangles.
+double volume(const wb::Document& document)
+{
+    const wb::RenderMesh render = wb::triangulate(document.mesh());
+    const auto& p = render.trianglePositions;
+    double total = 0.0;
+    for (std::size_t i = 0; i + 8 < p.size(); i += 9) {
+        const wb::Vec3 a(p[i + 0], p[i + 1], p[i + 2]);
+        const wb::Vec3 b(p[i + 3], p[i + 4], p[i + 5]);
+        const wb::Vec3 c(p[i + 6], p[i + 7], p[i + 8]);
+        total += glm::dot(a, glm::cross(b, c)) / 6.0;
+    }
+    return total;
+}
+
 /// A camera framed for the metre-scale geometry these tests draw. The app now
 /// opens at a millimetre-scale view, which would leave 3-4 m shapes (and their
 /// far corners) behind the camera, so each test states its own framing.
@@ -7115,6 +7130,186 @@ void closedLinesInsideAFaceSplitIt()
 }
 
 
+/// Presets turn a hovered board face into a joint footprint: the nearest edge
+/// sets the direction and the open side, the hovered point sets the offset, and
+/// the width and depth come from the preset or from typed values. Drawing the
+/// footprint and cutting it are one command, so one undo restores the board.
+void jointPresetsCutBoards()
+{
+    const auto makeBoard = [](wb::Document& document) {
+        check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(0.2, 0.0, 0.0),
+                                wb::Vec3(0.2, 0.1, 0.0), wb::Vec3(0.0, 0.1, 0.0)}),
+              "the joint board is built");
+        check(document.extrudeFace(0, 0.02) >= 0, "the joint board is 20 mm thick");
+    };
+    Camera camera = testCamera();
+
+    {
+        // A rabbet runs flush with the nearest long edge.
+        wb::Document document;
+        makeBoard(document);
+        wb::JointTool joint(document);
+        joint.setPreset(wb::JointPreset::Rabbet);
+        check(near(joint.width(), 0.012) && near(joint.depth(), 0.012),
+              "the rabbet preset is 12 x 12 mm");
+
+        const wb::Vec3 point(0.1, 0.002, 0.02);
+        joint.hover(queryAt(camera, document, point));
+        check(joint.hasFace(), "the rabbet target face is picked");
+        check(joint.previewLines().size() == 8, "the rabbet footprint is previewed");
+
+        const double before = volume(document);
+        const auto revision = document.revision();
+        check(joint.click(queryAt(camera, document, point)), "the rabbet is cut");
+        check(near(before - volume(document), 0.2 * 0.012 * 0.012, 1e-9),
+              "the rabbet removes 200 x 12 x 12 mm, got " +
+                  std::to_string(before - volume(document)));
+        check(document.revision() == revision + 1,
+              "drawing the footprint and cutting it are one undo step");
+        checkValid(document, "after a preset rabbet");
+        check(document.undo() && near(volume(document), before, 1e-9),
+              "one undo restores the rabbet");
+    }
+
+    {
+        // A dado crosses the face from the nearest edge to the far side.
+        wb::Document document;
+        makeBoard(document);
+        wb::JointTool joint(document);
+        joint.setPreset(wb::JointPreset::Dado);
+
+        const wb::Vec3 point(0.1, 0.05, 0.02);
+        joint.hover(queryAt(camera, document, point));
+        const double before = volume(document);
+        check(joint.click(queryAt(camera, document, point)), "the dado is cut");
+        check(near(before - volume(document), 0.012 * 0.1 * 0.008, 1e-9),
+              "the dado removes a 12 x 100 x 8 mm channel, got " +
+                  std::to_string(before - volume(document)));
+        checkValid(document, "after a preset dado");
+    }
+
+    {
+        // A groove is stopped at both ends, and typed values replace the preset.
+        wb::Document document;
+        makeBoard(document);
+        wb::JointTool joint(document);
+        joint.setPreset(wb::JointPreset::Groove);
+
+        const wb::Vec3 point(0.1, 0.03, 0.02);
+        joint.hover(queryAt(camera, document, point));
+        check(joint.previewDimensions(0.008, 0.004), "typed groove dimensions are taken");
+        const double before = volume(document);
+        check(joint.click(queryAt(camera, document, point)), "the groove is cut");
+        check(near(before - volume(document), (0.2 - 0.02) * 0.008 * 0.004, 1e-9),
+              "the stopped groove removes 180 x 8 x 4 mm, got " +
+                  std::to_string(before - volume(document)));
+        checkValid(document, "after a typed groove");
+    }
+
+    {
+        wb::Document document;
+        wb::JointTool joint(document);
+        joint.setPreset(wb::JointPreset::HalfLap);
+        check(near(joint.width(), 0.0) && near(joint.depth(), 0.025),
+              "the half lap asks for half the face and a 25 mm lap");
+        joint.cyclePreset(1);
+        check(joint.preset() == wb::JointPreset::Groove, "the presets wrap at the end");
+        joint.cyclePreset(-1);
+        check(joint.preset() == wb::JointPreset::HalfLap, "the presets wrap backwards");
+    }
+}
+
+/// A footprint drawn flush with a board's edge is not a closed recess: the cut
+/// opens out of the board. These are the three joints the kernel now cuts from
+/// an ordinary drawn face and an inward push, checked by the volume removed.
+void jointCutsOpenThroughTheEdge()
+{
+    // 200 x 100 x 20 mm board, top face at z = 20 mm.
+    const auto makeBoard = [](wb::Document& document) {
+        check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(0.2, 0.0, 0.0),
+                                wb::Vec3(0.2, 0.1, 0.0), wb::Vec3(0.0, 0.1, 0.0)}),
+              "the board plate is built");
+        check(document.extrudeFace(0, 0.02) >= 0, "the board is extruded to 20 mm");
+    };
+    const auto faceWithLoop = [](const wb::Document& document,
+                                 const std::vector<wb::Vec3>& polygon) {
+        for (int face = 0; face < document.mesh().faceCount(); ++face) {
+            const std::vector<int> loop = document.mesh().faceLoop(face);
+            if (loop.size() != polygon.size()) continue;
+            bool all = true;
+            for (const wb::Vec3& point : polygon) {
+                bool found = false;
+                for (int vertex : loop)
+                    if (glm::distance(document.mesh().vertices()[vertex].position, point) < 1e-9)
+                        found = true;
+                if (!found) all = false;
+            }
+            if (all) return face;
+        }
+        return -1;
+    };
+
+    {
+        // Through dado: the footprint's ends lie on the top face's long edges,
+        // so the channel opens out of both sides of the board.
+        wb::Document document;
+        makeBoard(document);
+        const double before = volume(document);
+        const std::vector<wb::Vec3> footprint = {
+            wb::Vec3(0.05, 0.0, 0.02), wb::Vec3(0.15, 0.0, 0.02),
+            wb::Vec3(0.15, 0.1, 0.02), wb::Vec3(0.05, 0.1, 0.02)};
+        check(document.addFace(footprint), "the dado footprint is drawn on the board");
+        const int cut = faceWithLoop(document, footprint);
+        check(cut >= 0, "the dado footprint is a face");
+        check(cut >= 0 && document.extrudeFace(cut, -0.008) >= 0,
+              "the dado is pushed through the board");
+        check(near(before - volume(document), 0.1 * 0.1 * 0.008, 1e-9),
+              "the dado removes a 100 x 100 x 8 mm channel, got " +
+                  std::to_string(before - volume(document)));
+        checkValid(document, "after cutting a through dado");
+    }
+
+    {
+        // Rabbet: the footprint shares one long edge with the board, so the cut
+        // opens along that side and the other three walls stand.
+        wb::Document document;
+        makeBoard(document);
+        const double before = volume(document);
+        const std::vector<wb::Vec3> footprint = {
+            wb::Vec3(0.0, 0.0, 0.02), wb::Vec3(0.2, 0.0, 0.02),
+            wb::Vec3(0.2, 0.012, 0.02), wb::Vec3(0.0, 0.012, 0.02)};
+        check(document.addFace(footprint), "the rabbet footprint is drawn on the board");
+        const int cut = faceWithLoop(document, footprint);
+        check(cut >= 0, "the rabbet footprint is a face");
+        check(cut >= 0 && document.extrudeFace(cut, -0.008) >= 0,
+              "the rabbet is pushed into the board's edge");
+        check(near(before - volume(document), 0.2 * 0.012 * 0.008, 1e-9),
+              "the rabbet removes a 200 x 12 x 8 mm rebate, got " +
+                  std::to_string(before - volume(document)));
+        checkValid(document, "after cutting a rabbet");
+    }
+
+    {
+        // Half-lap notch: a footprint on the end face, open at the end and
+        // through the thickness. The push runs past the face's bottom edge.
+        wb::Document document;
+        makeBoard(document);
+        const double before = volume(document);
+        const std::vector<wb::Vec3> footprint = {
+            wb::Vec3(0.2, 0.0, 0.0), wb::Vec3(0.2, 0.1, 0.0),
+            wb::Vec3(0.2, 0.1, 0.012), wb::Vec3(0.2, 0.0, 0.012)};
+        check(document.addFace(footprint), "the lap footprint is drawn on the end");
+        const int cut = faceWithLoop(document, footprint);
+        check(cut >= 0, "the lap footprint is a face");
+        check(cut >= 0 && document.extrudeFace(cut, -0.03) >= 0,
+              "the half-lap is pushed in from the end");
+        check(near(before - volume(document), 0.1 * 0.012 * 0.03, 1e-9),
+              "the half lap removes a 100 x 12 x 30 mm notch, got " +
+                  std::to_string(before - volume(document)));
+        checkValid(document, "after cutting a half-lap notch");
+    }
+}
+
 /// Without Ctrl, a push on a shape drawn on a face cuts a recess into that
 /// face: the face becomes a ring and the opening's rim carries the ring on one
 /// side and the recess walls on the other. Drawing the opening's own rectangle
@@ -7474,6 +7669,8 @@ int main()
     rectangleFillsAnOpening();
     rectangleFillsARecessOpeningWithAnExtraRimVertex();
     rectangleFillsARecessOpening();
+    jointCutsOpenThroughTheEdge();
+    jointPresetsCutBoards();
     lineTracesAMissingFaceBack();
     stableIdsKeepSelectionAndGroups();
     selectionSurvivesUndo();
