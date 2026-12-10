@@ -2571,6 +2571,99 @@ void tapeMeasureLeavesAGuide()
     check(document.guides().empty(), "the guide is gone");
 }
 
+void protractorReadsAnglesInThePlane()
+{
+    constexpr double kPi = 3.14159265358979323846;
+    wb::Document document;
+    Camera camera = testCamera();
+    document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                      wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)});
+
+    wb::ProtractorTool protractor(document);
+    protractor.activate();
+    const auto revision = document.revision();
+
+    check(!protractor.click(queryAt(camera, document, wb::Vec3(0.0, 0.0, 0.0))),
+          "the first protractor click only sets the corner");
+    check(protractor.hasPivot(), "the corner is held");
+    check(near(protractor.normal().z, 1.0, 1e-9),
+          "the angle is measured in the face's own plane");
+
+    check(!protractor.click(queryAt(camera, document, wb::Vec3(2.0, 0.0, 0.0))),
+          "the second protractor click sets the first edge");
+    check(protractor.hasBase(), "the first edge is held");
+
+    protractor.hover(queryAt(camera, document, wb::Vec3(0.0, 2.0, 0.0)));
+    check(near(protractor.angle(), kPi / 2.0, 1e-6),
+          "a right angle reads ninety degrees, got " +
+              std::to_string(protractor.angle() * 180.0 / kPi));
+    check(!protractor.previewLines().empty(), "the arc is previewed while measuring");
+    check(document.revision() == revision, "reading an angle does not edit the document");
+
+    check(protractor.click(queryAt(camera, document, wb::Vec3(0.0, 2.0, 0.0))),
+          "the third click finishes the reading and leaves a guide");
+    check(!protractor.hasPivot() && !protractor.hasBase(),
+          "finishing drops the pending angle");
+    check(near(protractor.measured(), kPi / 2.0, 1e-6), "the finished reading is kept");
+    check(protractor.prompt(wb::Unit::Millimeter).first.find("90") != std::string::npos,
+          "the status line keeps the reading in degrees");
+
+    check(document.guides().size() == 1, "one angle guide is left");
+    if (document.guides().size() == 1) {
+        const wb::Segment& guide = document.guides()[0];
+        check(guide.dotted, "the angle guide is drawn dotted");
+        check(near(glm::distance(guide.a, guide.b), 2.0, 1e-9),
+              "the guide runs the length of the first edge");
+        check(near(guide.b.x, 0.0, 1e-9) && near(guide.b.y, 2.0, 1e-9),
+              "the guide follows the measured direction");
+    }
+    check(document.mesh().faceCount() == 1, "measuring adds no mesh geometry");
+
+    check(document.undo(), "the angle guide is undoable");
+    check(document.guides().empty(), "undo removes the angle guide");
+    check(document.redo(), "redo brings the angle guide back");
+
+    check(!protractor.click(queryAt(camera, document, wb::Vec3(0.0, 0.0, 0.0))),
+          "the next corner starts another reading");
+    check(!protractor.click(queryAt(camera, document, wb::Vec3(2.0, 0.0, 0.0))),
+          "the next first edge is held");
+    protractor.hover(queryAt(camera, document, wb::Vec3(1.0, 1.0, 0.0)));
+    check(near(protractor.angle(), kPi / 4.0, 1e-6), "a diagonal reads forty-five degrees");
+
+    protractor.activate();
+    check(!protractor.hasPivot() && !protractor.hasBase(), "restarting drops the angle");
+}
+
+void protractorProjectsIntoTheMeasuringPlane()
+{
+    constexpr double kPi = 3.14159265358979323846;
+    wb::Document document;
+    Camera camera = testCamera();
+    document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                      wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)});
+    const int top = document.extrudeFace(0, 1.0);
+    check(top >= 0 && document.mesh().faceCount() == 6, "the box is built");
+
+    wb::ProtractorTool protractor(document);
+    protractor.activate();
+    check(!protractor.click(queryAt(camera, document, wb::Vec3(1.0, 1.0, 1.0))),
+          "the corner is on the box top");
+    check(near(protractor.normal().z, 1.0, 1e-9), "the top face sets the measuring plane");
+    check(!protractor.click(queryAt(camera, document, wb::Vec3(2.0, 1.0, 1.0))),
+          "the first edge runs along the top");
+
+    // A corner at the bottom of the box is snapped through the surface with
+    // x-ray on. Its raw 3D direction reads about 55 degrees from the first
+    // edge, but its direction in the top face's plane is 45, which is what a
+    // protractor reads.
+    wb::InferQuery through = queryAt(camera, document, wb::Vec3(2.0, 0.0, 0.0));
+    through.seeThrough = true;
+    protractor.hover(through);
+    check(near(protractor.angle(), kPi / 4.0, 1e-6),
+          "a point below the plane reads its in-plane angle, got " +
+              std::to_string(protractor.angle() * 180.0 / kPi));
+}
+
 void lineSplitsTheTopOfABox()
 {
     // The reported bug: drawing between the midpoints of two opposite edges of a
@@ -7320,6 +7413,8 @@ int main()
     nonUniformScale();
     rotateAndScaleSelection();
     tapeMeasureLeavesAGuide();
+    protractorReadsAnglesInThePlane();
+    protractorProjectsIntoTheMeasuringPlane();
     textToolPlacesALabel();
     circleSideCountCanBeSet();
     lineAlongAnEdgeDoesNotDuplicateIt();

@@ -31,6 +31,7 @@ enum class LucideGlyph {
     RotateCw,
     Scaling,
     Ruler,
+    Protractor,
     Copy,
     CornerDownRight,
     Type,

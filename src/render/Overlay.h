@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -27,6 +28,35 @@ inline void appendLine(std::vector<float>& data, const Vec3& origin, const Vec3&
         data.push_back(color.r);
         data.push_back(color.g);
         data.push_back(color.b);
+    }
+}
+
+/// A dashed line between two world points. Dashes and gaps are fixed in screen
+/// pixels — `pixel` is the world size of one screen pixel at the line's depth —
+/// so the pattern reads the same at every zoom level. The span is clipped to
+/// about a viewport either side of its middle, which keeps a model-wide
+/// reference line from producing a huge number of dashes from close in.
+inline void appendDashedLine(std::vector<float>& data, const Vec3& origin, const Vec3& from,
+                             const Vec3& to, double pixel, const glm::vec3& color)
+{
+    const Vec3 delta = to - from;
+    double length = glm::length(delta);
+    if (length <= 1e-12) return;
+
+    const Vec3 direction = delta / length;
+    const Vec3 middle = 0.5 * (from + to);
+    const double limit = pixel * 1600.0;
+    Vec3 start = from;
+    if (length > limit * 2.0) {
+        start = middle - direction * limit;
+        length = limit * 2.0;
+    }
+
+    const double dash = std::max(pixel * 6.0, 1e-12);
+    const double step = dash * 1.8;
+    for (double offset = 0.0; offset < length; offset += step) {
+        const double tail = std::min(offset + dash, length);
+        appendLine(data, origin, start + direction * offset, start + direction * tail, color);
     }
 }
 

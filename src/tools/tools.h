@@ -824,6 +824,63 @@ private:
     std::vector<Vec3> preview_;
 };
 
+/// Protractor: click the corner of the angle, click a point along the first
+/// edge, then move to read the angle to the second edge. The angle is measured
+/// in the plane of the face under the corner (the ground when there is none),
+/// so a mitre on a tilted board reads its true angle. A third click finishes
+/// the reading, which the status line keeps like the tape measure keeps its
+/// length, and leaves the second edge as a dashed guide through the corner:
+/// reference geometry that snaps for the next drawing and never cuts the model.
+class ProtractorTool {
+public:
+    explicit ProtractorTool(Document& document) : document_(document) {}
+
+    void activate();
+    void cancel() { activate(); }
+
+    bool hasPivot() const { return hasPivot_; }
+    bool hasBase() const { return hasBase_; }
+    const Vec3& pivot() const { return pivot_; }
+    const Vec3& basePoint() const { return basePoint_; }
+    /// Normal of the plane the angle is measured in: the face under the first
+    /// click, or the ground.
+    const Vec3& normal() const { return plane_.normal; }
+    /// Angle between the first edge and the cursor's edge, 0 to pi. Zero until
+    /// both directions exist in the plane.
+    double angle() const;
+    /// The angle the last finished measurement left.
+    double measured() const { return measured_; }
+
+    void hover(const InferQuery& query);
+    /// First click the corner, the second a point on the first edge, the third
+    /// finishes the reading and leaves its angle as a dashed guide. Returns true
+    /// only from that third click, when the guide was added.
+    bool click(const InferQuery& query);
+
+    const SnapHit& snap() const { return snap_; }
+    const std::vector<Vec3>& previewLines() const { return preview_; }
+    Prompt prompt(Unit unit) const;
+
+private:
+    /// Direction from the pivot to `point`, flattened into the measuring plane.
+    bool directionTo(const Vec3& point, Vec3* direction) const;
+    void updatePreview();
+
+    Document& document_;
+    SnapHit snap_;
+    ShapePlane plane_;
+    Vec3 pivot_{0.0};
+    Vec3 basePoint_{0.0};
+    Vec3 baseDirection_{0.0};
+    Vec3 cursorDirection_{0.0};
+    double baseRadius_ = 0.0;
+    bool hasPivot_ = false;
+    bool hasBase_ = false;
+    bool directionValid_ = false;
+    double measured_ = 0.0;
+    std::vector<Vec3> preview_;
+};
+
 /// Text: the first click places the point being labelled and the second places
 /// the far end of the line, which is where the text goes. That line is kept as
 /// the label's leader, so the text can stand clear of the geometry it names. A

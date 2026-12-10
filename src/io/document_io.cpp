@@ -24,8 +24,9 @@ namespace {
 // per-face finish, written as `facefinish <face> wood` (or brick/concrete);
 // 8 adds the brick and concrete surfaces; 9 names the wood species; 10 adds the
 // pattern finishes; 11 adds softened edges, written as `smooth <a> <b>` with the
-// two file vertex indices the edge runs between.
-constexpr int kFormatVersion = 11;
+// two file vertex indices the edge runs between; 12 adds the dotted guide, a
+// protractor's angle line written as `guide-dotted <a> <b>`.
+constexpr int kFormatVersion = 12;
 
 /// The path handed in is UTF-8, which is what QString::toStdString() produces.
 /// Building the filesystem path from char8_t keeps that meaning on Windows too,
@@ -203,8 +204,9 @@ bool saveDocument(const Document& document, std::ostream& out, std::string* erro
             << edge.b.y << ' ' << edge.b.z << "\n";
 
     for (const Segment& guide : document.guides())
-        out << "guide " << guide.a.x << ' ' << guide.a.y << ' ' << guide.a.z << ' ' << guide.b.x
-            << ' ' << guide.b.y << ' ' << guide.b.z << "\n";
+        out << (guide.dotted ? "guide-dotted " : "guide ") << guide.a.x << ' '
+            << guide.a.y << ' ' << guide.a.z << ' ' << guide.b.x << ' ' << guide.b.y << ' '
+            << guide.b.z << "\n";
 
     // A label writes the text's point and its leader's start. A label with no
     // leader repeats its own position, so the reader needs no extra flag and a
@@ -363,12 +365,16 @@ bool loadDocument(Document& document, std::istream& in, std::string* error)
             std::vector<std::vector<Vec3>> holes(loops.begin() + 1, loops.end());
             if (!loaded.addFaceWithHoles(loops.front(), holes))
                 return bad("a face could not be rebuilt.");
-        } else if (kind == "edge" || kind == "guide") {
+        } else if (kind == "edge" || kind == "guide" || kind == "guide-dotted") {
+            if (kind == "guide-dotted" && version < 12)
+                return bad("a dotted guide in an older file.");
             Vec3 a;
             Vec3 b;
             if (!parsePoint(stream, &a) || !parsePoint(stream, &b) || !atEnd(stream))
                 return bad("malformed line coordinates.");
-            const bool added = kind == "edge" ? loaded.addEdge(a, b) : loaded.addGuide(a, b);
+            const bool added =
+                kind == "edge" ? loaded.addEdge(a, b)
+                                : loaded.addGuide(a, b, kind == "guide-dotted");
             if (!added) return bad("a zero-length or duplicate line.");
         } else if (kind == "point") {
             if (version < 5) return bad("a point entry in an older file.");

@@ -36,6 +36,7 @@ wb::Document makeDocument()
                       wb::Vec3(2.0, 3.0, 0.0), wb::Vec3(0.0, 3.0, 0.0)});
     document.addEdge(wb::Vec3(9.0, 0.0, 0.0), wb::Vec3(11.0, 0.0, 0.0));
     document.addGuide(wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(0.0, 0.0, 2.0));
+    document.addGuide(wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(2.0, 1.0, 0.0), true);
     document.addText(wb::Vec3(1.0, 1.5, 0.0), "Front door");
     document.addText(wb::Vec3(4.0, 1.0, 0.0), wb::Vec3(4.0, 3.0, 0.0), "Name plate");
     document.addPoint(wb::Vec3(5.0, 5.0, 1.0));
@@ -136,9 +137,13 @@ void roundTrip()
               "the loose edge keeps its endpoints");
     }
 
-    check(loaded.guides().size() == 1, "the guide comes back");
-    if (!loaded.guides().empty())
+    check(loaded.guides().size() == 2, "the guides come back");
+    if (loaded.guides().size() == 2) {
         check(near(loaded.guides()[0].b.z, 2.0), "the guide keeps its endpoints");
+        check(!loaded.guides()[0].dotted, "a tape guide stays solid");
+        check(loaded.guides()[1].dotted, "the dotted angle guide comes back dotted");
+        check(near(loaded.guides()[1].b.x, 2.0), "the angle guide keeps its endpoints");
+    }
 
     check(loaded.texts().size() == 2, "the text labels come back");
     if (loaded.texts().size() == 2) {

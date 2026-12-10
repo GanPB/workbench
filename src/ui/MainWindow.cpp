@@ -81,6 +81,7 @@ const ToolEntry kTools[] = {
     {"Rotate", "", true, ToolKind::Rotate, "Q"},
     {"Scale", "", true, ToolKind::Scale, "S"},
     {"Tape Measure", "", true, ToolKind::TapeMeasure, "T"},
+    {"Protractor", "", true, ToolKind::Protractor, "D"},
     {"Offset", "", true, ToolKind::Offset, "F"},
     {"Fillet", "", true, ToolKind::Fillet, "I"},
     {"Text", "", true, ToolKind::Text, "X"},
@@ -173,6 +174,7 @@ QIcon toolIcon(ToolKind kind)
         case ToolKind::Rotate: glyph = wb::LucideGlyph::RotateCw; break;
         case ToolKind::Scale: glyph = wb::LucideGlyph::Scaling; break;
         case ToolKind::TapeMeasure: glyph = wb::LucideGlyph::Ruler; break;
+        case ToolKind::Protractor: glyph = wb::LucideGlyph::Protractor; break;
         case ToolKind::Offset: glyph = wb::LucideGlyph::Copy; break;
         case ToolKind::Fillet: glyph = wb::LucideGlyph::CornerDownRight; break;
         case ToolKind::Text: glyph = wb::LucideGlyph::Type; break;

@@ -1300,12 +1300,14 @@ bool Document::scaleVertices(const std::vector<int>& vertices, const Vec3& pivot
     return true;
 }
 
-bool Document::addGuide(const Vec3& a, const Vec3& b)
+bool Document::addGuide(const Vec3& a, const Vec3& b, bool dotted)
 {
     if (glm::distance(a, b) <= kWeldTolerance) return false;
 
     const Snapshot before = snapshot();
-    guides_.push_back(Segment{a, b});
+    Segment guide{a, b};
+    guide.dotted = dotted;
+    guides_.push_back(guide);
     record(before);
     touch();
     return true;

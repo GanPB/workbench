@@ -1015,6 +1015,94 @@ int main(int argc, char** argv)
         meshRenderer.setOverlayFill(&gl, {});
     }
 
+    // --- A dotted angle guide: dashes at a constant screen size -------------
+    // The protractor draws its angle line in the overlay with the same dashed
+    // builder the viewport uses. A solid line of the same world length is drawn
+    // beside it, and how much of each is inked is compared, so "dotted" means
+    // visibly less coverage than a solid line rather than merely not crashing.
+    {
+        wb::Document guideDocument;
+        Camera guideCamera;
+        guideCamera.setViewport(kWidth, kHeight);
+        guideCamera.setTarget({0.0, 0.0, 0.0});
+        guideCamera.setDistance(10.0);
+
+        const wb::Vec3 dashedStart(-3.0, 0.0, 0.0);
+        const wb::Vec3 dashedEnd(3.0, 0.0, 0.0);
+        const wb::Vec3 solidStart(-3.0, 1.5, 0.0);
+        const wb::Vec3 solidEnd(3.0, 1.5, 0.0);
+        const glm::vec3 color(0.30f, 0.42f, 0.60f);
+        const wb::Vec3 middle = 0.5 * (dashedStart + dashedEnd);
+
+        std::vector<float> lines;
+        wb::overlay::appendDashedLine(lines, wb::Vec3(0.0), dashedStart, dashedEnd,
+                                      guideCamera.worldPerPixelAt(middle), color);
+        wb::overlay::appendLine(lines, wb::Vec3(0.0), solidStart, solidEnd, color);
+
+        meshRenderer.setMesh(&gl, wb::triangulate(guideDocument.mesh()));
+        meshRenderer.setOverlay(&gl, lines);
+        meshRenderer.setOverlayFill(&gl, {});
+        renderFrame(gl, grid, guideCamera, &meshRenderer);
+
+        const QImage guideFrame = fbo.toImage().convertToFormat(QImage::Format_RGB32);
+        guideFrame.save(QStringLiteral("render_angle_guide.png"));
+
+        // The guide's ink is blue against a neutral grid, so a pixel counts only
+        // when it carries that blue bias. Grid lines are grey and must not count.
+        const auto guideInk = [&guideFrame](int x, int y) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int px = x + dx;
+                    const int py = y + dy;
+                    if (px < 0 || py < 0 || px >= guideFrame.width() ||
+                        py >= guideFrame.height())
+                        continue;
+                    const QRgb pixel = guideFrame.pixel(px, py);
+                    if (qBlue(pixel) > qRed(pixel) + 25 && qBlue(pixel) > 110) return true;
+                }
+            }
+            return false;
+        };
+        const auto coverage = [&guideCamera, &guideInk](const wb::Vec3& a, const wb::Vec3& b) {
+            int ax = 0;
+            int ay = 0;
+            int bx = 0;
+            int by = 0;
+            if (!projectToPixel(guideCamera.viewProjection(), a, ax, ay) ||
+                !projectToPixel(guideCamera.viewProjection(), b, bx, by))
+                return -1.0;
+            int drawn = 0;
+            int samples = 0;
+            for (int i = 20; i <= 180; ++i) {
+                const double t = static_cast<double>(i) / 200.0;
+                const int x = static_cast<int>(std::lround(ax + (bx - ax) * t));
+                const int y = static_cast<int>(std::lround(ay + (by - ay) * t));
+                ++samples;
+                if (guideInk(x, y)) ++drawn;
+            }
+            return static_cast<double>(drawn) / samples;
+        };
+
+        const double dashedCoverage = coverage(dashedStart, dashedEnd);
+        const double solidCoverage = coverage(solidStart, solidEnd);
+        std::printf("render_smoke: angle guide coverage dashed %.2f solid %.2f\n",
+                    dashedCoverage, solidCoverage);
+        if (dashedCoverage < 0.0 || solidCoverage < 0.0) {
+            std::printf("render_smoke: an angle guide line projects off-screen\n");
+            ok = false;
+        } else {
+            if (solidCoverage < 0.85) {
+                std::printf("render_smoke: the solid reference line is not drawn\n");
+                ok = false;
+            }
+            if (dashedCoverage < 0.2 || dashedCoverage > solidCoverage * 0.9) {
+                std::printf("render_smoke: the dashed line does not read as dotted\n");
+                ok = false;
+            }
+        }
+        meshRenderer.setOverlay(&gl, {});
+    }
+
     // --- A face with an opening must not be filled across it ----------------
     {
         wb::Mesh holed;

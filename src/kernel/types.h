@@ -13,6 +13,10 @@ using Vec3 = glm::dvec3;
 struct Segment {
     Vec3 a{0.0};
     Vec3 b{0.0};
+    /// Drawn as dashes rather than a solid line. Protractor guides set it so a
+    /// measured angle reads as reference instead of drawn geometry; every other
+    /// segment leaves it false.
+    bool dotted = false;
 };
 
 /// A point drawn on its own: a marker the user can select, move and erase. It

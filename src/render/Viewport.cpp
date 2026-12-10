@@ -231,6 +231,7 @@ Viewport::Viewport(QWidget* parent)
       rotateTool_(document_),
       scaleTool_(document_),
       tapeTool_(document_),
+      protractorTool_(document_),
       textTool_(document_),
       lineTool_(document_),
       rectangleTool_(document_),
@@ -442,6 +443,16 @@ void Viewport::paintGL()
                         QColor::fromRgbF(kInk[0], kInk[1], kInk[2]));
     }
 
+    // The protractor's live angle sits at the cursor, like Rotate's. The
+    // status line carries the same number and keeps the finished reading.
+    if (tool_ == ToolKind::Protractor && protractorTool_.hasBase()) {
+        constexpr double kRadiansToDegrees = 57.2957795130823208768;
+        QString degrees = QString::number(protractorTool_.angle() * kRadiansToDegrees, 'f', 1);
+        if (degrees.endsWith(QLatin1String(".0"))) degrees.chop(2);
+        drawCursorLabel(cursorPosition_, degrees + QStringLiteral("\u00b0"),
+                        QColor::fromRgbF(kInk[0], kInk[1], kInk[2]));
+    }
+
     // Tape measurements remain readable after the guide is committed. The
     // label is screen-facing but rotated to follow the measured segment, with
     // a small light backing so it does not disappear into the model.
@@ -481,8 +492,12 @@ void Viewport::paintGL()
     if (!document_.guides().empty() || (tool_ == ToolKind::TapeMeasure && tapeTool_.hasStart())) {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
-        for (const wb::Segment& guide : document_.guides())
+        // A protractor's angle guide has a direction, not a length worth
+        // reading, so it carries no measurement label.
+        for (const wb::Segment& guide : document_.guides()) {
+            if (guide.dotted) continue;
             drawMeasurementLabel(painter, guide.a, guide.b, glm::distance(guide.a, guide.b));
+        }
         if (tool_ == ToolKind::TapeMeasure && tapeTool_.hasStart() && snap.valid)
             drawMeasurementLabel(painter, tapeTool_.start(), snap.point, tapeTool_.distance());
     }
@@ -774,9 +789,12 @@ void Viewport::rebuildModel()
     }
     // Guides are reference geometry: drawn with the edges, but never in the
     // mesh, so they do not snap, cut, or push/pull. They read as infinite lines,
-    // so each is extended well past the visible height around its anchor.
+    // so each is extended well past the visible height around its anchor. A
+    // dotted guide is drawn in the overlay instead, so its dashes keep a
+    // constant screen size; it is skipped here to avoid a solid line under them.
     const double guideReach = std::max(camera_.viewHeight() * 50.0, 1.0);
     for (const wb::Segment& guide : document_.guides()) {
+        if (guide.dotted) continue;
         const wb::Vec3 direction = guide.b - guide.a;
         const double length = glm::length(direction);
         if (length <= wb::kGeometryEpsilon) continue;
@@ -867,6 +885,7 @@ const wb::SnapHit& Viewport::activeSnap() const
     if (tool_ == ToolKind::Arc) return arcTool_.snap();
     if (tool_ == ToolKind::Polygon) return polygonTool_.snap();
     if (tool_ == ToolKind::TapeMeasure) return tapeTool_.snap();
+    if (tool_ == ToolKind::Protractor) return protractorTool_.snap();
     if (tool_ == ToolKind::Text) return textTool_.snap();
     return kNone;  // push/pull, rotate and scale have no snap marker
 }
@@ -886,6 +905,7 @@ const std::vector<wb::Vec3>& Viewport::activePreview() const
     if (tool_ == ToolKind::Rotate) return rotateTool_.previewLines();
     if (tool_ == ToolKind::Scale) return scaleTool_.previewLines();
     if (tool_ == ToolKind::TapeMeasure) return tapeTool_.previewLines();
+    if (tool_ == ToolKind::Protractor) return protractorTool_.previewLines();
     if (tool_ == ToolKind::Eraser) return eraserTool_.previewLines();
     return kNone;
 }
@@ -908,6 +928,7 @@ void Viewport::resetToolActions()
     rotateTool_.activate();
     scaleTool_.activate();
     tapeTool_.activate();
+    protractorTool_.activate();
     textTool_.activate();
     lineTool_.activate();
     rectangleTool_.activate();
@@ -1200,6 +1221,7 @@ bool Viewport::toolHasPendingAction() const
         case ToolKind::Rotate: return rotateTool_.hasPivot();
         case ToolKind::Scale: return scaleTool_.hasPivot();
         case ToolKind::TapeMeasure: return tapeTool_.hasStart();
+        case ToolKind::Protractor: return protractorTool_.hasPivot();
         case ToolKind::Text: return textTool_.hasAnchor();
         case ToolKind::Eraser: return eraserTool_.stroking();
         default: return false;
@@ -1445,6 +1467,7 @@ void Viewport::hoverTool(const QPointF& position)
         case ToolKind::Offset: offsetTool_.hover(query); break;
         case ToolKind::Fillet: filletTool_.hover(query); break;
         case ToolKind::TapeMeasure: tapeTool_.hover(query); break;
+        case ToolKind::Protractor: protractorTool_.hover(query); break;
         case ToolKind::Text: textTool_.hover(query); break;
         case ToolKind::None: break;
     }
@@ -1602,35 +1625,29 @@ void Viewport::updateOverlay()
                                        normal, color, kMarkerRingColor);
     };
     // Dashes are generated in world space at a constant screen size, so a dotted
-    // reference line stays dotted at every zoom level.
+    // reference line stays dotted at every zoom level. The builder is shared
+    // with the render check, which samples the pixels it produces.
     const auto appendDashedLine = [this, &overlay](const wb::Vec3& from, const wb::Vec3& to,
                                                    const glm::vec3& color) {
-        const wb::Vec3 delta = to - from;
-        double length = glm::length(delta);
-        if (length <= 1e-12) return;
-
-        const wb::Vec3 direction = delta / length;
         const wb::Vec3 middle = 0.5 * (from + to);
-        const double pixel = camera_.worldPerPixelAt(middle);
-
-        // The reference spans the model, but only about a viewport of it can be
-        // seen. Clipping keeps the dash count bounded when a large model is
-        // viewed from close up, where a model-wide dotted line would otherwise
-        // become hundreds of thousands of segments.
-        const double limit = pixel * 1600.0;
-        wb::Vec3 start = from;
-        if (length > limit * 2.0) {
-            start = middle - direction * limit;
-            length = limit * 2.0;
-        }
-
-        const double dash = std::max(pixel * 6.0, 1e-12);
-        const double step = dash * 1.8;
-        for (double offset = 0.0; offset < length; offset += step) {
-            const double tail = std::min(offset + dash, length);
-            appendLine(overlay, renderReference_, start + direction * offset, start + direction * tail, color);
-        }
+        wb::overlay::appendDashedLine(overlay, renderReference_, from, to,
+                                      camera_.worldPerPixelAt(middle), color);
     };
+
+    // A protractor's angle guide is reference, so it is drawn dashed at a
+    // constant screen size rather than as a drawn edge. It keeps the guide's
+    // usual infinite reach, and snapping along it (On Guide) is unchanged, so
+    // the next line or rectangle can be drawn against it.
+    const glm::vec3 angleGuideColor(0.30f, 0.42f, 0.60f);
+    for (const wb::Segment& guide : document_.guides()) {
+        if (!guide.dotted) continue;
+        const wb::Vec3 span = guide.b - guide.a;
+        const double length = glm::length(span);
+        if (length <= wb::kGeometryEpsilon) continue;
+        const wb::Vec3 unit = span / length;
+        const double reach = std::max(camera_.viewHeight() * 50.0, 1.0);
+        appendDashedLine(guide.a - unit * reach, guide.b + unit * reach, angleGuideColor);
+    }
 
     const wb::SelectTool& selection = selectTool_;
     for (int edge : selection.edgeSelection()) appendEdge(document_.mesh(), edge, selectedColor);
@@ -1763,6 +1780,10 @@ void Viewport::updateOverlay()
         }
         if (tool_ == ToolKind::TapeMeasure && tapeTool_.hasStart())
             appendAnchor(tapeTool_.start());
+        if (tool_ == ToolKind::Protractor) {
+            if (protractorTool_.hasPivot()) appendAnchor(protractorTool_.pivot());
+            if (protractorTool_.hasBase()) appendAnchor(protractorTool_.basePoint());
+        }
         if (tool_ == ToolKind::Text && textTool_.hasAnchor()) {
             appendAnchor(textTool_.anchor());
             // Between the two clicks the line follows the cursor as a dotted
@@ -1953,6 +1974,7 @@ void Viewport::emitToolStatus()
         case ToolKind::Offset: prompt = offsetTool_.prompt(unit_); break;
         case ToolKind::Fillet: prompt = filletTool_.prompt(unit_); break;
         case ToolKind::TapeMeasure: prompt = tapeTool_.prompt(unit_); break;
+        case ToolKind::Protractor: prompt = protractorTool_.prompt(unit_); break;
         case ToolKind::Text: prompt = textTool_.prompt(); break;
         case ToolKind::Arc: prompt = arcTool_.prompt(unit_); break;
         case ToolKind::None: break;
@@ -2106,6 +2128,7 @@ bool Viewport::previewMeasurement(const QString& text)
             break;
         }
         case ToolKind::TapeMeasure:
+        case ToolKind::Protractor:
         case ToolKind::Text:
         case ToolKind::Arc:
         case ToolKind::Select:
@@ -2156,6 +2179,9 @@ bool Viewport::submitMeasurement(const QString& text, QString* error)
 
     if (tool_ == ToolKind::TapeMeasure)
         return fail(tr("Tape Measure takes two clicks; there is nothing to type."));
+
+    if (tool_ == ToolKind::Protractor)
+        return fail(tr("The protractor reads angles; there is nothing to type."));
 
     if (tool_ == ToolKind::Arc) {
         const std::vector<std::string> parts = wb::splitMeasurement(text.toStdString());
@@ -2455,6 +2481,7 @@ void Viewport::mousePressEvent(QMouseEvent* event)
             case ToolKind::Rotate: changed = rotateTool_.click(query); break;
             case ToolKind::Scale: changed = scaleTool_.click(query); break;
             case ToolKind::TapeMeasure: changed = tapeTool_.click(query); break;
+            case ToolKind::Protractor: changed = protractorTool_.click(query); break;
             case ToolKind::Text: {
                 // Two clicks: the first is the point, the second the far end of
                 // the line the text sits at, and the box opens on release.

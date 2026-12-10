@@ -389,6 +389,13 @@ const char* const kRulerData[] = {
     "m8.5 6.5 2-2",
     "m17.5 15.5 2-2",
 };
+// Lucide 0.469.0 has no protractor icon, so this one is drawn here in the same
+// 24 x 24 stroked style: a half disc on its straight edge, with a needle.
+const char* const kProtractorData[] = {
+    "M3 17a9 9 0 0 1 18 0",
+    "M3 17h18",
+    "m12 17 5-8",
+};
 // `copy` is a rect plus one path in Lucide; the rect is written as a path here.
 const char* const kCopyData[] = {
     "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z",
@@ -480,6 +487,10 @@ QPainterPath lucidePath(LucideGlyph glyph)
         case LucideGlyph::Ruler:
             data = kRulerData;
             count = static_cast<int>(sizeof(kRulerData) / sizeof(kRulerData[0]));
+            break;
+        case LucideGlyph::Protractor:
+            data = kProtractorData;
+            count = static_cast<int>(sizeof(kProtractorData) / sizeof(kProtractorData[0]));
             break;
         case LucideGlyph::Copy:
             data = kCopyData;

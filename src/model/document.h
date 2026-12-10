@@ -23,8 +23,9 @@ struct Selection {
     /// Labels, by index into `Document::texts()`. A label has no geometry of its
     /// own, so this is the only way to pick one and delete it.
     std::vector<int> texts;
-    /// Tape-measure guides, by index into `Document::guides()`. A guide is
-    /// reference geometry, but it is still a line the user put on the canvas, so
+    /// Tape-measure and protractor guides, by index into `Document::guides()`. A
+    /// guide is reference geometry, but it is still a line the user put on the
+    /// canvas, so
     /// it can be picked and deleted like a drawn line.
     std::vector<int> guides;
 
@@ -296,10 +297,13 @@ public:
     /// geometry it came from.
     bool pasteClipboard(const Vec3& delta);
 
-    /// Tape Measure: a guide line. Guides are reference geometry only: they are
-    /// drawn, but they are not part of the mesh and never snap or cut. Picking
-    /// one puts it in the selection, and Delete replaces it in one step.
-    bool addGuide(const Vec3& a, const Vec3& b);
+    /// Tape Measure and Protractor: a guide line. Guides are reference geometry
+    /// only: they are drawn but are not part of the mesh, so they never cut or
+    /// push/pull; points along them do snap (`On Guide`). Picking one puts it in
+    /// the selection, and Delete removes it in one step.
+    /// `dotted` draws the guide dashed: a protractor's angle line is reference
+    /// geometry like any other guide, but it should not read as an edge.
+    bool addGuide(const Vec3& a, const Vec3& b, bool dotted = false);
     bool eraseGuide(int index);
     const std::vector<Segment>& guides() const { return guides_; }
 

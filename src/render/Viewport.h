@@ -33,6 +33,7 @@ enum class ToolKind {
     Offset,
     Fillet,
     TapeMeasure,
+    Protractor,
     Paint,
     Text
 };
@@ -316,6 +317,7 @@ private:
     wb::RotateTool rotateTool_;
     wb::ScaleTool scaleTool_;
     wb::TapeMeasureTool tapeTool_;
+    wb::ProtractorTool protractorTool_;
     wb::TextTool textTool_;
     wb::LineTool lineTool_;
     wb::RectangleTool rectangleTool_;

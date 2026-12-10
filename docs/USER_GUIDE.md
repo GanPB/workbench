@@ -169,6 +169,7 @@ more columns rather than hiding the ones at the bottom. The following shortcuts 
 | Rotate | Q | Turn the selection around the vertical axis through a pivot |
 | Scale | S | Scale the selection uniformly about a pivot |
 | Tape Measure | T | Measure between two points and leave a guide line |
+| Protractor | D | Read the angle between two edges |
 | Offset | F | Shrink or grow a face's boundary, keeping the plane covered |
 | Fillet | I | Round an edge with a radius between the two faces it joins |
 | Text | X | Place a screen-facing text label |
@@ -516,6 +517,23 @@ its drawn length with **Select** to pick it up: the whole line takes the selecti
 Properties panel reads out its length and both endpoints. Press **Delete** to remove it, Shift-click to add it to a selection alongside
 other things, or click it with the Eraser. Either way the removal is one undo step, and undo brings
 the measurement back.
+
+### Protractor
+
+Click the corner of the angle, then a point along the first edge. As the cursor moves,
+an arc is drawn between the two edges and the angle follows the pointer in the status
+bar and in a small label at the cursor. Click a point along the second edge to finish:
+the reading stays in the status bar and the second edge is left as a dashed guide
+through the corner. The guide is reference geometry like a tape guide: points along it
+snap (`On Guide`), so the next line or rectangle can be drawn against the angle, and
+it can be selected and deleted, with the usual undo. It never cuts or push/pulls, and
+it is saved with the file.
+
+The angle is measured in the plane of the face under the corner, or the ground when
+there is no face there, so a mitre on a tilted board reads its true angle in that
+board's surface. Both points snap through the usual inference, and a point snapped to
+geometry off that plane is projected into it. The protractor adds no mesh geometry and
+takes no typed input; the angle guide is its one edit, and that is one undo step.
 
 ### Text
 

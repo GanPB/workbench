@@ -2,6 +2,82 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 256 — the protractor leaves its angle as a dotted guide
+
+**Asked:** after reading an angle, the protractor should leave a dotted line so the angle can be
+used as a reference for drawing.
+
+**What it does now.** The third click still finishes the reading and keeps it in the status line,
+and now also adds the measured second edge as a **guide through the corner**. It is a real guide, so
+points along it snap (`On Guide`) for the next line or rectangle, it can be selected and erased, it
+is one undo step, and it is saved with the file. It is drawn **dashed**, with dashes at a constant
+screen size at every zoom, and extends like every other guide; the tape measure's guides stay solid.
+No length label is drawn for it, since a direction has no length worth reading.
+
+**How it is stored.** `Segment` gained a `dotted` flag (default false, so loose edges and tape
+guides are untouched) and `Document::addGuide` takes it. The file format is now **version 12**: a
+dotted guide is written `guide-dotted <a> <b>`, the loader refuses that entry below version 12, and
+older files load with every guide solid. `PROJECT_GUIDE` 7.11 records the version. `USER_GUIDE`'s
+protractor section and the tool's prompt (English and Spanish) say that finishing leaves a guide.
+
+**Rendering.** Dotted guides are skipped by the model line buffer (which draws one solid colour for
+every line) and drawn in the overlay. The dashed builder moved from a lambda in `Viewport` to
+`wb::overlay::appendDashedLine` in `src/render/Overlay.h`, so the viewport and the render check
+build the same pattern; it lays dashes out in world space at a fixed pixel length, clipped to about
+a viewport either side. A picked or hovered dotted guide is still redrawn solid in the selection or
+hover colour by the existing guide highlight.
+
+**Limits:** only the second edge is left, not the arc or the first edge. The guide appears at the
+third click, not while aiming. The stored length is the first edge's, so the Properties panel reports
+that length for a line whose length is not meaningful. Undoing the guide does not bring back the
+protractor's reading (undo is document state, the reading is tool state). The angle guide was not
+looked at on a display: its geometry, flag and save/load are tested, but nobody has watched a dashed
+line on screen.
+
+**Verified:** build clean; `ctest` **11/11**. `tools_test` now checks the third click returns true,
+leaves exactly one guide flagged `dotted` running from the corner along (0, 1) for the length of the
+first edge, adds no mesh face, and undoes/redoes; the reading before the third click still leaves
+`revision()` unchanged. `io_test` round-trips a solid and a dotted guide and checks both flags and
+endpoints. The box-top projection case is unchanged and still reads 45 degrees. `render_smoke`
+gained a case that draws the same dashed builder over the grid beside a solid line and samples the
+guide-coloured pixels along both: solid coverage 1.00, dashed 0.81 (written as
+`build/render_angle_guide.png`), which is what "dotted" is held to. A dashed line whose dashes
+vanished would read 1.00 and fail.
+
+## Session 255 — a protractor for checking angles
+
+**Asked:** a protractor, since Workbench 3D is aimed at woodworking and there was no way to check an
+angle while modelling.
+
+**What it does.** `ProtractorTool` takes three clicks: the corner, a point along the first edge, then
+a point along the second edge. It reads the angle between the two directions, 0 to 180 degrees. The
+angle is measured in the plane of the face under the corner (the ground when there is none); an
+inferred point off that plane is projected into it, so a mitre on a tilted board reads its true
+angle in the board's surface. While the second edge is being aimed, the tool previews both rays and
+the arc between them, and the live angle follows the cursor in a label and in the status line; the
+third click keeps the reading in the status line and leaves the model untouched. It adds no
+geometry, so it is not undoable and adds no format version.
+
+**In the window.** A **Protractor** entry in the tool palette beside Tape Measure, shortcut **D**,
+with `LucideGlyph::Protractor`. Lucide 0.469.0 has no protractor icon, so its path data is drawn in
+`LucideIcons.cpp` in the same 24 x 24 stroked style (a half disc with a needle). Spanish covers the
+tool name, all three prompts and the typed-input refusal. `USER_GUIDE` has the shortcut and a
+section, and `PROJECT_GUIDE` lists it under Annotate.
+
+**Limits:** measurement only. There is no persistent dimension entity (roadmap 8), no typed angle,
+no guide line at the measured angle, and the angle is unsigned with no direction. At a corner shared
+by several faces the plane is the face under the pointer, the same rule Rectangle uses; clicking an
+edge between two walls therefore needs the face to be visible where the click lands. The plane is
+fixed by the first click, so a measurement in another plane is a new gesture. Not looked at on a
+display in use: the palette was seen in `screenshot_check`'s main window, but no protractor was
+aimed with a mouse.
+
+**Verified:** build clean; `ctest` **11/11**. New `tools_test` checks: 90 and 45 degrees on a ground
+face, the plane normal reading +Z, the arc preview being drawn, the finished reading surviving the
+third click, `revision()` unchanged and no face added, and a restart clearing the pending angle. On
+a box top, a bottom corner snapped with x-ray on (whose raw 3D direction reads about 55 degrees)
+reads 45 degrees after projection into the top face's plane.
+
 ## Session 254 — signing declined, the Select hint, and section planes
 
 **Signing: declined.** The SignPath Foundation application submitted on 8 December 2026 was declined,
