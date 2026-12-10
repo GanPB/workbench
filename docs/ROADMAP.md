@@ -20,6 +20,7 @@ before it ships.
 | 10 | Sign the Windows builds | distribution | S–M |
 | 12 | Component instancing | product decision | L |
 | 13 | Undo deltas and picking acceleration | performance | L |
+| 15 | Soften and smooth edges | rendering + kernel | M |
 
 ---
 
@@ -196,6 +197,37 @@ session 248 fixed — so the test is crossing, not contact. A real union is out 
 **Verify.** A kernel test pushing one box's face into another asserts the refusal, the named reason,
 and an unchanged model; the existing landing cases must keep passing; `perf_test`'s ceilings on a
 1,020-face model say whether the extra test is affordable.
+
+---
+
+## 15. Soften and smooth edges — P1
+
+**Why.** Every edge between two faces is drawn as a line and every face is shaded from its own
+normal, so a curve is a faceted polygon: a 24-segment circle shows 24 seams and 24 steps in the
+shading. Curves are polylines by design (`PROJECT_GUIDE` rule 5), so the facets are real geometry;
+what is missing is a way to say "these facets are one surface", after which the seams are hidden and
+the shading runs across them. This is SketchUp's soften/smooth, and it is the feature that makes
+drawn curves look drawn rather than chopped.
+
+**What.** A per-edge flag. A softened edge is not drawn, and the normals of the vertices it joins are
+averaged when the vertex buffer is packed, so the light does not step there. The cost is not the
+drawing: the flag has to survive a topology rebuild, and `rebuildFromLoops` makes new half-edges on
+every edit, so the flag has to be keyed to the edge as a vertex pair (or carried through the rebuild
+explicitly) rather than kept on a half-edge. It also needs a command to set and clear it on the
+selected edges (undoable, like every other mutation), a threshold so that softening a box does not
+round its 90° corners into mush, a context-menu entry and a key for it, and a save-format field that
+defaults to "hard" so existing files reload with the shape they were drawn with. Once the flag
+exists, circles and arcs can be created with their segments already softened, which is the case the
+feature is for.
+
+**Where.** `src/kernel/mesh.h`/`.cpp` (edge records, the flag, the rebuild), `src/model/document.cpp`
+(command and edge selection), `src/render/MeshRenderer.cpp` (normal packing), `src/render/Viewport.cpp`
+(edge pass and the menu), `src/io/document_io.cpp`, `src/ui/SpanishText.cpp`, `docs/USER_GUIDE.md`.
+
+**Verify.** A kernel test that softening an edge leaves the triangles, the volume and `validate()`
+untouched and that the flag survives an edit that rebuilds the half-edges; `io_test` for the round
+trip and for an old file loading hard; `screenshot_check` on a cylinder for a shading gradient with no
+seam, which is the visual the feature exists for.
 
 ---
 

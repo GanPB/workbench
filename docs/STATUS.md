@@ -2,6 +2,35 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 250 — a short window took the process down inside std::clamp
+
+**Reported:** an occasional crash at use, `/usr/include/c++/16/bits/stl_algo.h:3616: std::clamp ...
+Assertion '!(__hi < __lo)' failed`, then `Aborted (core dumped)`.
+
+**Cause.** `MainWindow::layoutSidePanels` clamps each side card's preferred height between the card's
+own minimum and the column's `available` height, which is `max(160, viewport height - 44)`. The
+Groups & Components card asks for 220 px while the viewport at its own 240 px minimum leaves the
+column 196, so the lower bound was above the upper one and std::clamp aborts on an inverted range.
+The Properties card (190) has the same gap once the viewport drops under 234. Any resize — or a
+first show of a restored short window — with a card open could hit it; that is why it looked
+intermittent.
+
+**Change.** The floor is capped by the column (`std::min(card.minimum, available)`), so a short
+window shrinks the open card instead of aborting, and the proportional pass already handles a column
+that cannot hold every card at its minimum. The loop now asks `isHidden()` rather than `isVisible()`
+when deciding whether a card is open, which is the predicate the rest of the shell uses
+(`setPropertiesVisible`) and which does not depend on the window being on screen.
+
+**Verified:** `ui_test` now opens Groups & Components in a 400 x 200 viewport. The previous code
+aborts there with the same assertion and signal 134; the new code lays the card out at 196 px, inside
+the viewport. Whole suite 11/11.
+
+**Also this session:** roadmap item 15 records soften/smooth edges as the next rendering item, with
+the design cost named (the flag has to survive `rebuildFromLoops`). Checked what **Copy with Move**
+is: it is the only route into `MoveTool`'s copy mode, but Copy + Paste already places a copy under
+the cursor, so the entry is redundant unless placing a copy with inference against existing geometry
+is worth a menu line of its own.
+
 ## Session 249 — what the next two items actually need
 
 **Asked:** pick up whatever the program needs next, with the roadmap as the queue.

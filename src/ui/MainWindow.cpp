@@ -1694,9 +1694,15 @@ void MainWindow::layoutSidePanels()
     int open = 0;
     int wanted = 0;
     for (Card& card : cards) {
-        if (!card.panel || !card.panel->isVisible()) continue;
-        card.height =
-            std::clamp(card.panel->sizeHint().height(), card.minimum, available);
+        // `isHidden` rather than `isVisible`, the same test the rest of the shell
+        // uses to decide a card is open: a card whose window is not on screen yet
+        // is still logically open, and laying it out needs no show.
+        if (!card.panel || card.panel->isHidden()) continue;
+        // A window can be shorter than the shortest card. The floor is capped by
+        // the column here, because a minimum above `available` hands std::clamp
+        // an inverted range and libstdc++ aborts the process.
+        card.height = std::clamp(card.panel->sizeHint().height(),
+                                 std::min(card.minimum, available), available);
         ++open;
         wanted += card.height;
     }

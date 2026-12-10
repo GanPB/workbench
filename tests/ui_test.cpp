@@ -34,6 +34,7 @@
 #include "model/document.h"
 #include "render/Viewport.h"
 #include "ui/AppStyle.h"
+#include "ui/CollectionsPanel.h"
 #include "ui/MainWindow.h"
 #include "ui/PreferencesDialog.h"
 #include "ui/FinishPanel.h"
@@ -138,6 +139,33 @@ int main(int argc, char** argv)
     // wiring, and the window is never shown, so the box is checked for having
     // been shown rather than for painting.
     Viewport* viewport = window.viewport();
+
+    // A side card has a minimum height the window can go below: Groups &
+    // Components asks for 220 px while the column is `max(160, height - 44)`, so
+    // the viewport at its own 240 px minimum leaves the card 196. That minimum
+    // used to be handed to std::clamp as the lower bound with the smaller column
+    // as the upper one, and libstdc++ aborts on an inverted range, which is what
+    // took the window down after a resize with a card open.
+    {
+        QAction* collectionsAction = nullptr;
+        for (QAction* action : window.findChildren<QAction*>()) {
+            if (action->text() == QStringLiteral("G&roups & Components"))
+                collectionsAction = action;
+        }
+        auto* panel = window.findChild<CollectionsPanel*>();
+        check(collectionsAction != nullptr && panel != nullptr,
+              "the Groups & Components card has a menu action to open it");
+        if (collectionsAction && panel) {
+            collectionsAction->setChecked(false);
+            viewport->resize(400, 200);
+            collectionsAction->setChecked(true);
+            check(!panel->isHidden(), "a short window keeps the open card open");
+            check(panel->height() <= viewport->height(),
+                  "a short window shrinks the card to the room it has");
+            collectionsAction->setChecked(false);
+        }
+    }
+
     viewport->resize(800, 600);
     viewport->setTool(ToolKind::Text);
 
