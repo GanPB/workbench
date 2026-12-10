@@ -222,6 +222,11 @@ private:
     /// around that point rather than moving it.
     Vec3 anchor_{0.0};
     Vec3 cursor_{0.0};
+    /// The point the first click snapped to, kept apart from `corner_` because
+    /// the corner is moved onto the rectangle's plane while this one stays on the
+    /// geometry under the click. Two clicks on one open rim close that rim.
+    Vec3 firstSnap_{0.0};
+    bool hasFirstSnap_ = false;
     bool hasCorner_ = false;
     /// The last click was turned down: the corner is still pending so the
     /// second point can be moved somewhere the face can be made.

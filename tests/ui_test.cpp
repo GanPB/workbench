@@ -213,6 +213,46 @@ int main(int argc, char** argv)
         check(editor->isHidden(), "and the field closes");
     }
 
+    // A rectangle is usually drawn with a press, a drag and a release, the same
+    // gesture the circle and polygon take. Only the second press used to commit,
+    // so dragging left the preview on screen and no face at all.
+    {
+        wb::Document& document = viewport->document();
+        check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.0, 0.0, 0.0),
+                                wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(0.0, 1.0, 0.0)}),
+              "the drag test has a base face");
+        check(document.extrudeFace(0, 1.0) >= 0, "and a box to draw on");
+        viewport->setTool(ToolKind::Rectangle);
+
+        Camera& camera = viewport->camera();
+        camera.setViewport(800, 600);  // the window is never shown, so resizeGL did not run
+        camera.setTarget(wb::Vec3(0.5, 0.5, 0.5));
+        camera.setDistance(2.0);
+        glm::dvec2 from{0.0};
+        glm::dvec2 to{0.0};
+        check(camera.project(wb::Vec3(0.2, 0.2, 1.0), from) &&
+                  camera.project(wb::Vec3(0.7, 0.7, 1.0), to),
+              "the dragged rectangle's corners are on screen");
+
+        const std::size_t before = document.mesh().faceCount();
+        const QPointF dragFrom(from.x, from.y);
+        const QPointF dragTo(to.x, to.y);
+        QMouseEvent press(QEvent::MouseButtonPress, dragFrom, dragFrom, Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(viewport, &press);
+        check(document.mesh().faceCount() == before,
+              "the press only places the rectangle's first corner");
+        QMouseEvent move(QEvent::MouseMove, dragTo, dragTo, Qt::NoButton, Qt::LeftButton,
+                         Qt::NoModifier);
+        QCoreApplication::sendEvent(viewport, &move);
+        QMouseEvent release(QEvent::MouseButtonRelease, dragTo, dragTo, Qt::LeftButton,
+                            Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(viewport, &release);
+        check(document.mesh().faceCount() == before + 1,
+              "releasing the dragged rectangle creates the face");
+        viewport->setTool(ToolKind::Select);
+    }
+
     // Auto-save writes a modified document to its own file, with no dialog. The
     // timer is private and would take minutes, so the slot it fires is called the
     // way the timer would.
