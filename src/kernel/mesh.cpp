@@ -3999,13 +3999,21 @@ int Mesh::extrudeFaceStep(int face, double distance, PushPullRefusal* refusal)
 
     // Every loop of the face gets its own raised copy. A simple face is the
     // one-loop case; a ring becomes a collar whose outer and inner walls stand
-    // on the two boundaries and whose cap keeps the opening.
+    // on the two boundaries and whose cap keeps the opening. The corners weld
+    // onto geometry they land on, which is what stitches a step to what it
+    // reaches; `weld` is false only on the retry below.
     std::vector<std::vector<int>> topLoops(stepLoops.size());
-    for (std::size_t li = 0; li < stepLoops.size(); ++li) {
-        topLoops[li].reserve(stepLoops[li].size());
-        for (int index : stepLoops[li])
-            topLoops[li].push_back(addVertexWelded(vertices_[index].position + delta));
-    }
+    const auto raiseTop = [&](bool weld) {
+        for (std::size_t li = 0; li < stepLoops.size(); ++li) {
+            topLoops[li].clear();
+            topLoops[li].reserve(stepLoops[li].size());
+            for (int index : stepLoops[li]) {
+                const Vec3 raised = vertices_[static_cast<std::size_t>(index)].position + delta;
+                topLoops[li].push_back(weld ? addVertexWelded(raised) : addVertex(raised));
+            }
+        }
+    };
+    raiseTop(true);
 
     // A step whose top would land on existing geometry has nowhere to stand: a
     // cap there would duplicate the face it touches. Refuse rather than stack.
@@ -4018,48 +4026,67 @@ int Mesh::extrudeFaceStep(int face, double distance, PushPullRefusal* refusal)
     // their own shape instead of being dragged along.
     const int faceId = faces_[face].id;
 
-    std::vector<std::vector<int>> loops;
-    std::vector<std::vector<std::vector<int>>> holes;
-    std::vector<int> faceIds;
-    const std::size_t extra = static_cast<std::size_t>(stepLoops.front().size() +
-                                                      stepLoops.size() + 1);
-    loops.reserve(faces_.size() + extra);
-    holes.reserve(faces_.size() + extra);
-    faceIds.reserve(faces_.size() + extra);
-    for (int other = 0; other < faceCount(); ++other) {
-        if (other == face) continue;
-        // Holes travel with their face: dropping them would turn every ring in
-        // the model into a solid patch just because some other face moved.
-        std::vector<std::vector<int>> all = faceLoops(other);
-        std::vector<int> outerLoop;
-        if (!all.empty()) {
-            outerLoop = std::move(all.front());
-            all.erase(all.begin());
-        }
-        loops.push_back(std::move(outerLoop));
-        holes.push_back(std::move(all));
-        faceIds.push_back(faces_[other].id);
-    }
     std::vector<std::pair<Vec3, Vec3>> baseSegments;
-    for (std::size_t li = 0; li < stepLoops.size(); ++li) {
-        const int count = static_cast<int>(stepLoops[li].size());
-        for (int i = 0; i < count; ++i) {
-            const int j = (i + 1) % count;
-            const int a = stepLoops[li][static_cast<std::size_t>(i)];
-            const int b = stepLoops[li][static_cast<std::size_t>(j)];
-            loops.push_back({a, b, topLoops[li][static_cast<std::size_t>(j)],
-                             topLoops[li][static_cast<std::size_t>(i)]});
-            holes.push_back({});
-            faceIds.push_back(nextFaceId_++);
-            baseSegments.emplace_back(vertices_[a].position, vertices_[b].position);
+    const auto commit = [&]() {
+        std::vector<std::vector<int>> loops;
+        std::vector<std::vector<std::vector<int>>> holes;
+        std::vector<int> faceIds;
+        const std::size_t extra = static_cast<std::size_t>(stepLoops.front().size() +
+                                                          stepLoops.size() + 1);
+        loops.reserve(faces_.size() + extra);
+        holes.reserve(faces_.size() + extra);
+        faceIds.reserve(faces_.size() + extra);
+        baseSegments.clear();
+        for (int other = 0; other < faceCount(); ++other) {
+            if (other == face) continue;
+            // Holes travel with their face: dropping them would turn every ring in
+            // the model into a solid patch just because some other face moved.
+            std::vector<std::vector<int>> all = faceLoops(other);
+            std::vector<int> outerLoop;
+            if (!all.empty()) {
+                outerLoop = std::move(all.front());
+                all.erase(all.begin());
+            }
+            loops.push_back(std::move(outerLoop));
+            holes.push_back(std::move(all));
+            faceIds.push_back(faces_[other].id);
         }
-    }
-    loops.push_back(topLoops.front());
-    holes.push_back(
-        std::vector<std::vector<int>>(topLoops.begin() + 1, topLoops.end()));
-    faceIds.push_back(faceId);
+        for (std::size_t li = 0; li < stepLoops.size(); ++li) {
+            const int count = static_cast<int>(stepLoops[li].size());
+            for (int i = 0; i < count; ++i) {
+                const int j = (i + 1) % count;
+                const int a = stepLoops[li][static_cast<std::size_t>(i)];
+                const int b = stepLoops[li][static_cast<std::size_t>(j)];
+                loops.push_back({a, b, topLoops[li][static_cast<std::size_t>(j)],
+                                 topLoops[li][static_cast<std::size_t>(i)]});
+                holes.push_back({});
+                faceIds.push_back(nextFaceId_++);
+                baseSegments.emplace_back(vertices_[a].position, vertices_[b].position);
+            }
+        }
+        loops.push_back(topLoops.front());
+        holes.push_back(
+            std::vector<std::vector<int>>(topLoops.begin() + 1, topLoops.end()));
+        faceIds.push_back(faceId);
+        return rebuildFromLoops(loops, faceIds, &holes);
+    };
 
-    if (!rebuildFromLoops(loops, faceIds, &holes)) return refuse(PushPullRefusal::RebuildFailed);
+    bool built = commit();
+    if (!built) {
+        // A raised cap can land exactly on an edge of the geometry it reaches:
+        // its corner then sits on an existing vertex whose edge already carries
+        // two faces, and welding would ask for a third, so the rebuild refuses.
+        // Build the cap on its own vertices instead: the new surface still ends
+        // on that line and the form reads as joined, which is the result the
+        // same push reaches when it is made in two steps. Nothing is shared, so
+        // no existing face is counted twice.
+        raiseTop(false);
+        built = commit();
+    }
+    if (!built) {
+        pruneUnusedVertices();
+        return refuse(PushPullRefusal::RebuildFailed);
+    }
 
     // Dissolve coplanar seams where a new step wall extends flush with an
     // existing face (for example, pushing out part of a split side face to

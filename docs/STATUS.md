@@ -2,6 +2,103 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 248 — a push that lands on the edge of another part
+
+**Reported:** a frame with one side missing; the fourth side is completed by pulling a small face
+across to the parallel side. One pass refuses with "Push/Pull: refused - the face could not be
+moved"; Ctrl builds it, and pulling it in two halves works.
+
+**Reproduced from the saved model.** `projects/frame.wb` (23 faces, 275 x 480 x 400 mm) has a
+40 mm face at x = 40 mm whose pull of 195.218957 mm lands it exactly on the plane of the standing
+side's inner face. One pass: `RebuildFailed`. Two halves: both accepted. The two routes save
+byte-identical files, so the two-step result is the same geometry, not a different one.
+
+**Cause.** The push takes the step path (`extrudeFaceStep`): the raised cap's corners are welded
+onto geometry they land on (`addVertexWelded`), which is what stitches a step to what it reaches.
+Here the cap's corner lands exactly on a vertex of the standing side's own corner edge — the line
+where two of its faces already meet — so the wall standing on that corner would need a third face
+on an edge that already carries two, and `rebuildFromLoops` refused the whole edit. Two halves
+never hit it because the second half drags the first half's walls (`moveFaceAlongNormal`) instead
+of rebuilding, and a drag does not weld.
+
+**Change.** `extrudeFaceStep` builds the step as before; if the rebuild refuses, it raises the cap
+again on its own vertices (`addVertex` instead of `addVertexWelded`) and rebuilds. The new surface
+still ends on that line, no existing face is counted twice, and the two parts read as joined —
+exactly what the two-step route already produced. If the second build is refused too, the mesh is
+pruned back and the refusal stands.
+
+**Verified:** a new `kernel_test::testStepLandingOnTheEdgeOfAnotherPart` builds a block and a bar
+whose end face is pulled onto the block's corner edge. Against the previous `mesh.cpp` it fails
+with four checks (refused, no cap, volume 0.0056 instead of 0.012); with the change it passes.
+A probe over `projects/frame.wb` shows the single 195.218957 mm pull accepted, 24 faces, valid,
+volume 0.003190803, and its saved file byte-identical to the two-halves file, which reloads with
+24 faces. Full `ctest` **11/11**.
+
+**Limits:** the two parts meet along a line, not across a face, so the model keeps coincident
+vertices there; that is what the two-step route has always produced, and it saves and reloads
+unchanged. Fusing two solids across a shared face is still out of scope (no CSG in the main path).
+
+## Session 247 — a camera move no longer throws the pull off the cursor
+
+**Reported:** with push/pull active, moving the camera made the extrusion preview stop following the
+mouse, and aiming it became hard.
+
+**Cause.** `PushPullTool::measure` took the cursor's whole displacement from `anchorScreen_` — the
+pixel the face was clicked at — while the axis and the pixels-per-metre probe were rebuilt from the
+current camera on every call. A zoom or an orbit changes those two in opposite directions, so the
+next mouse move re-derived the entire distance from a pixel that no longer meant what it did: after
+two notches of zoom, one more pixel of drag came back 19% shorter than the previous frame, and the
+preview sat away from the cursor. The offset itself was correctly held while the camera moved alone
+(the refresh at an unchanged pixel returns early), which is why the jump only appeared on the first
+movement afterwards rather than during the camera move.
+
+**Change.** `measure(query, from)` now adds the cursor's step since the previous hover, scaled by the
+current view, instead of re-deriving the distance from the click pixel. `from` is still the click
+pixel on the first move, which is what keeps a corner click from jumping the pull by the face radius,
+and the offset is still held when the camera moves without moving the cursor, so the zoom behaviour
+`pushPullExtrudesFace` already pinned is unchanged. `anchorScreen_` is gone; `lastScreen_` is the
+single baseline the measurement starts from.
+
+**Verified:** a new `tools_test::pushPullKeepsTrackingTheCursorAfterAZoom` drags 20 px, zooms two
+notches at the cursor, and checks that the offset is unchanged by the zoom, that one further pixel
+pulls outward, and that it moves by less than a quarter. Against the previous `tools.cpp` it fails
+(`0.385` where the drag says `0.474`); with the change it passes. Full `ctest` **11/11**, including
+the existing zoom, close-zoom, corner-click and pointer-rate checks.
+
+**Not verified:** on a display. No wheel, orbit drag or touchpad swipe was watched; the tests call
+the same `Camera::zoom` and the same hover path `Viewport` calls.
+
+**A refused frame-side pull, investigated — no code change.** Reported: with three sides of a frame
+already raised into one solid, the fourth side refuses as "Push/Pull: refused - the face could not
+be moved", yet Ctrl builds that side, and pushing it in two halves works.
+
+Ctrl is by design, not a workaround that happens to work: `asNew` takes `extrudeFaceDetached`, which
+stands a volume on the face's own boundary and never moves the face, so no neighbour can be dragged
+into a fold. Without Ctrl the face is part of a surface, so the push moves it and the faces beside
+it have to stretch; when the raised side's new walls would land in the plane of the side already
+standing there, or the rebuild would duplicate a patch or lose a neighbour's plane, the kernel
+refuses instead of guessing which faces to merge (that is the reason behind `SweepsIntoNeighbour`,
+`NeighbourWouldFold`, `LandsOnFace` and the generic `RebuildFailed`).
+
+A probe (`build/probe_frame.cpp`, a mitered four-side frame pushed up 500 mm a side) shows the split
+helps because of adjacency, not size: with the bottom side raised, the right side is refused whole,
+and after splitting it the half nearest the raised side is still refused (`SweepsIntoNeighbour`)
+while the far half goes up. The exact construction that reaches `RebuildFailed` was not reproduced
+— this frame refuses on the second side, at `SweepsIntoNeighbour` — so the model is still needed to
+say whether that specific refusal is a gap worth closing.
+
+A second probe (a U plate: three sides welded into one outline and pushed up into a solid, then
+every face pushed at a grid of distances) narrowed it further, and the saved model in Session 248
+settled it. Closing the opening by pushing an
+arm's inner face towards the parallel arm is accepted up to 100 mm short of it and refused at
+exactly the width, `NeighbourWouldFold`, because the plate's top and bottom faces would collapse to
+a slit: the form would lose its hole rather than close as a frame. Halves do not rescue that push —
+the second half is refused the same way — so the two-step success the user sees is a different
+construction. A bar's end face pushed into a *separate* solid is not refused at all: the cap and its
+walls pass through the other body (face count unchanged, nothing merged), leaving two volumes
+interpenetrating. Neither probe reaches `RebuildFailed`, so the user's model is still the missing
+piece.
+
 ## Session 246 — closing a folded rim with the rectangle tool
 
 **Asked:** whether opening `projects/tilt.wb` would let the rectangle tool create the faces that

@@ -222,7 +222,9 @@ walls rise on both the outside boundary and around the opening, and the new top 
 
 A pull that ends exactly on another face leaves **one** face there, not two: the face it lands on is
 the end of the new volume. That is what lets a bar be pulled until it meets another part; the two
-surfaces meet without a second, hidden copy of the same face. A face pushed up to the top of a step
+surfaces meet without a second, hidden copy of the same face. A pull that lands on the **edge** of
+another part, rather than on a face, is built the same way: the new surface ends on that line and
+the two parts read as joined instead of the push being refused. A face pushed up to the top of a step
 beside it meets that step the same way: the wall between them collapses onto its own far edge, the
 corners weld together, and the two tops become one face instead of the push being refused. Going
 *past* that height is not refused either: the wall is cut where the step ends, the pushed half
@@ -237,7 +239,9 @@ the opening, the neighbours keep their shape, and the new top keeps the opening.
 
 While a push/pull is in progress the distance is shown at the cursor, in the same box the line tool
 uses for a length. A negative distance is a push and keeps its sign, so the readout also says which
-way the face is going.
+way the face is going. Orbiting, panning or zooming mid-drag leaves the distance where it is, and the
+next movement of the mouse carries on from it at the new view's scale, so the preview keeps up with
+the pointer after a wheel notch or an orbit.
 
 While a push/pull is in progress, the drag snaps onto the plane of any parallel face when it comes
 within a few pixels of it, and that face is tinted. This is how one half of a split face is pulled

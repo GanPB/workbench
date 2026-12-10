@@ -833,6 +833,63 @@ void testPushLandingOnAFaceLeavesOneFace()
     check(second.validate(&error), "the Ctrl result stays valid: " + error);
 }
 
+/// A step whose cap lands exactly on an edge of the part it reaches. The bar and
+/// the block are separate solids that meet along a line, so the cap's corners
+/// sit on a vertex whose edge already carries two faces of the block; welding
+/// them there asks for a third and the rebuild refused the whole push, which the
+/// tool reports as "the face could not be moved".
+///
+/// The push goes through `extrudeFaceStep` rather than `extrudeFace` because a
+/// bar standing on its own would be dragged instead of stepped, and only the
+/// step path welds its cap onto what it reaches.
+void testStepLandingOnTheEdgeOfAnotherPart()
+{
+    const auto addSolid = [](wb::Mesh& mesh, const wb::Vec3& low, const wb::Vec3& high) {
+        const wb::Vec3 v[8] = {{low.x, low.y, low.z},    {high.x, low.y, low.z},
+                               {high.x, high.y, low.z},  {low.x, high.y, low.z},
+                               {low.x, low.y, high.z},   {high.x, low.y, high.z},
+                               {high.x, high.y, high.z}, {low.x, high.y, high.z}};
+        mesh.addFaceWelded({v[0], v[3], v[2], v[1]});
+        mesh.addFaceWelded({v[4], v[5], v[6], v[7]});
+        mesh.addFaceWelded({v[0], v[1], v[5], v[4]});
+        mesh.addFaceWelded({v[1], v[2], v[6], v[5]});
+        mesh.addFaceWelded({v[2], v[3], v[7], v[6]});
+        mesh.addFaceWelded({v[3], v[0], v[4], v[7]});
+    };
+
+    // A block, and a bar whose band ends flush with the block's front face. The
+    // bar's end face is pushed until it lands on the block's side face: the cap
+    // corners then sit on the block's own corner edge.
+    wb::Mesh mesh = wb::makeBox(wb::Vec3(0.2, 0.0, 0.0), wb::Vec3(0.3, 0.2, 0.2));
+    addSolid(mesh, {0.0, 0.2, 0.0}, {0.04, 0.4, 0.2});
+    checkValid(mesh, "before a step lands on the block's edge");
+
+    int end = -1;
+    for (int face = 0; face < mesh.faceCount(); ++face) {
+        if (mesh.faceNormal(face).x > 0.99 && near(mesh.faceCenter(face).x, 0.04)) end = face;
+    }
+    check(end >= 0, "the bar's end face is found, got " + topology(mesh));
+    if (end < 0) return;
+
+    wb::PushPullRefusal refusal = wb::PushPullRefusal::None;
+    const int cap = mesh.extrudeFaceStep(end, 0.16, &refusal);
+    check(cap >= 0,
+          "a step that lands on another part's edge is built, not refused (" +
+              std::string(refusal == wb::PushPullRefusal::None ? "ok" : "refused") + ")");
+    check(refusal == wb::PushPullRefusal::None, "the accepted step reports no refusal");
+    check(cap >= 0 && near(mesh.faceCenter(cap).x, 0.2),
+          "the cap stands on the block's face plane");
+    check(mesh.faceCount() == 12,
+          "the step's walls dissolve into the bar's own sides, so the two solids keep six "
+          "faces each, got " +
+              topology(mesh));
+    check(freeHalfEdges(mesh) == 0, "both solids stay closed");
+    check(near(volumeOf(wb::triangulate(mesh)), 0.012, 1e-9),
+          "the bar and the block keep their volume, got " +
+              std::to_string(volumeOf(wb::triangulate(mesh))));
+    checkValid(mesh, "after a step landing on another part's edge");
+}
+
 void testMovingFacesFreely()
 {
     // Move is push/pull without the normal: the same vertices travel, the
@@ -1986,6 +2043,7 @@ int main()
     testPushIntoADividedTopIsRefused();
     testExtrudeChainStandsVolumesApart();
     testPushLandingOnAFaceLeavesOneFace();
+    testStepLandingOnTheEdgeOfAnotherPart();
     testMovingFacesFreely();
     testSplittingAFaceWithAnInnerLoop();
     testFilletingEdges();
