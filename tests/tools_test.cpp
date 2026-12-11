@@ -7769,6 +7769,57 @@ void jointTurnsItsReferenceEdge()
               std::to_string(other.y));
 }
 
+/// An L-shaped side face: a through dado in the long arm has to stop at that
+/// arm's own far side instead of spanning the concave face's bounding box and
+/// leaving the board, which is what made the tool refuse the cut.
+void jointCutsADadoOnAnLShapedBoard()
+{
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(0.04, 0.0, 0.0),
+                            wb::Vec3(0.04, 0.04, 0.0), wb::Vec3(0.0, 0.04, 0.0)}),
+          "the L board's base is drawn");
+    check(document.extrudeFace(0, 0.5) >= 0, "the 500 mm bar is built");
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(0.0, 0.04, 0.0),
+                            wb::Vec3(0.0, 0.04, 0.04), wb::Vec3(0.0, 0.0, 0.04)}),
+          "the 40 x 40 foot is drawn on the side");
+    int foot = -1;
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        const wb::Vec3 centre = document.mesh().faceCenter(face);
+        if (std::abs(centre.x) < 1e-9 && std::abs(centre.z - 0.02) < 1e-9) foot = face;
+    }
+    check(foot >= 0 && document.extrudeFace(foot, 0.04) >= 0, "the foot is pushed out");
+    checkValid(document, "after building the L");
+
+    // The long side face is concave now; find it by its six corners.
+    int lFace = -1;
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        if (document.mesh().faceLoop(face).size() == 6 &&
+            document.mesh().faceNormal(face).y < -0.99)
+            lFace = face;
+    }
+    check(lFace >= 0, "the L-shaped side face is found");
+
+    Camera camera = testCamera();
+    camera.setTarget(wb::Vec3(0.0, 0.0, 0.18));
+    camera.setDistance(0.8);
+
+    wb::JointTool joint(document);
+    joint.setPreset(wb::JointPreset::Dado);
+    const wb::InferQuery middle = queryAt(camera, document, wb::Vec3(0.02, 0.0, 0.25), 10.0);
+    joint.hover(middle);
+    check(joint.hasFace() && joint.face() == lFace, "the middle of the L face is picked");
+    check(!joint.previewLines().empty(),
+          "the dado previews in the long arm instead of crossing the notch");
+
+    const double before = volume(document);
+    check(joint.click(middle), "the dado cuts the L-shaped board");
+    std::string error;
+    check(document.mesh().validate(&error), "the L stays valid after the dado: " + error);
+    check(near(before - volume(document), 0.04 * 0.012 * 0.008, 1e-9),
+          "the dado removes a 40 x 12 x 8 mm channel, got " +
+              std::to_string(before - volume(document)));
+}
+
 /// A protractor leaves a short dashed guide through its corner. The line tool
 /// has to snap along the whole line that guide is drawn as, not only the span
 /// between its two stored points, or a drawing cannot follow the reference.
@@ -8278,6 +8329,7 @@ int main()
     dadoOnANarrowPost();
     jointPreviewShowsItsPlacement();
     jointTurnsItsReferenceEdge();
+    jointCutsADadoOnAnLShapedBoard();
     aLineFollowsAProtractorGuide();
     lineTracesAMissingFaceBack();
     stableIdsKeepSelectionAndGroups();

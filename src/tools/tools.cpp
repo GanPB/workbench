@@ -5356,10 +5356,16 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
     along /= edgeLength;
     glm::dvec2 inward(-along.y, along.x);
 
-    glm::dvec2 centroid(0.0);
-    for (const glm::dvec2& p : points) centroid += p;
-    centroid /= static_cast<double>(points.size());
-    if (glm::dot(centroid - (edgeStart + edgeEnd) * 0.5, inward) < 0.0) inward = -inward;
+    // The loop's winding says which side is inside. The vertex average is not
+    // enough: on a concave face like an L it can sit on the boundary, leaving
+    // the inward direction undecided.
+    double twiceArea = 0.0;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const glm::dvec2& p = points[i];
+        const glm::dvec2& q = points[(i + 1) % points.size()];
+        twiceArea += p.x * q.y - p.y * q.x;
+    }
+    if (twiceArea < 0.0) inward = -inward;
 
     double minAlong = std::numeric_limits<double>::infinity();
     double maxAlong = -minAlong;
@@ -5374,6 +5380,27 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
         minInward = std::min(minInward, b);
         maxInward = std::max(maxInward, b);
     }
+
+    // How far the face reaches inward from the reference edge at `t` along it.
+    // `maxInward` is the bounding span, which on a concave face can cross a
+    // missing corner; this follows the real boundary instead.
+    const auto inwardReach = [&](double t) {
+        const glm::dvec2 from = edgeStart + along * t;
+        double nearest = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            const glm::dvec2 a = points[i];
+            const glm::dvec2 e = points[(i + 1) % points.size()] - a;
+            const double denominator = inward.x * e.y - inward.y * e.x;
+            if (std::abs(denominator) <= 1e-18) continue;
+            const glm::dvec2 w = a - from;
+            const double reach = (w.x * e.y - w.y * e.x) / denominator;
+            const double segmentParam = (w.x * inward.y - w.y * inward.x) / denominator;
+            if (reach > kGeometryEpsilon && segmentParam >= -1e-9 &&
+                segmentParam <= 1.0 + 1e-9)
+                nearest = std::min(nearest, reach);
+        }
+        return nearest;
+    };
 
     double width = width_;
     if (preset_ == JointPreset::HalfLap && width <= kGeometryEpsilon) {
@@ -5449,11 +5476,10 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
                 b1 = std::min(maxInward, b0 + width);
                 if (b1 - b0 <= kGeometryEpsilon) return {};
                 break;
-            case JointPreset::Dado:
+            case JointPreset::Dado: {
                 // Across the face: the channel starts at this edge and runs to
                 // the far side, so it shows on both of the board's faces.
                 b0 = 0.0;
-                b1 = maxInward;
                 // Rounding can leave the computed last start a hair below the
                 // face's start when the channel is as wide as the face. Clamp
                 // against the face itself so the range stays ordered.
@@ -5461,7 +5487,22 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
                                 std::max(minAlong, maxAlong - width));
                 a1 = std::min(maxAlong, a0 + width);
                 if (a1 - a0 <= kGeometryEpsilon) return {};
+                // The inward reach can shrink inside the footprint's span on a
+                // concave face: an L's long arm reaches only its own far side,
+                // not across the missing corner the bounding span includes.
+                // The reach is linear between boundary vertices, so checking
+                // the span's ends and the vertices inside it is enough.
+                double reach = std::min(inwardReach(a0), inwardReach(a1));
+                for (const glm::dvec2& vertex : points) {
+                    const double vertexAlong = glm::dot(vertex - edgeStart, along);
+                    if (vertexAlong > a0 + 1e-12 && vertexAlong < a1 - 1e-12)
+                        reach = std::min(reach, inwardReach(vertexAlong));
+                }
+                if (!std::isfinite(reach) || reach <= kGeometryEpsilon) return {};
+                b1 = std::min(maxInward, reach);
+                if (b1 - b0 <= kGeometryEpsilon) return {};
                 break;
+            }
             case JointPreset::Dovetail:
                 break;  // handled above
         }

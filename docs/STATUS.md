@@ -2,6 +2,40 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 271 — a through dado follows a concave face's real boundary
+
+**Asked:** a 40 x 40 x 500 mm bar with a 40 mm cube pushed out of one side has L-shaped side
+faces; a dado in the middle of one was refused with "the new faces could not be joined to the
+board".
+
+**Cause.** The through dado's inward span came from `maxInward`, the face's whole bounding span in
+the inward direction. On the L's long arm that span is 80 mm (the bar plus the foot), so the
+footprint crossed the missing corner and left the face. Its corners were outside the polygon, and
+the split/cut that followed could not be stitched back together — hence the join refusal (and, at
+points a little away from the foot, the ordinary "does not fit" message). Reproduced in
+tools_test with the bar at 40 x 40 x 500: the tool refused at the long arm's middle while a
+hand-built 40 x 12 mm footprint at the same place cut cleanly.
+
+**Fix.** `JointTool::footprint` now has an `inwardReach(t)`: the distance from the reference edge
+to the nearest boundary along the inward ray at `t`. A dado takes the smallest reach across its
+own along span, checking the span's ends and every boundary vertex inside it (the reach is linear
+between vertices). On a convex face this is the old `maxInward`; on the L's long arm it is 40 mm,
+so the channel stops at the arm's far side. The interior side of the reference edge now comes from
+the loop's winding rather than the vertex average, which on this face sits exactly on the boundary
+and left the inward direction undecided.
+
+**Where.** `src/tools/tools.cpp` (`footprint`), `tests/tools_test.cpp`
+(`jointCutsADadoOnAnLShapedBoard`).
+
+**Verified:** the new test builds the 40 x 40 x 500 bar and its 40 mm foot, hovers the long side
+face's middle, checks the preview exists, cuts, checks `Mesh::validate`, and checks the removed
+volume is a 40 x 12 x 8 mm channel. Build clean (no new warnings); `ctest` **11/11**.
+
+**Limits:** only the through dado's span is boundary-aware. A rabbet, half lap or groove placed
+against the L's inner step edge can still report that it does not fit, which is true of that edge;
+arrows and the other edge are the way out. The centre snap still uses `Mesh::faceCenter`, which on
+this concave face is a boundary point, so hovering within 5 mm of it can pick that edge.
+
 ## Session 270 — Half is the bottom of a half lap's wheel range
 
 **Asked:** the half lap has a **Half** width; rolling the width below 1 mm should return to it
