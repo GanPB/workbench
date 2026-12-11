@@ -462,8 +462,8 @@ component asks for its name. Right-clicking a face that already belongs to a com
 
 #### Editing a component
 
-Edit Component opens that component: the camera frames it, a banner names it, and picking is
-limited to its own faces. Inside the component a click selects the face itself rather than the
+Edit Component opens that component: the camera frames it, a dotted frame with a light tint is
+drawn around it on the canvas, a banner names it, and picking is limited to its own faces. Inside the component a click selects the face itself rather than the
 whole component, so its pieces can be worked on one at a time; the rest of the model stays visible
 for reference and still snaps, but cannot be selected.
 
@@ -579,7 +579,10 @@ they span the whole edge.
 
 While the footprint is previewed, the clear space between it and each face edge is drawn beside it
 in the project's units, so the placement can be read before the cut: a through dado shows the gap
-to each end, a stopped groove all four gaps, and a rabbet the remaining width of the face.
+to each end, a stopped groove all four gaps, and a rabbet the remaining width of the face. Each
+readout sits just outside the face edge it measures, with a dotted leader back to the gap, and a
+box that would land on another steps further out along its own gap — so on a small piece the boxes
+stay clear of the joint preview instead of covering it.
 
 Choosing the Joint tool opens the Joints card; choosing Paint opens Materials. Closing a card while
 the tool is active does not change the tool, and choosing the tool again brings its card back.

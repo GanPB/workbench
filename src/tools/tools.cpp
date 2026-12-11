@@ -5180,9 +5180,14 @@ void JointTool::hover(const InferQuery& query)
     tooBig_ = false;
 
     centered_ = false;
+    // A face with no loop has no plane to build a footprint on; `faceLoop`
+    // returns an empty list for one whose half-edge is missing, so the face is
+    // dropped here rather than dereferenced below.
+    if (face_ >= 0 && query.mesh->faceLoop(face_).empty()) face_ = -1;
     if (face_ >= 0) {
         const Vec3 normal = query.mesh->faceNormal(face_);
-        const Vec3 planePoint = query.mesh->vertices()[query.mesh->faceLoop(face_).front()].position;
+        const std::vector<int> loop = query.mesh->faceLoop(face_);
+        const Vec3 planePoint = query.mesh->vertices()[loop.front()].position;
         point_ = snap_.valid ? snap_.point : query.mesh->faceCenter(face_);
         // A snap can come from geometry off this face; the footprint is built
         // in the face's plane, so the point is pulled onto it.

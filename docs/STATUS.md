@@ -2,6 +2,60 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 266 — joint readouts clear of the preview, with dotted leaders
+
+**Asked:** the joint placement readouts wanted dotted lines tying each box to the measurement it
+shows, and on a small piece the boxes covered the joint preview, so they needed more room.
+
+**Labels moved outside the piece.** The four gap readouts are no longer drawn at the gap midpoint.
+The overlay takes the screen centroid of the footprint, picks the gap endpoint farther from it as
+the face edge (which end holds the edge differs by preset), and puts the box half a box plus 14 px
+past that edge along the gap direction, with a dotted leader from the edge to the box. The gap
+direction still sets the box's rotation, flipped when needed so the text is upright; a box that
+would collide with one already placed steps further out along its own gap and its leader grows with
+it. Gaps shorter than the old 14 px cutoff now get a readout too: when projection leaves no
+direction, the box is drawn upright beside the edge.
+
+**Crash pass.** `JointTool::hover` read `faceLoop(face_).front()` without checking the loop was
+non-empty; `Mesh::faceLoop` returns an empty loop for a face whose half-edge is missing, so a face
+picked while the mesh was mid-repair would dereference nothing. The face is now dropped if its loop
+is empty. Also re-read the `.front()`/`.back()` uses in `src/render` and `src/tools`: the rest either
+follow an emptiness check or a size check before indexing. The full ASan+UBSan build and suite
+were rebuilt and rerun after both features: **11/11**, no sanitizer report.
+
+**Where.** `src/render/Viewport.cpp` (joint overlay), `src/tools/tools.cpp` (hover guard),
+`docs/USER_GUIDE.md` (Joint section) and this file.
+
+**Limits:** the labels are still boxes without extension lines along the gap itself; the leader
+starts at the face edge and points outward, so it shows which gap a box belongs to but not the
+span's tick marks. Collision handling is distance-based, not rectangle-accurate, and rotates with
+the leader. The drawing was not seen on a display; geometry and labels are QPainter only.
+
+**Verified:** normal build clean; `ctest` **11/11**; ASan+UBSan **11/11**.
+
+## Session 265 — a dotted frame around the component being edited
+
+**Asked:** show the area around the component being edited, so it is clear which object the edit
+applies to.
+
+**What was added.** While a component is open, `Viewport::paintGL` now projects every vertex of the
+component's faces, unions them into one screen rectangle, pads it by 10 px and draws it as a
+rounded dotted frame (2 px on, 4 px off, accent blue) with a very light blue tint (alpha 14). It is
+screen-aligned and follows the camera and any edit that moves or reshapes the component, since it
+is recomputed on every repaint from the component's current faces. The banner naming the
+component is unchanged and sits above it.
+
+**Where.** `src/render/Viewport.cpp` (the `editComponent_ >= 0` overlay block) and
+`docs/USER_GUIDE.md` (Editing a component section).
+
+**Limits:** the frame is the component's whole projected bounding rectangle, not its silhouette,
+so on a diagonal shape it includes some empty corner area; that is what "the area around the
+component" was taken to mean. A component behind the camera has no projected points and simply
+gets no frame. The drawing itself is not asserted by a test — it is QPainter overlay code, checked
+by compiling and by the suite's screenshot run, which does not open a component edit.
+
+**Verified:** build clean; `ctest` **11/11**.
+
 ## Session 264 — a component delete takes its edges with it
 
 **Asked:** session 263 made Delete on any piece of a component remove the whole component, but a

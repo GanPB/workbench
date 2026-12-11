@@ -513,12 +513,103 @@ void Viewport::paintGL()
     }
 
     // The joint's clear space on each side of its footprint, drawn where the
-    // cut will land: this is how the placement is aimed before the click.
+    // cut will land: this is how the placement is aimed before the click. A
+    // small piece leaves only a few pixels between its footprint and its edge,
+    // so the readout sits beyond the edge and a dotted leader points back to
+    // the measurement, instead of the box covering the preview it describes.
     if (tool_ == ToolKind::Joint && jointTool_.hasFace() && !jointTool_.gaps().empty()) {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
+        const glm::dvec2 viewport = camera_.viewportSize();
+        const double scaleX = viewport.x > 0.0 ? width() / viewport.x : 1.0;
+        const double scaleY = viewport.y > 0.0 ? height() / viewport.y : 1.0;
+
+        // The footprint's screen centroid, so a gap is placed towards its face
+        // edge and never back over the joint.
+        QPointF centroid(0.0, 0.0);
+        int centroidCount = 0;
+        for (const wb::Vec3& point : jointTool_.previewLines()) {
+            glm::dvec2 projected;
+            if (!camera_.project(point, projected)) continue;
+            centroid += QPointF(projected.x * scaleX, projected.y * scaleY);
+            ++centroidCount;
+        }
+        if (centroidCount > 0) centroid /= centroidCount;
+
+        std::vector<QPointF> placedJointLabels;
         for (const wb::JointGap& gap : jointTool_.gaps()) {
-            drawMeasurementLabel(painter, gap.from, gap.to, gap.distance);
+            glm::dvec2 fromProjected;
+            glm::dvec2 toProjected;
+            if (!camera_.project(gap.from, fromProjected) ||
+                !camera_.project(gap.to, toProjected))
+                continue;
+            const QPointF from(fromProjected.x * scaleX, fromProjected.y * scaleY);
+            const QPointF to(toProjected.x * scaleX, toProjected.y * scaleY);
+
+            // Which end is the face edge and which the footprint is not fixed
+            // by the preset, so the farther one from the footprint is taken as
+            // the edge: the label belongs outside that.
+            const bool fromIsEdge =
+                centroidCount == 0 || QLineF(from, centroid).length() >=
+                                          QLineF(to, centroid).length();
+            const QPointF edgePoint = fromIsEdge ? from : to;
+            const QPointF innerPoint = fromIsEdge ? to : from;
+
+            QPointF outward = edgePoint - innerPoint;
+            double outwardLength = std::hypot(outward.x(), outward.y());
+            if (outwardLength <= 1e-6) {
+                outward = edgePoint - centroid;
+                outwardLength = std::hypot(outward.x(), outward.y());
+            }
+            // Upright by default when the gap is too short on screen to give a
+            // direction: a few pixels still deserve their number.
+            QPointF unit(0.0, -1.0);
+            if (outwardLength > 1e-6) unit = outward / outwardLength;
+
+            const QString label = QString::fromStdString(wb::formatLength(gap.distance, unit_));
+            const QFontMetrics metrics(painter.font());
+            const QRectF box = metrics.boundingRect(label).adjusted(-5.0, -3.0, 5.0, 3.0);
+            constexpr double kLeaderPixels = 14.0;
+            QPointF centre = edgePoint + unit * (box.width() * 0.5 + kLeaderPixels);
+
+            // Small faces put all four readouts close together: a box that
+            // would land on one already placed steps further out along its own
+            // gap, and its leader grows with it.
+            for (int guard = 0; guard < 4; ++guard) {
+                bool clash = false;
+                for (const QPointF& other : placedJointLabels) {
+                    if (QLineF(centre, other).length() < box.height() + 4.0) {
+                        clash = true;
+                        break;
+                    }
+                }
+                if (!clash) break;
+                centre += unit * (box.height() + 4.0);
+            }
+            placedJointLabels.push_back(centre);
+
+            // Dotted, like the other annotations: the box is a readout, and
+            // the line says which gap it measures without touching the model.
+            const QPointF nearEdge = centre - unit * (box.width() * 0.5);
+            QPen leader(QColor(67, 91, 126, 190), 1.2);
+            leader.setDashPattern({1.5, 3.0});
+            leader.setCapStyle(Qt::RoundCap);
+            painter.setPen(leader);
+            painter.setBrush(Qt::NoBrush);
+            painter.drawLine(edgePoint, nearEdge);
+
+            double angle =
+                std::atan2(unit.y(), unit.x()) * 180.0 / 3.14159265358979323846;
+            if (angle > 90.0 || angle < -90.0) angle += 180.0;
+            painter.save();
+            painter.translate(centre);
+            painter.rotate(angle);
+            painter.setPen(QPen(QColor(67, 91, 126, 210), 1.0));
+            painter.setBrush(QColor(247, 249, 252, 232));
+            painter.drawRoundedRect(box, 4.0, 4.0);
+            painter.setPen(QColor(39, 52, 73));
+            painter.drawText(box, Qt::AlignCenter, label);
+            painter.restore();
         }
     }
 
@@ -692,6 +783,38 @@ void Viewport::paintGL()
     if (editComponent_ >= 0) {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
+
+        // A dotted frame around what is open. Everything else stays on screen
+        // for reference, so the frame is what marks the object the edit applies
+        // to without hiding the rest of the model.
+        const glm::dvec2 editViewport = camera_.viewportSize();
+        const double editScaleX = editViewport.x > 0.0 ? width() / editViewport.x : 1.0;
+        const double editScaleY = editViewport.y > 0.0 ? height() / editViewport.y : 1.0;
+        QRectF frame;
+        bool firstPoint = true;
+        const wb::Mesh& editMesh = document_.mesh();
+        for (int face : document_.componentFaces(editComponent_)) {
+            if (face < 0 || face >= editMesh.faceCount()) continue;
+            for (int vertex : editMesh.faceLoop(face)) {
+                if (vertex < 0 || vertex >= editMesh.vertexCount()) continue;
+                glm::dvec2 projected;
+                if (!camera_.project(editMesh.vertices()[vertex].position, projected)) continue;
+                const QPointF point(projected.x * editScaleX, projected.y * editScaleY);
+                frame = firstPoint ? QRectF(point, point) : frame.united(QRectF(point, point));
+                firstPoint = false;
+            }
+        }
+        if (!firstPoint) {
+            // Kept screen-aligned and slightly clear of the geometry, so the
+            // frame reads as a marker around it rather than as one more edge.
+            frame = frame.adjusted(-10.0, -10.0, 10.0, 10.0);
+            QPen framePen(QColor(37, 99, 235, 200), 1.4);
+            framePen.setDashPattern({2.0, 4.0});
+            framePen.setCapStyle(Qt::RoundCap);
+            painter.setPen(framePen);
+            painter.setBrush(QColor(37, 99, 235, 14));
+            painter.drawRoundedRect(frame, 10.0, 10.0);
+        }
 
         QFont font = painter.font();
         font.setBold(true);
