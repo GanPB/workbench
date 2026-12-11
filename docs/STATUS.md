@@ -2,6 +2,32 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 264 — a component delete takes its edges with it
+
+**Asked:** session 263 made Delete on any piece of a component remove the whole component, but a
+right-click Delete on a component edge still removed the faces and the picked edge and left every
+other edge of the figure behind.
+
+**Cause:** `deleteSelection` called `deleteEntities(ids)` with its default argument,
+`keepBorders = true` — the flag a plain face delete uses so the removed face's outline stays as
+drawn lines to sketch on. Expanding the selection to the component's faces made every removed face
+keep its border, so all its other edges survived as loose lines.
+
+**Fix:** `deleteSelection` now tracks whether it expanded a pick to a whole group or component and
+passes `keepBorders = !deletingWholeObject`. A whole object goes entire; a plain face still leaves
+its outline; a piece deleted inside the open component keeps the old behaviour.
+
+**Where.** `src/model/document.cpp` (`deleteSelection`), `tests/tools_test.cpp`
+(`deletingAComponentMemberDeletesTheComponent` gained loose-line and edge/corner assertions), and
+`tests/ui_test.cpp`, which now drives the reported case through the shell: a cube made a component,
+its border clicked through `Viewport::mousePressEvent`, then `Viewport::deleteSelection` — the same
+call the right-click menu makes.
+
+**Verified:** normal build clean; `ctest` **11/11**. The delete tests check that a component edge
+click removes all six faces, every edge and every corner, leaves no loose lines behind, and that
+one undo restores the cube and its membership. The sanitizer build was not rerun after this small
+change; it is a two-line argument change in code the previous ASan+UBSan run covered.
+
 ## Session 263 — component-wide delete, a crash pass, and joint placement readouts
 
 **Asked:** Delete on any piece of a component should remove the whole component; look for anything

@@ -1540,19 +1540,21 @@ bool Document::deleteSelection()
     // A group or component is one object, so deleting any of its pieces deletes
     // the whole object. The selection itself is left alone, which is what undo
     // should restore.
+    bool deletingWholeObject = false;
     const auto addFaceId = [this, &ids](int face) {
         const int id = mesh_.faceId(face);
         if (id < 0 || std::find(ids.faces.begin(), ids.faces.end(), id) != ids.faces.end())
             return;
         ids.faces.push_back(id);
     };
-    const auto addObjectOfFace = [this, &addFaceId](int face) {
+    const auto addObjectOfFace = [this, &addFaceId, &deletingWholeObject](int face) {
         if (face < 0 || face >= mesh_.faceCount()) return;
         // Inside the open component its pieces are deleted one at a time, the
         // same rule the pointer and the transform tools follow there.
         if (activeComponent_ >= 0 && componentIdForFace(face) == activeComponent_) return;
         const std::vector<int> members = groupFacesForFace(face);
         if (members.empty()) return;
+        deletingWholeObject = true;
         for (int member : members) addFaceId(member);
     };
 
@@ -1570,7 +1572,10 @@ bool Document::deleteSelection()
         }
     }
 
-    return deleteEntities(ids);
+    // A whole object goes entire: keeping each removed face's border as a drawn
+    // line, which is what a plain face delete does so the outline stays to draw
+    // on, left a component's other edges behind as loose lines.
+    return deleteEntities(ids, /*keepBorders=*/!deletingWholeObject);
 }
 
 bool Document::deleteEntities(const SelectionIds& ids, bool keepBorders)

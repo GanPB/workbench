@@ -4236,6 +4236,9 @@ void deletingAComponentMemberDeletesTheComponent()
               "only the face outside the component is left, got " +
                   std::to_string(document.mesh().faceCount()));
         check(document.componentFaces(component).empty(), "the component is gone");
+        check(document.looseEdges().empty(),
+              "the component's edges are not left behind as drawn lines, got " +
+                  std::to_string(document.looseEdges().size()));
 
         check(document.undo(), "the component delete is one undo step");
         check(document.mesh().faceCount() == 3, "undo restores both faces, got " +
@@ -4289,6 +4292,13 @@ void deletingAComponentMemberDeletesTheComponent()
         check(document.mesh().faceCount() == 0,
               "no face of the cube is left, got " +
                   std::to_string(document.mesh().faceCount()));
+        check(document.mesh().halfEdgeCount() == 0 && document.mesh().vertexCount() == 0,
+              "no edge or corner of the cube is left, got " +
+                  std::to_string(document.mesh().halfEdgeCount()) + " edges and " +
+                  std::to_string(document.mesh().vertexCount()) + " vertices");
+        check(document.looseEdges().empty(),
+              "the cube's edges are not left behind as drawn lines, got " +
+                  std::to_string(document.looseEdges().size()));
         check(document.componentFaces(cube).empty(), "the cube component is gone");
         check(document.undo(), "the cube delete is one undo step");
         check(document.mesh().faceCount() == 6 && document.componentFaces(cube).size() == 6,

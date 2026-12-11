@@ -1075,6 +1075,56 @@ int main(int argc, char** argv)
         canvas->endComponentEdit();
     }
 
+    // Delete through the viewport, the way the right-click menu does it: a
+    // border click selects the whole component, and Delete removes all of it.
+    {
+        Viewport* canvas = window.viewport();
+        Camera& camera = canvas->camera();
+        camera.reset();
+        camera.setTarget(glm::dvec3(31.0, 1.0, 1.0));
+        camera.setDistance(8.0);
+        camera.setViewport(canvas->width(), canvas->height());
+
+        wb::Document& doc = canvas->document();
+        while (!doc.texts().empty()) check(doc.eraseText(0), "labels are cleared first");
+        const int facesBefore = doc.mesh().faceCount();
+        const std::size_t looseBefore = doc.looseEdges().size();
+        check(doc.addFace({wb::Vec3(30.0, 0.0, 0.0), wb::Vec3(32.0, 0.0, 0.0),
+                          wb::Vec3(32.0, 2.0, 0.0), wb::Vec3(30.0, 2.0, 0.0)}),
+              "the delete test's cube has a base");
+        check(doc.extrudeFace(doc.mesh().faceCount() - 1, 2.0) >= 0, "the cube is built");
+
+        // The cube's faces by position, since extrusion may renumber them.
+        std::vector<int> cubeFaces;
+        for (int face = 0; face < doc.mesh().faceCount(); ++face) {
+            const wb::Vec3 c = doc.mesh().faceCenter(face);
+            if (c.x >= 29.9 && c.x <= 32.1 && c.y >= -0.1 && c.y <= 2.1 &&
+                c.z >= -0.1 && c.z <= 2.1)
+                cubeFaces.push_back(face);
+        }
+        check(cubeFaces.size() == 6, "the cube has six faces");
+        const int component = doc.createComponent(cubeFaces, "Cube");
+        check(component > 0, "the cube becomes a component");
+
+        canvas->setTool(ToolKind::Select);
+        glm::dvec2 edgeScreen{0.0};
+        check(camera.project(wb::Vec3(31.0, 0.0, 2.0), edgeScreen),
+              "the cube's top front edge projects");
+        clickAt(QPointF(edgeScreen.x, edgeScreen.y));
+        check(doc.selection().faces.size() == 6,
+              "the border click selects all six faces");
+        check(canvas->deleteSelection(), "Delete removes the component");
+        check(doc.mesh().faceCount() == facesBefore, "no face of the cube is left");
+        check(doc.looseEdges().size() == looseBefore,
+              "the cube's edges are not left behind as drawn lines");
+        check(doc.componentFaces(component).empty(), "the component is gone");
+        check(doc.undo(), "the delete is one undo step");
+        check(doc.mesh().faceCount() == facesBefore + 6 &&
+                  doc.componentFaces(component).size() == 6,
+              "undo restores the cube and its membership");
+        check(doc.looseEdges().size() == looseBefore, "undo leaves no drawn line behind");
+    }
+
     if (failures == 0) std::printf("ui_test: all checks passed\n");
     return failures == 0 ? 0 : 1;
 }
