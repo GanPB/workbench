@@ -583,6 +583,20 @@ the card's fields all update as the wheel turns; a plain wheel still zooms. A ha
 starts at **Half** (half the face): scrolling up gives a real 1 mm width, and scrolling back below
 1 mm returns to Half. The other presets stop at 1 mm rather than dropping to zero.
 
+Each preset keeps the width and depth it was last given, so stepping through the presets with
+**[** and **]** comes back to the size already chosen instead of the shipped default.
+
+The preview shows the cut's depth as well as its mouth: the footprint's corners drop into the board
+and a floor joins them, so the joint's depth can be compared with the board's thickness before the
+click. A cut leaves the tool armed — the preset, its size and a turned direction all survive — so a
+run of joints is one hover and one click each. A stopped groove leaves the board face with an
+opening, and that face still takes further joints: the next groove goes beside the first as long as
+its footprint stays in the board and does not cross the opening.
+
+On a concave face — an L-shaped side, a stepped end — every preset is limited by the arm it
+actually sits on rather than by the face's bounding box, so a groove or rabbet near a missing
+corner stays on the board instead of being refused.
+
 Near the middle of a face the placement snaps to the face's **centre** — within 5% of the face's
 smaller span, capped at 5 mm and floored at 0.5 mm — so a dado or groove can be centred without
 measuring. The status line says `centred on the face` while it holds; move off the zone to place a

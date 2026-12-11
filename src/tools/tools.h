@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -653,6 +654,9 @@ private:
 /// face; the others are open along an edge, which is the kernel's open cut.
 enum class JointPreset { Groove, Rabbet, Dado, HalfLap, Dovetail };
 
+/// How many presets there are, for the tables indexed by `JointPreset`.
+inline constexpr int kJointPresetCount = 5;
+
 /// One gap between the joint's footprint and the face's edge, from the point on
 /// the footprint's side to the point on the face's edge. The distance is drawn
 /// where the gap is, so the placement can be aimed before the cut.
@@ -672,18 +676,20 @@ double jointDefaultDepth(JointPreset preset);
 
 /// Joint: hover a board face and click to cut a preset joint. The nearest face
 /// edge gives the joint its direction and its open side; the hovered point says
-/// where along the face it sits. Width and depth default per preset and can be
-/// typed as `width,depth`. The face under the cursor is highlighted and the
-/// footprint is previewed before the cut, so the placement is visible first.
+/// where along the face it sits. Width and depth are remembered per preset and
+/// can be typed as `width,depth`. The footprint and the cut's depth are
+/// previewed before the cut, so the placement is visible first, and the tool
+/// stays armed afterwards for the next joint on the board.
 class JointTool {
 public:
-    explicit JointTool(Document& document) : document_(document) {}
+    explicit JointTool(Document& document);
 
     void activate();
     void cancel() { activate(); }
 
     JointPreset preset() const { return preset_; }
-    /// Switches preset and restores that preset's default dimensions.
+    /// Switches preset and restores the dimensions that preset was last left
+    /// at, falling back to its default the first time.
     void setPreset(JointPreset preset);
     /// Steps through the presets in order, wrapping at either end.
     void cyclePreset(int step);
@@ -714,6 +720,10 @@ public:
 
     const SnapHit& snap() const { return snap_; }
     const std::vector<Vec3>& previewLines() const { return preview_; }
+    /// The cut's walls and floor: pairs of points from each footprint corner
+    /// down by the joint's depth, then the floor outline, so how deep the cut
+    /// goes is visible before it is committed.
+    const std::vector<Vec3>& depthPreviewLines() const { return depthPreview_; }
     /// The gaps beside the previewed footprint, one for each side of the face
     /// the joint leaves free. Empty when there is no footprint.
     const std::vector<JointGap>& gaps() const { return gaps_; }
@@ -727,11 +737,17 @@ private:
                                 std::vector<JointGap>* gaps = nullptr) const;
     bool cut(const Vec3& point);
     void updatePreview();
+    /// Files the current width and depth under the current preset.
+    void rememberDimensions();
 
     Document& document_;
     JointPreset preset_ = JointPreset::Rabbet;
     double width_ = 0.012;
     double depth_ = 0.012;
+    /// The width and depth each preset was last left at, indexed by preset, so
+    /// switching preset and back keeps a typed size instead of the default.
+    std::array<double, kJointPresetCount> presetWidth_{};
+    std::array<double, kJointPresetCount> presetDepth_{};
     int face_ = -1;
     Vec3 point_{0.0};
     SnapHit snap_;
@@ -739,14 +755,19 @@ private:
     /// The footprint itself did not fit, rather than the kernel refusing it.
     bool tooBig_ = false;
     bool centered_ = false;
-    /// A reference edge chosen with the arrow keys, or -1 for the nearest one,
-    /// plus the face it was chosen on so another face starts afresh.
-    int referenceEdge_ = -1;
-    int referenceFace_ = -1;
+    /// A joint direction chosen with the arrow keys: the edge's along and
+    /// inward directions, and the face they were chosen on by stable id. Kept
+    /// as directions rather than an edge index, because a cut this tool makes
+    /// rebuilds the loop that index would have pointed into.
+    bool hasReference_ = false;
+    Vec3 referenceAlong_{0.0};
+    Vec3 referenceInward_{0.0};
+    int referenceFaceId_ = -1;
     /// The edge the last footprint used, so another turn steps from the one on
     /// screen even when it was picked as the nearest.
     mutable int resolvedEdge_ = -1;
     std::vector<Vec3> preview_;
+    std::vector<Vec3> depthPreview_;
     std::vector<JointGap> gaps_;
 };
 

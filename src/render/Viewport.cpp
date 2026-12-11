@@ -20,6 +20,7 @@
 
 #include "infer/infer.h"
 #include "kernel/triangulate.h"
+#include "render/JointLabels.h"
 #include "render/Overlay.h"
 
 namespace {
@@ -513,104 +514,18 @@ void Viewport::paintGL()
     }
 
     // The joint's clear space on each side of its footprint, drawn where the
-    // cut will land: this is how the placement is aimed before the click. A
-    // small piece leaves only a few pixels between its footprint and its edge,
-    // so the readout sits beyond the edge and a dotted leader points back to
-    // the measurement, instead of the box covering the preview it describes.
+    // cut will land: this is how the placement is aimed before the click. The
+    // drawing lives in render/JointLabels, so it can be painted into an image
+    // and checked without a window.
     if (tool_ == ToolKind::Joint && jointTool_.hasFace() && !jointTool_.gaps().empty()) {
+        std::vector<wb::PlacementGap> gaps;
+        gaps.reserve(jointTool_.gaps().size());
+        for (const wb::JointGap& gap : jointTool_.gaps())
+            gaps.push_back({gap.from, gap.to, gap.distance});
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
-        const glm::dvec2 viewport = camera_.viewportSize();
-        const double scaleX = viewport.x > 0.0 ? width() / viewport.x : 1.0;
-        const double scaleY = viewport.y > 0.0 ? height() / viewport.y : 1.0;
-
-        // The footprint's screen centroid, so a gap is placed towards its face
-        // edge and never back over the joint.
-        QPointF centroid(0.0, 0.0);
-        int centroidCount = 0;
-        for (const wb::Vec3& point : jointTool_.previewLines()) {
-            glm::dvec2 projected;
-            if (!camera_.project(point, projected)) continue;
-            centroid += QPointF(projected.x * scaleX, projected.y * scaleY);
-            ++centroidCount;
-        }
-        if (centroidCount > 0) centroid /= centroidCount;
-
-        std::vector<QPointF> placedJointLabels;
-        for (const wb::JointGap& gap : jointTool_.gaps()) {
-            glm::dvec2 fromProjected;
-            glm::dvec2 toProjected;
-            if (!camera_.project(gap.from, fromProjected) ||
-                !camera_.project(gap.to, toProjected))
-                continue;
-            const QPointF from(fromProjected.x * scaleX, fromProjected.y * scaleY);
-            const QPointF to(toProjected.x * scaleX, toProjected.y * scaleY);
-
-            // Which end is the face edge and which the footprint is not fixed
-            // by the preset, so the farther one from the footprint is taken as
-            // the edge: the label belongs outside that.
-            const bool fromIsEdge =
-                centroidCount == 0 || QLineF(from, centroid).length() >=
-                                          QLineF(to, centroid).length();
-            const QPointF edgePoint = fromIsEdge ? from : to;
-            const QPointF innerPoint = fromIsEdge ? to : from;
-
-            QPointF outward = edgePoint - innerPoint;
-            double outwardLength = std::hypot(outward.x(), outward.y());
-            if (outwardLength <= 1e-6) {
-                outward = edgePoint - centroid;
-                outwardLength = std::hypot(outward.x(), outward.y());
-            }
-            // Upright by default when the gap is too short on screen to give a
-            // direction: a few pixels still deserve their number.
-            QPointF unit(0.0, -1.0);
-            if (outwardLength > 1e-6) unit = outward / outwardLength;
-
-            const QString label = QString::fromStdString(wb::formatLength(gap.distance, unit_));
-            const QFontMetrics metrics(painter.font());
-            const QRectF box = metrics.boundingRect(label).adjusted(-5.0, -3.0, 5.0, 3.0);
-            constexpr double kLeaderPixels = 14.0;
-            QPointF centre = edgePoint + unit * (box.width() * 0.5 + kLeaderPixels);
-
-            // Small faces put all four readouts close together: a box that
-            // would land on one already placed steps further out along its own
-            // gap, and its leader grows with it.
-            for (int guard = 0; guard < 4; ++guard) {
-                bool clash = false;
-                for (const QPointF& other : placedJointLabels) {
-                    if (QLineF(centre, other).length() < box.height() + 4.0) {
-                        clash = true;
-                        break;
-                    }
-                }
-                if (!clash) break;
-                centre += unit * (box.height() + 4.0);
-            }
-            placedJointLabels.push_back(centre);
-
-            // Dotted, like the other annotations: the box is a readout, and
-            // the line says which gap it measures without touching the model.
-            const QPointF nearEdge = centre - unit * (box.width() * 0.5);
-            QPen leader(QColor(67, 91, 126, 190), 1.2);
-            leader.setDashPattern({1.5, 3.0});
-            leader.setCapStyle(Qt::RoundCap);
-            painter.setPen(leader);
-            painter.setBrush(Qt::NoBrush);
-            painter.drawLine(edgePoint, nearEdge);
-
-            double angle =
-                std::atan2(unit.y(), unit.x()) * 180.0 / 3.14159265358979323846;
-            if (angle > 90.0 || angle < -90.0) angle += 180.0;
-            painter.save();
-            painter.translate(centre);
-            painter.rotate(angle);
-            painter.setPen(QPen(QColor(67, 91, 126, 210), 1.0));
-            painter.setBrush(QColor(247, 249, 252, 232));
-            painter.drawRoundedRect(box, 4.0, 4.0);
-            painter.setPen(QColor(39, 52, 73));
-            painter.drawText(box, Qt::AlignCenter, label);
-            painter.restore();
-        }
+        wb::drawJointPlacementLabels(painter, camera_, jointTool_.previewLines(), gaps, unit_,
+                                     width(), height());
     }
 
     // Guides go through the model's line buffer, which draws every edge in one
@@ -2011,6 +1926,16 @@ void Viewport::updateOverlay()
 
         for (std::size_t i = 0; i + 1 < preview.size(); i += 2)
             appendLine(overlay, renderReference_, preview[i], preview[i + 1], color);
+
+        if (tool_ == ToolKind::Joint) {
+            // The joint's walls and floor, dimmer than its mouth, so how deep
+            // the cut goes can be judged before the click that commits it.
+            const std::vector<wb::Vec3>& depthPreview = jointTool_.depthPreviewLines();
+            const glm::vec3 depthColor(0.88f, 0.62f, 0.34f);
+            for (std::size_t i = 0; i + 1 < depthPreview.size(); i += 2)
+                appendLine(overlay, renderReference_, depthPreview[i], depthPreview[i + 1],
+                           depthColor);
+        }
 
         // Dotted alignment lines through the anchor and the point under the
         // cursor: a midpoint's perpendicular runs through the opposite midpoint,

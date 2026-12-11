@@ -1103,6 +1103,121 @@ int main(int argc, char** argv)
         meshRenderer.setOverlay(&gl, {});
     }
 
+    // --- A joint preview: its mouth and the cut's depth ----------------------
+    // The Joint tool produces the lines the viewport draws for a previewed
+    // joint: the footprint on the face, and the walls and floor at the cut's
+    // depth. Both are taken from the tool itself and sampled here, so "the
+    // preview shows the depth" is measured in pixels rather than assumed.
+    {
+        wb::Document jointDocument;
+        jointDocument.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.0, 0.0, 0.0),
+                               wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(0.0, 1.0, 0.0)});
+        constexpr double kBoard = 0.30;
+        jointDocument.extrudeFace(0, kBoard);
+
+        Camera jointCamera;
+        jointCamera.setViewport(kWidth, kHeight);
+        jointCamera.setTarget({0.5, 0.5, kBoard * 0.5});
+        jointCamera.setDistance(2.4);
+
+        wb::JointTool joint(jointDocument);
+        joint.setPreset(wb::JointPreset::Rabbet);
+        joint.previewDimensions(0.08, kBoard * 0.6);
+
+        glm::dvec2 screen;
+        if (!jointCamera.project(wb::Vec3(0.5, 0.5, kBoard), screen)) {
+            std::printf("render_smoke: the joint preview point projects off-screen\n");
+            ok = false;
+        } else {
+            wb::InferQuery query;
+            query.mesh = &jointDocument.mesh();
+            query.segments = &jointDocument.looseEdges();
+            query.guides = &jointDocument.guides();
+            query.points = &jointDocument.points();
+            query.camera = &jointCamera;
+            query.screen = screen;
+            joint.hover(query);
+        }
+
+        if (!joint.hasFace() || joint.previewLines().empty() ||
+            joint.depthPreviewLines().empty()) {
+            std::printf("render_smoke: the joint preview produced no lines\n");
+            ok = false;
+        } else {
+            std::vector<float> lines;
+            const glm::vec3 mouthColor(0.88f, 0.44f, 0.08f);
+            const glm::vec3 depthColor(0.88f, 0.62f, 0.34f);
+            for (std::size_t i = 0; i + 1 < joint.previewLines().size(); i += 2)
+                wb::overlay::appendLine(lines, wb::Vec3(0.0), joint.previewLines()[i],
+                                        joint.previewLines()[i + 1], mouthColor);
+            for (std::size_t i = 0; i + 1 < joint.depthPreviewLines().size(); i += 2)
+                wb::overlay::appendLine(lines, wb::Vec3(0.0), joint.depthPreviewLines()[i],
+                                        joint.depthPreviewLines()[i + 1], depthColor);
+
+            meshRenderer.setMesh(&gl, wb::triangulate(jointDocument.mesh()));
+            meshRenderer.setOverlay(&gl, lines);
+            meshRenderer.setOverlayFill(&gl, {});
+            renderFrame(gl, grid, jointCamera, &meshRenderer);
+
+            const QImage jointFrame = fbo.toImage().convertToFormat(QImage::Format_RGB32);
+            jointFrame.save(QStringLiteral("render_joint_preview.png"));
+
+            // The preview's ink is warm — red well above blue — unlike the pale
+            // cool background and the grey grid, so a grid line cannot pass for
+            // a drawn joint.
+            const auto jointInk = [&jointFrame](int x, int y) {
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const int px = x + dx;
+                        const int py = y + dy;
+                        if (px < 0 || py < 0 || px >= jointFrame.width() ||
+                            py >= jointFrame.height())
+                            continue;
+                        const QRgb pixel = jointFrame.pixel(px, py);
+                        if (qRed(pixel) > qBlue(pixel) + 40 && qRed(pixel) > 130) return true;
+                    }
+                }
+                return false;
+            };
+            const auto coverage = [&jointCamera, &jointInk](const wb::Vec3& a,
+                                                            const wb::Vec3& b) {
+                int ax = 0;
+                int ay = 0;
+                int bx = 0;
+                int by = 0;
+                if (!projectToPixel(jointCamera.viewProjection(), a, ax, ay) ||
+                    !projectToPixel(jointCamera.viewProjection(), b, bx, by))
+                    return -1.0;
+                int drawn = 0;
+                int samples = 0;
+                for (int i = 20; i <= 180; ++i) {
+                    const double t = static_cast<double>(i) / 200.0;
+                    const int x = static_cast<int>(std::lround(ax + (bx - ax) * t));
+                    const int y = static_cast<int>(std::lround(ay + (by - ay) * t));
+                    ++samples;
+                    if (jointInk(x, y)) ++drawn;
+                }
+                return static_cast<double>(drawn) / samples;
+            };
+
+            const std::vector<wb::Vec3>& mouth = joint.previewLines();
+            const std::vector<wb::Vec3>& depth = joint.depthPreviewLines();
+            const double mouthCoverage = coverage(mouth[0], mouth[1]);
+            const double wallCoverage = coverage(depth[0], depth[1]);
+            std::printf("render_smoke: joint preview coverage mouth %.2f wall %.2f\n",
+                        mouthCoverage, wallCoverage);
+            if (mouthCoverage < 0.85) {
+                std::printf("render_smoke: the joint's footprint is not drawn\n");
+                ok = false;
+            }
+            if (wallCoverage < 0.5) {
+                std::printf("render_smoke: the joint's depth is not drawn\n");
+                ok = false;
+            }
+        }
+        meshRenderer.setOverlay(&gl, {});
+    }
+
     // --- A face with an opening must not be filled across it ----------------
     {
         wb::Mesh holed;

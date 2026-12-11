@@ -2,6 +2,149 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 276 — the placement readouts painted, and the crossing refusal tested
+
+**Asked:** the two follow-ups left from session 275 (a test for a footprint crossing an opening, and
+the joint's QPainter labels checked by rendering them), then a commit.
+
+**Labels out of the viewport.** The placement readouts — a box per gap with a dotted leader, pushed
+outside the footprint — moved from `Viewport::paintGL` into `src/render/JointLabels.{h,cpp}`. The
+helper takes the camera, the footprint and a `PlacementGap` list, so `render/` still does not depend
+on `tools/`; the viewport converts `JointGap` to `PlacementGap` at the call. Behaviour is unchanged.
+
+**The labels, painted.** `ui_test` now paints four readouts onto a 360 x 260 image through the real
+helper and counts ink: it must appear (more than 200 dark pixels), most of it must lie **outside the
+footprint's screen box** (the promise session 266 made), and an empty gap list must leave the image
+blank. That is the first check that executes the label drawing rather than compiling it.
+
+**The crossing refusal.** `twoGroovesOnOneBoardFace` now aims a groove beside the first opening,
+confirms it previews, turns the reference edge once so the strip runs across the opening, and checks
+the preview disappears — the guard added in session 275 now has a test.
+
+**Where.** New `src/render/JointLabels.{h,cpp}` (added to `WORKBENCH_SOURCES`), `src/render/Viewport.cpp`,
+`tests/ui_test.cpp`, `tests/tools_test.cpp`.
+
+**Verified:** build clean, no project warnings; `ctest` **11/11**; `git diff --check` clean. The
+labels' appearance is not compared with a picture — the test holds ink and placement, not pixels of
+the golden kind.
+
+**Still open:** roadmap 16, a joint flush against an existing pocket wall, remains a kernel
+construction and was not attempted.
+
+## Session 275 — more joints on the same face, and the preview measured in pixels
+
+**Asked:** the three follow-ups from session 274 — cut again on a face that already has an opening,
+verify the joint preview by pixels, and make a second rabbet back to back with the first work.
+
+**Opening faces take more joints.** `JointTool::footprint` no longer refuses a face with more than
+one loop: it builds on the face's outer loop and refuses a footprint that would cross an opening
+(every hole edge is tested against the footprint's outline) or enclose one (a hole vertex inside the
+footprint). A probe first showed the kernel already accepts `Document::cutJoint` on a ring face, so
+this was a tool-side guard, not a modelling limit. A board with one groove now takes the next beside
+it. The same probe showed the crossing case refused, which is what the new guard is for.
+
+**The preview, measured in pixels.** `render_smoke` gained a case that takes `previewLines()` and
+`depthPreviewLines()` from a real `JointTool`, draws them with the viewport's two colours, and
+samples along a mouth edge and along a wall: coverage **1.00** and **1.00**, written as
+`build/render_joint_preview.png`. A preview that stopped at the mouth would fail the wall sample.
+The QPainter labels are still outside this check — they are not part of the GL overlay.
+
+**The adjacent rabbet was not made to work.** A second rabbet flush against the first pocket's wall
+is still refused with `NeighbourWouldFold`, checked again after the direction-based reference was
+written. The footprint asks for a new wall in the existing wall's own plane, `neighbourEffect`
+reports a flip, and neither rescue applies: `extrudeFaceMeet` and `extrudeFacePast` are outward
+constructions requiring `distance > 0`, while a joint is a cut. That needs a new open-cut
+construction, so it is recorded as roadmap item 16 rather than half-built. Taking the same edge
+wider in one joint is the supported way to remove more material.
+
+**Where.** `src/tools/tools.cpp` (`footprint`), `tests/tools_test.cpp` (`twoGroovesOnOneBoardFace`),
+`tests/render_smoke.cpp` (the joint preview case), `docs/USER_GUIDE.md` (Joint section).
+
+**Verified:** build clean, no project warnings; `ctest` **11/11**, `git diff --check` clean.
+`twoGroovesOnOneBoardFace` cuts a stopped groove, checks the board's face now carries an opening,
+then previews and cuts a second groove beside it and validates the mesh; the first attempt aimed the
+second groove across the first and the guard refused it, which is why the test aims at the board's
+near edge instead. The render case prints and asserts the two coverage figures.
+
+**Limits:** the crossing/enclosing refusal has no dedicated test of its own, since which edge a
+groove runs along depends on the cut face's loop order. The preview and labels were still not
+viewed on a display; only the overlay lines are measured, not the placement readouts.
+
+## Session 274 — the joint feature's rough edges: sizes, depth, arming, boundaries
+
+**Asked:** improve the joint feature overall, through three points raised in the review: remember
+each preset's size and stay armed after a cut; show the cut's depth in the preview; make every
+preset boundary-aware on a concave face rather than only the dado.
+
+**Sizes are per preset.** `JointTool` keeps `presetWidth_`/`presetDepth_` indexed by `JointPreset`,
+filled from the defaults on construction and updated by `rememberDimensions()` whenever a size is
+given (typed, wheeled, or through the card). `setPreset` files the preset being left and restores
+the one being entered, so `[`/`]` and the Joints card no longer throw a typed size away.
+
+**The tool stays armed.** `cut()` no longer calls `activate()` after a successful cut: the preset,
+its dimensions and the chosen direction survive, and only the hovered face and previews are
+dropped, because the cut rebuilt the mesh. The chosen direction is now stored as **directions**
+(`referenceAlong_`, `referenceInward_`, with the face's stable id) rather than as an edge index: a
+cut replaces the loop that index pointed into, which the first draft of this session hit — a second
+cut on the same face silently changed direction. `footprint` matches edges parallel to the stored
+direction with the face still on the same side, and takes the nearest of them, so the turned joint
+stays where it is on screen.
+
+**Depth preview.** `JointTool::depthPreviewLines()` holds one wall line per footprint corner into
+the board plus the floor outline; `Viewport::paintGL` draws it beside the footprint in a dimmer
+amber. Nothing in the model changes, so it follows the card, the wheel and the typed path.
+
+**Boundaries for every preset.** The reach machinery the dado gained in session 271 is now
+`reachAlong(t, dir)` with `inwardReach`, `backReach` and `spanReach(a0, a1)`. A groove's placement
+clamps against the arm's real depth, a rabbet or half lap caps its width by it, and both placement
+readouts measure to the real boundary on either side. Previously only the dado did this, so a
+groove on an L placed from a turned edge could be clamped into the missing corner and refused.
+
+**Where.** `src/tools/tools.{h,cpp}` (`JointTool`), `src/render/Viewport.cpp` (depth preview),
+`tests/tools_test.cpp` (`jointRemembersEachPresetsDimensions`, `jointPreviewShowsItsDepth`,
+`jointStaysArmedAfterACut`, `aGrooveOnAConcaveFaceStaysOnIt`), `docs/USER_GUIDE.md` (Joint section).
+
+**Verified:** build clean, no project warnings; `ctest` **11/11**. Two negative runs pin the new
+checks: with the groove capped by the bounding span again (session 271's `maxInward`), `tools_test`
+fails on "a groove from the bottom edge still fits"; with the projection measured to the bounding
+span, it fails on "the dado's placement gap stays on the face" (session 273). The arming test cuts a
+rabbet, checks the preset and size survive, checks the turned direction is unchanged on the next
+hover of the same board, and cuts a second rabbet on another board with no re-selection.
+
+**Limits, found while testing.** A stopped groove leaves its board face with an opening, and
+`footprint` refuses a face with more than one loop, so a second groove on that same face is still
+refused — the tool is armed, but the face is not cuttable. A second rabbet flush against the first
+one's wall was also refused by the kernel; the test therefore cuts the second rabbet on a second
+board. Only previews are asserted for the concave groove; nothing was cut there. The depth preview
+and the joint overlays were not seen on a display.
+
+## Session 273 — a concave dado's placement gap measures to a real edge
+
+**Asked:** review the recent work, then what the joint feature still needs.
+
+**Found.** Session 271 capped a dado's far side at the face's real boundary
+(`inwardReach`) but left the placement readout measuring to `maxInward`, the bounding span. On the
+L face those differ by 40 mm, so the box beside the dado claimed 40 mm of clear space on the side
+where the footprint is already flush with the arm's far edge, with its leader running off the board
+into the missing corner.
+
+**Fix.** The gap beyond the footprint now ends at `min(maxInward, inwardReach(midAlong))`, the real
+boundary where the footprint sits. On a convex face the two are the same, so nothing else moves; a
+gap that closes to zero is dropped as before.
+
+**Where.** `src/tools/tools.cpp` (`footprint`, the generic preset branch) and
+`tests/tools_test.cpp` (`jointCutsADadoOnAnLShapedBoard`, which now checks every reported gap's two
+endpoints lie on the face through `Mesh::pointWithinFace`).
+
+**Verified:** build clean; `ctest` **11/11**. The new check was proved to catch the old behaviour:
+with the fix temporarily backed out, `tools_test` fails with exactly one message, "the dado's
+placement gap stays on the face, got 0.040000"; restored, it passes. The near-side gap is unchanged
+and needed no fix — the negative run produced no second failure.
+
+**Limits:** the readouts are QPainter only and were not seen on a display. Only the far-side gap is
+boundary-aware; a groove's near-side gap still uses `minInward`, which is correct on every face
+shape the suite builds but has no reach-based equivalent.
+
 ## Session 272 — a small-bug sweep
 
 **Asked:** after the joint work, look for small bugs or small improvements across the program.

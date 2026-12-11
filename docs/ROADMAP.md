@@ -19,6 +19,7 @@ before it ships.
 | 10 | Sign the Windows builds | distribution | S–M |
 | 12 | Component instancing | product decision | L |
 | 13 | Undo deltas and picking acceleration | performance | L |
+| 16 | A joint cannot be cut flush against an existing pocket wall | kernel | L |
 
 ---
 
@@ -179,6 +180,28 @@ session 248 fixed — so the test is crossing, not contact. A real union is out 
 **Verify.** A kernel test pushing one box's face into another asserts the refusal, the named reason,
 and an unchanged model; the existing landing cases must keep passing; `perf_test`'s ceilings on a
 1,020-face model say whether the extra test is affordable.
+
+---
+
+## 16. A joint cannot be cut flush against an existing pocket wall — P2
+
+**Why.** Session 275 tried a second rabbet with its footprint flush against the first one's wall. The
+push is refused with `NeighbourWouldFold`: the footprint asks for a wall in the plane of the existing
+pocket wall, so `neighbourEffect` reports a flip, and neither rescue applies — `extrudeFaceMeet` and
+`extrudeFacePast` are both outward constructions that require `distance > 0` and a forward landing,
+while a joint is a cut.
+
+**What.** A construction in the open-cut family: when a footprint edge lies on an existing pocket
+wall's top edge, the push should deepen that pocket and extend the wall instead of building a second
+wall beside it. It needs vertices along the wall, the wall's faces trimmed, and the board's side face
+split. Until it lands, typing a wider single joint removes the same material.
+
+**Where.** `src/kernel/mesh.cpp` (`extrudeFaceOpen`, `extrudeFaceMeet`, `extrudeFacePast`),
+`src/model/document.cpp` (`cutJoint`).
+
+**Verify.** `tools_test`: two rabbets back to back on one board — the second is accepted, the removed
+volume is the sum of the two, `Mesh::validate` stays clean, and the pocket's wall ends up one face
+rather than two. The meeting cases in `kernel_test` must keep passing.
 
 ---
 

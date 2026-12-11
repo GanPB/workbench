@@ -5132,6 +5132,17 @@ const char* jointRefusalText(PushPullRefusal refusal)
 
 }  // namespace
 
+JointTool::JointTool(Document& document) : document_(document)
+{
+    for (int index = 0; index < kJointPresetCount; ++index) {
+        const auto preset = static_cast<JointPreset>(index);
+        presetWidth_[index] = jointDefaultWidth(preset);
+        presetDepth_[index] = jointDefaultDepth(preset);
+    }
+    width_ = presetWidth_[static_cast<int>(preset_)];
+    depth_ = presetDepth_[static_cast<int>(preset_)];
+}
+
 void JointTool::activate()
 {
     face_ = -1;
@@ -5140,20 +5151,37 @@ void JointTool::activate()
     refusal_ = PushPullRefusal::None;
     tooBig_ = false;
     centered_ = false;
-    referenceEdge_ = -1;
-    referenceFace_ = -1;
+    hasReference_ = false;
+    referenceAlong_ = Vec3(0.0);
+    referenceInward_ = Vec3(0.0);
+    referenceFaceId_ = -1;
     resolvedEdge_ = -1;
     preview_.clear();
+    depthPreview_.clear();
     gaps_.clear();
+}
+
+void JointTool::rememberDimensions()
+{
+    const int index = static_cast<int>(preset_);
+    if (index < 0 || index >= kJointPresetCount) return;
+    presetWidth_[index] = width_;
+    presetDepth_[index] = depth_;
 }
 
 void JointTool::setPreset(JointPreset preset)
 {
+    // The preset being left keeps the size it was last given, so stepping away
+    // with [ ] and back returns to it rather than to the shipped default.
+    if (preset != preset_) rememberDimensions();
     preset_ = preset;
     // A half lap's zero width asks footprint() for half the face, which is what
     // it removes; a typed width overrides it.
-    width_ = jointDefaultWidth(preset);
-    depth_ = jointDefaultDepth(preset);
+    const int index = static_cast<int>(preset);
+    width_ = index >= 0 && index < kJointPresetCount ? presetWidth_[index]
+                                                    : jointDefaultWidth(preset);
+    depth_ = index >= 0 && index < kJointPresetCount ? presetDepth_[index]
+                                                    : jointDefaultDepth(preset);
     refusal_ = PushPullRefusal::None;
     tooBig_ = false;
     centered_ = false;
@@ -5162,9 +5190,8 @@ void JointTool::setPreset(JointPreset preset)
 
 void JointTool::cyclePreset(int step)
 {
-    const int count = 5;
     int index = static_cast<int>(preset_) + (step < 0 ? -1 : 1);
-    index = (index % count + count) % count;
+    index = (index % kJointPresetCount + kJointPresetCount) % kJointPresetCount;
     setPreset(static_cast<JointPreset>(index));
 }
 
@@ -5180,10 +5207,11 @@ void JointTool::hover(const InferQuery& query)
     if (face < 0) face = snap_.face;
     face_ = face;
     // A turned joint keeps its reference edge while the cursor stays on the
-    // face; another face starts from that face's nearest edge.
-    if (face_ != referenceFace_) {
-        referenceFace_ = face_;
-        referenceEdge_ = -1;
+    // face; another face starts from that face's nearest edge. The face is
+    // remembered by stable id, because a cut from this tool rebuilds the mesh.
+    if (query.mesh->faceId(face_) != referenceFaceId_) {
+        referenceFaceId_ = query.mesh->faceId(face_);
+        hasReference_ = false;
     }
     refusal_ = PushPullRefusal::None;
     tooBig_ = false;
@@ -5225,15 +5253,37 @@ void JointTool::hover(const InferQuery& query)
 void JointTool::turnReference(int step)
 {
     if (face_ < 0) return;
-    const std::vector<int> loop = document_.mesh().faceLoop(face_);
+    const Mesh& mesh = document_.mesh();
+    const std::vector<int> loop = mesh.faceLoop(face_);
     const int count = static_cast<int>(loop.size());
     if (count < 3) return;
 
-    const int current = referenceFace_ == face_ && referenceEdge_ >= 0 ? referenceEdge_
-                                                                       : resolvedEdge_;
-    const int start = current < 0 ? 0 : current;
-    referenceEdge_ = ((start + step) % count + count) % count;
-    referenceFace_ = face_;
+    const int start = resolvedEdge_ < 0 ? 0 : resolvedEdge_ % count;
+    const int chosen = ((start + step) % count + count) % count;
+    const Vec3 a = mesh.vertices()[loop[chosen]].position;
+    const Vec3 b = mesh.vertices()[loop[(chosen + 1) % count]].position;
+    Vec3 along = b - a;
+    if (glm::length(along) <= kGeometryEpsilon) return;
+    along = glm::normalize(along);
+
+    // The loop's winding, against the face's own normal, says which side of the
+    // chosen edge is inside: that is the side a joint enters from.
+    double twiceArea = 0.0;
+    const Vec3 normal = mesh.faceNormal(face_);
+    for (int i = 0; i < count; ++i) {
+        const Vec3 p = mesh.vertices()[loop[i]].position;
+        const Vec3 q = mesh.vertices()[loop[(i + 1) % count]].position;
+        twiceArea += glm::dot(glm::cross(p, q), normal);
+    }
+    Vec3 inward = glm::cross(normal, along);
+    if (glm::length(inward) <= kGeometryEpsilon) return;
+    inward = glm::normalize(inward);
+    if (twiceArea < 0.0) inward = -inward;
+
+    hasReference_ = true;
+    referenceAlong_ = along;
+    referenceInward_ = inward;
+    referenceFaceId_ = mesh.faceId(face_);
     updatePreview();
 }
 
@@ -5249,6 +5299,8 @@ bool JointTool::previewDimensions(double width, double depth)
     if (width < 0.0 || depth <= kGeometryEpsilon) return false;
     width_ = width;
     depth_ = depth;
+    // A typed or wheeled size belongs to the preset it was given to.
+    rememberDimensions();
     updatePreview();
     return true;
 }
@@ -5273,13 +5325,28 @@ bool JointTool::cut(const Vec3& point)
         updatePreview();
         return false;
     }
-    activate();
+
+    // The tool stays armed after a cut: the preset, its size and the turned
+    // reference edge all survive, so a run of joints is one hover and click
+    // each. The face itself is dropped because the cut rebuilt the mesh, and
+    // the reference edge only applies while its loop is unchanged.
+    face_ = -1;
+    point_ = Vec3(0.0);
+    snap_ = SnapHit{};
+    refusal_ = PushPullRefusal::None;
+    tooBig_ = false;
+    centered_ = false;
+    resolvedEdge_ = -1;
+    preview_.clear();
+    depthPreview_.clear();
+    gaps_.clear();
     return true;
 }
 
 void JointTool::updatePreview()
 {
     preview_.clear();
+    depthPreview_.clear();
     gaps_.clear();
     if (face_ < 0) return;
 
@@ -5288,9 +5355,22 @@ void JointTool::updatePreview()
         gaps_.clear();
         return;
     }
+    const Mesh& mesh = document_.mesh();
+    const Vec3 intoBoard = mesh.faceNormal(face_) * -depth_;
     for (std::size_t i = 0; i < loop.size(); ++i) {
         preview_.push_back(loop[i]);
         preview_.push_back(loop[(i + 1) % loop.size()]);
+    }
+    // The cut's depth: one wall line per footprint corner and the floor outline
+    // they reach, so the joint's depth and the board's thickness can be
+    // compared before the click that commits it.
+    for (const Vec3& corner : loop) {
+        depthPreview_.push_back(corner);
+        depthPreview_.push_back(corner + intoBoard);
+    }
+    for (std::size_t i = 0; i < loop.size(); ++i) {
+        depthPreview_.push_back(loop[i] + intoBoard);
+        depthPreview_.push_back(loop[(i + 1) % loop.size()] + intoBoard);
     }
 }
 
@@ -5301,8 +5381,12 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
     resolvedEdge_ = -1;
     const Mesh& mesh = document_.mesh();
     if (face < 0 || face >= mesh.faceCount()) return {};
-    if (mesh.faceLoops(face).size() != 1) return {};
-    const std::vector<int> loop = mesh.faceLoop(face);
+    const std::vector<std::vector<int>> loops = mesh.faceLoops(face);
+    if (loops.empty()) return {};
+    // The first loop is the face's outline; anything after it is an opening. A
+    // face that already has one is still cuttable — a board with a groove in it
+    // takes the next groove — as long as the footprint stays in its material.
+    const std::vector<int> loop = loops.front();
     if (loop.size() < 3) return {};
 
     const Vec3 normal = mesh.faceNormal(face);
@@ -5341,21 +5425,6 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
         }
     }
 
-    // The turned edge wins over the nearest one; `resolvedEdge_` records what
-    // is on screen, so a further turn steps from it.
-    if (referenceFace_ == face && referenceEdge_ >= 0 &&
-        referenceEdge_ < static_cast<int>(points.size()))
-        edge = static_cast<std::size_t>(referenceEdge_);
-    resolvedEdge_ = static_cast<int>(edge);
-
-    const glm::dvec2 edgeStart = points[edge];
-    const glm::dvec2 edgeEnd = points[(edge + 1) % points.size()];
-    glm::dvec2 along = edgeEnd - edgeStart;
-    const double edgeLength = glm::length(along);
-    if (edgeLength <= kGeometryEpsilon) return {};
-    along /= edgeLength;
-    glm::dvec2 inward(-along.y, along.x);
-
     // The loop's winding says which side is inside. The vertex average is not
     // enough: on a concave face like an L it can sit on the boundary, leaving
     // the inward direction undecided.
@@ -5365,7 +5434,57 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
         const glm::dvec2& q = points[(i + 1) % points.size()];
         twiceArea += p.x * q.y - p.y * q.x;
     }
-    if (twiceArea < 0.0) inward = -inward;
+    const double windingSign = twiceArea < 0.0 ? -1.0 : 1.0;
+    const auto edgeInward = [&](std::size_t i) {
+        const glm::dvec2 d = points[(i + 1) % points.size()] - points[i];
+        const double length = glm::length(d);
+        if (length <= kGeometryEpsilon) return glm::dvec2(0.0);
+        return glm::dvec2(-d.y, d.x) / length * windingSign;
+    };
+
+    // A turned direction wins over the nearest edge, and is matched as a
+    // direction rather than an index: a cut this tool made rebuilds the loop
+    // the index would have pointed into. Of the edges running that way with the
+    // face on the same side, the one nearest the cursor keeps the joint where
+    // it is on screen.
+    if (hasReference_ && referenceFaceId_ >= 0 && mesh.faceId(face) == referenceFaceId_) {
+        bool found = false;
+        std::size_t bestEdge = edge;
+        double bestDistance = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            const Vec3 a = mesh.vertices()[loop[i]].position;
+            const Vec3 b = mesh.vertices()[loop[(i + 1) % points.size()]].position;
+            const Vec3 run = b - a;
+            if (glm::length(run) <= kGeometryEpsilon) continue;
+            const Vec3 unit = glm::normalize(run);
+            if (std::abs(glm::dot(unit, referenceAlong_)) < 0.999) continue;
+            const Vec3 candidate = glm::normalize(glm::cross(normal, unit));
+            if (glm::dot(candidate, referenceInward_) < 0.999) continue;
+
+            const glm::dvec2 d = points[(i + 1) % points.size()] - points[i];
+            const double length2 = glm::dot(d, d);
+            const double t =
+                length2 <= 1e-18
+                    ? 0.0
+                    : std::clamp(glm::dot(cursor - points[i], d) / length2, 0.0, 1.0);
+            const double distance = glm::length(cursor - (points[i] + d * t));
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestEdge = i;
+                found = true;
+            }
+        }
+        if (found) edge = bestEdge;
+    }
+    resolvedEdge_ = static_cast<int>(edge);
+
+    const glm::dvec2 edgeStart = points[edge];
+    const glm::dvec2 edgeEnd = points[(edge + 1) % points.size()];
+    glm::dvec2 along = edgeEnd - edgeStart;
+    const double edgeLength = glm::length(along);
+    if (edgeLength <= kGeometryEpsilon) return {};
+    along /= edgeLength;
+    const glm::dvec2 inward = edgeInward(edge);
 
     double minAlong = std::numeric_limits<double>::infinity();
     double maxAlong = -minAlong;
@@ -5381,25 +5500,38 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
         maxInward = std::max(maxInward, b);
     }
 
-    // How far the face reaches inward from the reference edge at `t` along it.
-    // `maxInward` is the bounding span, which on a concave face can cross a
-    // missing corner; this follows the real boundary instead.
-    const auto inwardReach = [&](double t) {
+    // How far the face reaches from the reference edge at `t` along it, in the
+    // direction `dir`. `maxInward` is the bounding span, which on a concave face
+    // can cross a missing corner; this follows the real boundary instead.
+    const auto reachAlong = [&](double t, const glm::dvec2& dir) {
         const glm::dvec2 from = edgeStart + along * t;
         double nearest = std::numeric_limits<double>::infinity();
         for (std::size_t i = 0; i < points.size(); ++i) {
             const glm::dvec2 a = points[i];
             const glm::dvec2 e = points[(i + 1) % points.size()] - a;
-            const double denominator = inward.x * e.y - inward.y * e.x;
+            const double denominator = dir.x * e.y - dir.y * e.x;
             if (std::abs(denominator) <= 1e-18) continue;
             const glm::dvec2 w = a - from;
             const double reach = (w.x * e.y - w.y * e.x) / denominator;
-            const double segmentParam = (w.x * inward.y - w.y * inward.x) / denominator;
+            const double segmentParam = (w.x * dir.y - w.y * dir.x) / denominator;
             if (reach > kGeometryEpsilon && segmentParam >= -1e-9 &&
                 segmentParam <= 1.0 + 1e-9)
                 nearest = std::min(nearest, reach);
         }
         return nearest;
+    };
+    const auto inwardReach = [&](double t) { return reachAlong(t, inward); };
+    const auto backReach = [&](double t) { return reachAlong(t, -inward); };
+    // The narrowest inward reach across a span. The reach is linear between
+    // boundary vertices, so its ends and every vertex inside them are enough.
+    const auto spanReach = [&](double a0, double a1) {
+        double reach = std::min(inwardReach(a0), inwardReach(a1));
+        for (const glm::dvec2& vertex : points) {
+            const double vertexAlong = glm::dot(vertex - edgeStart, along);
+            if (vertexAlong > a0 + 1e-12 && vertexAlong < a1 - 1e-12)
+                reach = std::min(reach, inwardReach(vertexAlong));
+        }
+        return reach;
     };
 
     double width = width_;
@@ -5465,17 +5597,29 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
         double b1 = width;
         switch (preset_) {
             case JointPreset::Rabbet:
-            case JointPreset::HalfLap:
+            case JointPreset::HalfLap: {
+                // Both start at the reference edge and run inward by their own
+                // width, so the arm the edge belongs to caps them, not the
+                // face's bounding span across a missing corner.
+                const double reach = spanReach(0.0, edgeLength);
+                if (!std::isfinite(reach)) return {};
+                width = std::min(width, std::max(0.0, reach));
+                b1 = width;
+                if (b1 - b0 <= kGeometryEpsilon) return {};
                 break;
-            case JointPreset::Groove:
+            }
+            case JointPreset::Groove: {
                 a0 = minAlong + kJointEndMargin;
                 a1 = maxAlong - kJointEndMargin;
                 if (a1 - a0 <= kGeometryEpsilon) return {};
+                const double reach = spanReach(a0, a1);
+                if (!std::isfinite(reach) || reach <= kGeometryEpsilon) return {};
                 b0 = std::clamp(cursorInward - width * 0.5, 0.0,
-                                std::max(0.0, maxInward - width));
-                b1 = std::min(maxInward, b0 + width);
+                                std::max(0.0, reach - width));
+                b1 = std::min(reach, b0 + width);
                 if (b1 - b0 <= kGeometryEpsilon) return {};
                 break;
+            }
             case JointPreset::Dado: {
                 // Across the face: the channel starts at this edge and runs to
                 // the far side, so it shows on both of the board's faces.
@@ -5490,14 +5634,7 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
                 // The inward reach can shrink inside the footprint's span on a
                 // concave face: an L's long arm reaches only its own far side,
                 // not across the missing corner the bounding span includes.
-                // The reach is linear between boundary vertices, so checking
-                // the span's ends and the vertices inside it is enough.
-                double reach = std::min(inwardReach(a0), inwardReach(a1));
-                for (const glm::dvec2& vertex : points) {
-                    const double vertexAlong = glm::dot(vertex - edgeStart, along);
-                    if (vertexAlong > a0 + 1e-12 && vertexAlong < a1 - 1e-12)
-                        reach = std::min(reach, inwardReach(vertexAlong));
-                }
+                const double reach = spanReach(a0, a1);
                 if (!std::isfinite(reach) || reach <= kGeometryEpsilon) return {};
                 b1 = std::min(maxInward, reach);
                 if (b1 - b0 <= kGeometryEpsilon) return {};
@@ -5508,10 +5645,20 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
         }
         const double midAlong = (a0 + a1) * 0.5;
         const double midInward = (b0 + b1) * 0.5;
+        // The clear space beside the footprint runs to the face's real
+        // boundary, not to its bounding extent. On a concave face the two
+        // differ, and the span would report clearance past a missing corner
+        // where the footprint is already flush with the arm's far side.
+        double farInward = maxInward;
+        const double farReach = inwardReach(midAlong);
+        if (std::isfinite(farReach)) farInward = std::min(maxInward, farReach);
+        double nearInward = minInward;
+        const double nearReach = backReach(midAlong);
+        if (std::isfinite(nearReach)) nearInward = std::max(minInward, -nearReach);
         addGap(minAlong, a0, midInward, midInward, a0 - minAlong);
         addGap(a1, maxAlong, midInward, midInward, maxAlong - a1);
-        addGap(midAlong, midAlong, minInward, b0, b0 - minInward);
-        addGap(midAlong, midAlong, b1, maxInward, maxInward - b1);
+        addGap(midAlong, midAlong, nearInward, b0, b0 - nearInward);
+        addGap(midAlong, midAlong, b1, farInward, farInward - b1);
         corners = {
             edgeStart3 + along3 * a0 + inward3 * b0,
             edgeStart3 + along3 * a1 + inward3 * b0,
@@ -5524,6 +5671,49 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
     if (glm::dot(winding, normal) < 0.0) std::reverse(corners.begin(), corners.end());
     for (const Vec3& corner : corners) {
         if (!mesh.pointWithinFace(face, corner)) return {};
+    }
+
+    // A corner in an opening is refused by `pointWithinFace` above; a strip that
+    // crosses one, or a footprint that would enclose it, has all its corners in
+    // the material and is refused here.
+    if (loops.size() > 1) {
+        std::vector<glm::dvec2> outline;
+        outline.reserve(corners.size());
+        for (const Vec3& corner : corners) outline.push_back(to2D(corner));
+
+        const auto side = [](const glm::dvec2& a, const glm::dvec2& b, const glm::dvec2& c) {
+            return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        };
+        const auto crosses = [&side](const glm::dvec2& p, const glm::dvec2& q,
+                                     const glm::dvec2& r, const glm::dvec2& s) {
+            return ((side(p, q, r) > 0.0) != (side(p, q, s) > 0.0)) &&
+                   ((side(r, s, p) > 0.0) != (side(r, s, q) > 0.0));
+        };
+
+        for (std::size_t h = 1; h < loops.size(); ++h) {
+            const std::vector<int>& hole = loops[h];
+            if (hole.size() < 3) continue;
+            for (std::size_t i = 0; i < hole.size(); ++i) {
+                const glm::dvec2 a = to2D(mesh.vertices()[hole[i]].position);
+                const glm::dvec2 b =
+                    to2D(mesh.vertices()[hole[(i + 1) % hole.size()]].position);
+                for (std::size_t j = 0; j < outline.size(); ++j) {
+                    if (crosses(outline[j], outline[(j + 1) % outline.size()], a, b)) return {};
+                }
+
+                // An opening entirely inside the footprint would be swallowed by
+                // the new face, leaving a hole in a hole.
+                bool inside = false;
+                for (std::size_t j = 0, k = outline.size() - 1; j < outline.size(); k = j++) {
+                    if ((outline[j].y > a.y) != (outline[k].y > a.y) &&
+                        a.x < (outline[k].x - outline[j].x) * (a.y - outline[j].y) /
+                                      (outline[k].y - outline[j].y) +
+                                  outline[j].x)
+                        inside = !inside;
+                }
+                if (inside) return {};
+            }
+        }
     }
     return corners;
 }

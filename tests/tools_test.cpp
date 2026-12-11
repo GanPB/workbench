@@ -7769,6 +7769,233 @@ void jointTurnsItsReferenceEdge()
               std::to_string(other.y));
 }
 
+/// A board face that already carries a groove is still cuttable: a stopped
+/// groove leaves the face with an opening, and the next groove goes beside it.
+void twoGroovesOnOneBoardFace()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    constexpr double kSide = 2.0;
+    constexpr double kThickness = 0.02;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(kSide, 0.0, 0.0),
+                            wb::Vec3(kSide, kSide, 0.0), wb::Vec3(0.0, kSide, 0.0)}),
+          "the board face is drawn");
+    check(document.extrudeFace(0, kThickness) >= 0, "the board is 20 mm thick");
+
+    wb::JointTool joint(document);
+    joint.setPreset(wb::JointPreset::Groove);
+    check(joint.previewDimensions(0.006, 0.006), "the groove takes a size");
+    const wb::InferQuery first =
+        queryAt(camera, document, wb::Vec3(kSide * 0.5, kSide * 0.5, kThickness));
+    joint.hover(first);
+    check(joint.hasFace(), "the first groove is aimed");
+    check(joint.click(first), "the first groove is cut");
+
+    int openings = 0;
+    for (int face = 0; face < document.mesh().faceCount(); ++face)
+        if (document.mesh().faceLoops(face).size() > 1) ++openings;
+    check(openings > 0, "the cut left the board face with an opening");
+
+    // Near the bottom edge, so the second groove runs beside the first rather
+    // than across it: a groove that crossed the opening is refused.
+    const wb::InferQuery second =
+        queryAt(camera, document, wb::Vec3(kSide * 0.75, kSide * 0.15, kThickness));
+    joint.hover(second);
+    check(joint.hasFace(), "the second groove is aimed at the same board");
+    check(!joint.previewLines().empty(), "a face with an opening still previews a groove");
+    const int faces = document.mesh().faceCount();
+    check(joint.click(second), "the second groove is cut");
+    check(document.mesh().faceCount() > faces, "the second cut added geometry");
+    std::string error;
+    check(document.mesh().validate(&error), "the board stays valid: " + error);
+
+    // Aimed across the board instead, the next groove would run through an
+    // opening, and that is refused rather than cut through it.
+    joint.hover(second);
+    check(!joint.previewLines().empty(), "the groove aimed beside the opening previews");
+    joint.turnReference(1);
+    check(joint.previewLines().empty(),
+          "a groove across an opening is refused instead of crossing it");
+}
+
+/// Each preset keeps the width and depth it was last given, so stepping through
+/// [ ] and back does not throw a typed size away.
+void jointRemembersEachPresetsDimensions()
+{
+    wb::Document document;
+    wb::JointTool joint(document);
+
+    joint.setPreset(wb::JointPreset::Groove);
+    check(joint.previewDimensions(0.008, 0.004), "the groove takes typed dimensions");
+    joint.setPreset(wb::JointPreset::Dado);
+    check(near(joint.width(), wb::jointDefaultWidth(wb::JointPreset::Dado), 1e-12),
+          "a preset starts at its own default the first time");
+    check(joint.previewDimensions(0.02, 0.01), "the dado takes typed dimensions");
+
+    joint.setPreset(wb::JointPreset::Groove);
+    check(near(joint.width(), 0.008, 1e-12) && near(joint.depth(), 0.004, 1e-12),
+          "the groove's typed size comes back");
+    joint.setPreset(wb::JointPreset::Dado);
+    check(near(joint.width(), 0.02, 1e-12) && near(joint.depth(), 0.01, 1e-12),
+          "the dado's typed size comes back");
+
+    joint.setPreset(wb::JointPreset::Groove);
+    for (int step = 0; step < wb::kJointPresetCount; ++step) joint.cyclePreset(1);
+    check(joint.preset() == wb::JointPreset::Groove, "five steps return to the groove");
+    check(near(joint.width(), 0.008, 1e-12) && near(joint.depth(), 0.004, 1e-12),
+          "cycling every preset keeps the groove's size");
+}
+
+/// The preview shows how deep the cut goes, not just its mouth on the face.
+void jointPreviewShowsItsDepth()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(0.2, 0.0, 0.0),
+                            wb::Vec3(0.2, 0.1, 0.0), wb::Vec3(0.0, 0.1, 0.0)}),
+          "the board face is drawn for the depth preview");
+
+    wb::JointTool joint(document);
+    joint.setPreset(wb::JointPreset::Rabbet);
+    joint.hover(queryAt(camera, document, wb::Vec3(0.1, 0.05, 0.0)));
+    check(joint.hasFace(), "the rabbet is previewed on the board face");
+
+    const std::size_t corners = joint.previewLines().size() / 2;
+    check(corners == 4, "the rabbet's mouth has four corners, got " + std::to_string(corners));
+    const std::vector<wb::Vec3>& depth = joint.depthPreviewLines();
+    check(depth.size() == corners * 4,
+          "a wall per corner and the floor, got " + std::to_string(depth.size()));
+
+    // Each wall runs straight into the board by the joint's depth, and the
+    // floor closes them all at that depth.
+    bool walls = depth.size() == corners * 4;
+    for (std::size_t i = 0; walls && i + 1 < corners * 2; i += 2) {
+        const wb::Vec3 step = depth[i + 1] - depth[i];
+        walls = near(step.x, 0.0, 1e-12) && near(step.y, 0.0, 1e-12) &&
+                near(step.z, -joint.depth(), 1e-12);
+    }
+    check(walls, "each wall drops by the joint's depth into the board");
+    bool floor = depth.size() == corners * 4;
+    for (std::size_t i = corners * 2; floor && i < depth.size(); ++i)
+        floor = near(depth[i].z, -joint.depth(), 1e-12);
+    check(floor, "the floor outline is drawn at the joint's depth");
+
+    joint.hover(queryAt(camera, document, wb::Vec3(3.0, 3.0, 0.0)));
+    check(joint.depthPreviewLines().empty(), "leaving the face clears the depth preview");
+}
+
+/// A cut leaves the tool armed: the preset, its size and the turned direction
+/// survive, so a run of joints is one hover and one click each.
+void jointStaysArmedAfterACut()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    constexpr double kSide = 2.0;
+    constexpr double kThickness = 0.02;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(kSide, 0.0, 0.0),
+                            wb::Vec3(kSide, kSide, 0.0), wb::Vec3(0.0, kSide, 0.0)}),
+          "the square face is drawn");
+    check(document.extrudeFace(0, kThickness) >= 0, "the board is 20 mm thick");
+    const wb::Vec3 centre(kSide * 0.5, kSide * 0.5, kThickness);
+
+    const auto runsAlongX = [](const wb::JointTool& tool) {
+        double minX = 1e9;
+        double maxX = -1e9;
+        double minY = 1e9;
+        double maxY = -1e9;
+        for (const wb::Vec3& point : tool.previewLines()) {
+            minX = std::min(minX, point.x);
+            maxX = std::max(maxX, point.x);
+            minY = std::min(minY, point.y);
+            maxY = std::max(maxY, point.y);
+        }
+        return (maxX - minX) > (maxY - minY);
+    };
+
+    wb::JointTool joint(document);
+    joint.setPreset(wb::JointPreset::Rabbet);
+    check(joint.previewDimensions(0.012, 0.008), "the rabbet takes a size");
+    const wb::InferQuery first = queryAt(camera, document, centre);
+    joint.hover(first);
+    check(joint.hasFace(), "the first rabbet is aimed");
+    joint.turnReference(1);
+    const bool turnedAlongX = runsAlongX(joint);
+
+    check(joint.click(first), "the first rabbet is cut");
+    check(!joint.hasFace() && joint.previewLines().empty() && joint.gaps().empty(),
+          "the cut clears the hovered face");
+    check(joint.preset() == wb::JointPreset::Rabbet && near(joint.width(), 0.012, 1e-12) &&
+              near(joint.depth(), 0.008, 1e-12),
+          "the preset and its size survive the cut");
+
+    // A second hover on the same board: no tool change, no preset change, and
+    // the turned direction is still the one on screen even though the cut
+    // rebuilt the face's loop.
+    const wb::InferQuery second =
+        queryAt(camera, document, wb::Vec3(centre.x + 0.2, centre.y + 0.2, kThickness));
+    joint.hover(second);
+    check(joint.hasFace(), "the second rabbet is aimed");
+    check(!joint.previewLines().empty(), "the second rabbet previews");
+    if (!joint.previewLines().empty())
+        check(runsAlongX(joint) == turnedAlongX,
+              "the turned direction survives the cut while the cursor stays on the face");
+
+    // And the tool is armed for another cut without being re-selected: a new
+    // board takes the click straight away, at the preset's size.
+    check(document.addFace({wb::Vec3(4.0, 0.0, 0.0), wb::Vec3(6.0, 0.0, 0.0),
+                            wb::Vec3(6.0, kSide, 0.0), wb::Vec3(4.0, kSide, 0.0)}),
+          "a second board is drawn");
+    int secondBoard = -1;
+    for (int face = 0; face < document.mesh().faceCount(); ++face) {
+        const wb::Vec3 middle = document.mesh().faceCenter(face);
+        if (std::abs(middle.x - 5.0) < 1e-9 && std::abs(middle.y - 1.0) < 1e-9 &&
+            std::abs(middle.z) < 1e-9)
+            secondBoard = face;
+    }
+    check(secondBoard >= 0 && document.extrudeFace(secondBoard, kThickness) >= 0,
+          "the second board is 20 mm thick");
+    const int faces = document.mesh().faceCount();
+    const wb::InferQuery third = queryAt(camera, document, wb::Vec3(5.0, 1.0, kThickness));
+    joint.hover(third);
+    check(joint.hasFace(), "the second board is aimed without re-selecting the tool");
+    check(joint.click(third), "another rabbet is cut straight away");
+    check(document.mesh().faceCount() > faces, "the cut changed the model");
+    std::string error;
+    check(document.mesh().validate(&error), "the boards stay valid: " + error);
+}
+
+/// An L-shaped face's bounding span reaches past its missing corner, so a groove
+/// placed from the bottom edge has to be limited by the arm it sits on.
+void aGrooveOnAConcaveFaceStaysOnIt()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.0, 0.0, 0.0),
+                            wb::Vec3(1.0, 0.5, 0.0), wb::Vec3(0.5, 0.5, 0.0),
+                            wb::Vec3(0.5, 1.0, 0.0), wb::Vec3(0.0, 1.0, 0.0)}),
+          "the L-shaped face is drawn");
+
+    wb::JointTool joint(document);
+    joint.setPreset(wb::JointPreset::Groove);
+    joint.hover(queryAt(camera, document, wb::Vec3(0.75, 0.2, 0.0)));
+    check(joint.hasFace(), "the bottom arm holds the first hover");
+    // Lock the bottom edge, so the groove runs along it while the cursor is
+    // elsewhere on the face.
+    joint.turnReference(0);
+    joint.hover(queryAt(camera, document, wb::Vec3(0.1, 0.95, 0.0)));
+
+    check(!joint.previewLines().empty(), "a groove from the bottom edge still fits");
+    bool onFace = true;
+    for (const wb::Vec3& point : joint.previewLines())
+        onFace = onFace && document.mesh().pointWithinFace(0, point);
+    check(onFace, "the groove stays on the L's real boundary, not its bounding box");
+    bool gapsOnFace = true;
+    for (const wb::JointGap& gap : joint.gaps())
+        gapsOnFace = gapsOnFace && document.mesh().pointWithinFace(0, gap.from) &&
+                     document.mesh().pointWithinFace(0, gap.to);
+    check(gapsOnFace, "its placement readouts stay on the face");
+}
+
 /// An L-shaped side face: a through dado in the long arm has to stop at that
 /// arm's own far side instead of spanning the concave face's bounding box and
 /// leaving the board, which is what made the tool refuse the cut.
@@ -7810,6 +8037,16 @@ void jointCutsADadoOnAnLShapedBoard()
     check(joint.hasFace() && joint.face() == lFace, "the middle of the L face is picked");
     check(!joint.previewLines().empty(),
           "the dado previews in the long arm instead of crossing the notch");
+
+    // A placement readout measures to a real edge. The concave face's bounding
+    // span reaches past the missing corner, so measuring to it would put a gap
+    // out in empty space where the dado is flush with the arm's far side.
+    for (const wb::JointGap& gap : joint.gaps()) {
+        check(document.mesh().pointWithinFace(lFace, gap.from) &&
+                  document.mesh().pointWithinFace(lFace, gap.to),
+              "the dado's placement gap stays on the face, got " +
+                  std::to_string(gap.distance));
+    }
 
     const double before = volume(document);
     check(joint.click(middle), "the dado cuts the L-shaped board");
@@ -8329,6 +8566,11 @@ int main()
     dadoOnANarrowPost();
     jointPreviewShowsItsPlacement();
     jointTurnsItsReferenceEdge();
+    jointRemembersEachPresetsDimensions();
+    jointPreviewShowsItsDepth();
+    jointStaysArmedAfterACut();
+    twoGroovesOnOneBoardFace();
+    aGrooveOnAConcaveFaceStaysOnIt();
     jointCutsADadoOnAnLShapedBoard();
     aLineFollowsAProtractorGuide();
     lineTracesAMissingFaceBack();

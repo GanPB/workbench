@@ -80,6 +80,8 @@ set(WORKBENCH_SOURCES
     src/render/Camera.h
     src/render/Camera.cpp
     src/render/Overlay.h
+    src/render/JointLabels.h
+    src/render/JointLabels.cpp
     src/render/Grid.h
     src/render/Grid.cpp
     src/render/MeshRenderer.h

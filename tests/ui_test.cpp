@@ -1,6 +1,8 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
+#include <QImage>
+#include <QPainter>
 #include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
@@ -32,6 +34,7 @@
 
 #include "io/document_io.h"
 #include "model/document.h"
+#include "render/JointLabels.h"
 #include "render/Viewport.h"
 #include "ui/AppStyle.h"
 #include "ui/CollectionsPanel.h"
@@ -1191,6 +1194,79 @@ int main(int argc, char** argv)
               "a groove's width stops at 1 mm");
 
         canvas->setTool(ToolKind::Select);
+    }
+
+    // --- The joint's placement readouts, painted rather than compiled ------
+    // The boxes and their dotted leaders are QPainter work that nothing else
+    // looks at: paint them into an image and hold the two things the drawing
+    // promises — ink appears, and it sits outside the footprint it describes.
+    {
+        const int width = 360;
+        const int height = 260;
+        QImage image(width, height, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+
+        Camera labelCamera;
+        labelCamera.setViewport(width, height);
+        labelCamera.setTarget(wb::Vec3(0.0, 0.0, 0.0));
+        labelCamera.setDistance(3.0);
+
+        const std::vector<wb::Vec3> footprint = {
+            wb::Vec3(-0.05, -0.03, 0.0), wb::Vec3(0.05, -0.03, 0.0),
+            wb::Vec3(0.05, 0.03, 0.0), wb::Vec3(-0.05, 0.03, 0.0)};
+        const std::vector<wb::PlacementGap> gaps = {
+            {wb::Vec3(-0.05, -0.03, 0.0), wb::Vec3(-0.30, -0.03, 0.0), 0.25},
+            {wb::Vec3(0.05, 0.03, 0.0), wb::Vec3(0.30, 0.03, 0.0), 0.25},
+            {wb::Vec3(-0.05, 0.03, 0.0), wb::Vec3(-0.05, 0.30, 0.0), 0.27},
+            {wb::Vec3(0.05, -0.03, 0.0), wb::Vec3(0.05, -0.30, 0.0), 0.27}};
+
+        {
+            QPainter painter(&image);
+            painter.setRenderHint(QPainter::Antialiasing, true);
+            wb::drawJointPlacementLabels(painter, labelCamera, footprint, gaps,
+                                         wb::Unit::Millimeter, width, height);
+        }
+
+        // The footprint's own screen box, so ink can be counted outside it.
+        QRectF footprintBox;
+        for (const wb::Vec3& point : footprint) {
+            glm::dvec2 projected;
+            if (!labelCamera.project(point, projected)) continue;
+            const QRectF cell(projected.x, projected.y, 1.0, 1.0);
+            footprintBox = footprintBox.isNull() ? cell : footprintBox.united(cell);
+        }
+        footprintBox = footprintBox.adjusted(-3.0, -3.0, 3.0, 3.0);
+
+        int total = 0;
+        int outside = 0;
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                if (qGray(image.pixel(x, y)) > 200) continue;
+                ++total;
+                if (!footprintBox.contains(QPointF(x + 0.5, y + 0.5))) ++outside;
+            }
+        }
+        const std::string inkReport =
+            "the placement readouts put ink on the canvas, got " + std::to_string(total);
+        check(total > 200, inkReport.c_str());
+        const std::string outsideReport =
+            "most of that ink sits outside the footprint, got " + std::to_string(outside) +
+            " of " + std::to_string(total);
+        check(outside > total / 2, outsideReport.c_str());
+
+        // With no gap there is nothing to draw.
+        QImage empty(width, height, QImage::Format_ARGB32_Premultiplied);
+        empty.fill(Qt::white);
+        {
+            QPainter painter(&empty);
+            wb::drawJointPlacementLabels(painter, labelCamera, footprint, {},
+                                         wb::Unit::Millimeter, width, height);
+        }
+        bool blank = true;
+        for (int y = 0; y < height && blank; ++y)
+            for (int x = 0; x < width && blank; ++x)
+                if (qGray(empty.pixel(x, y)) <= 200) blank = false;
+        check(blank, "no readouts are drawn when there is no gap");
     }
 
     if (failures == 0) std::printf("ui_test: all checks passed\n");
