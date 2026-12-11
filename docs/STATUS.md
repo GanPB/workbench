@@ -2,6 +2,40 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 261 — a dado as wide as its face aborted the clamp
+
+**Found in the tree.** Uncommitted work on `JointTool::footprint`: the width cap and the dado's
+start were still taken from ranges that can invert. This session verified the change, corrected
+its test, and recorded it; the code was not written here.
+
+**Cause.** Every preset except dovetail capped `width` by the face's inward span, then the dado's
+start was clamped between `minAlong` and `maxAlong - width`. When the requested width was at least
+the edge's along span — 50 mm on a 40 mm edge, or exactly 40 mm on a 40 mm face saved 1 mm off the
+origin, where the span comes back a hair under 0.04 — `maxAlong - width` fell below `minAlong`.
+That is an inverted range, and libstdc++ aborts `std::clamp` (the same assertion as session 250,
+at a different site).
+
+**Change.** A dado's width is capped by the edge's along span rather than the inward span, its
+start clamps against `max(minAlong, maxAlong - width)` and its end against `maxAlong`, refusing
+when the slice collapses. The joints that start at the edge and run inward are bounded by
+`max(0, maxInward)` instead of the full inward span. The groove's inward clamp and end gained the
+same guard, and a face whose along span is zero refuses before any clamp runs.
+
+**Where.** `src/tools/tools.cpp` (`JointTool::footprint`) and `tests/tools_test.cpp`
+(`dadoOnANarrowPost`, registered in `main`).
+
+**Limits:** not driven by a mouse. The offset-post case is the one that actually aborts before the
+change; the post at the origin does not, because its default 12 mm width leaves the range ordered.
+A dado keeps its documented meaning — it spans the face from the chosen edge to the far side — so
+the clamp limits its width along the edge, not its length across the face.
+
+**Verified:** build clean; `ctest` **11/11**. The first run of the new test failed one expectation,
+not the geometry: the long-board volume was written as 40 x 40 x 8 mm, but that board is 1 m deep
+so the channel removes 40 x 1000 x 8 mm (320,000 mm³). The check now expects that exact volume.
+The four cases are a 40 mm post's end face at the preset width, a 40 mm face offset by 1 mm asked
+for its full width (the abort), a 40 mm edge on a 1 m face asked for 50 mm (clamped), and a 50 mm
+channel on a 40 mm square face (clamped), each followed by `validate`.
+
 ## Session 260 — centre snapping, and cards that follow their tool
 
 **Asked:** the dado should detect when it is in the middle of a face (and most presets would

@@ -7247,6 +7247,112 @@ void jointPresetsCutBoards()
     }
 }
 
+/// A 40 x 40 x 1000 mm post: a narrow face where a dado wants most or all of
+/// the width. The footprint's start used to be clamped against `maxAlong -
+/// width` without first checking that the channel fits, so a width equal to
+/// the face (or wider) inverted the range and libstdc++ aborted the process.
+void dadoOnANarrowPost()
+{
+    constexpr double kPost = 0.04;
+    constexpr double kLength = 1.0;
+
+    wb::Document document;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(kPost, 0.0, 0.0),
+                            wb::Vec3(kPost, kPost, 0.0), wb::Vec3(0.0, kPost, 0.0)}),
+          "the narrow post is built");
+    check(document.extrudeFace(0, kLength) >= 0, "the post is 1 m long");
+
+    Camera camera = testCamera();
+    camera.setDistance(4.0);
+    const wb::Vec3 middle(kPost * 0.5, kPost * 0.5, kLength);
+
+    {
+        wb::JointTool joint(document);
+        joint.setPreset(wb::JointPreset::Dado);
+        joint.hover(queryAt(camera, document, middle));
+        check(joint.hasFace(), "the post's end face is picked for a dado");
+
+        const double before = volume(document);
+        check(joint.click(queryAt(camera, document, middle)), "the post's dado is cut");
+        check(near(before - volume(document), 0.012 * kPost * 0.008, 1e-12),
+              "the post's dado removes 12 x 40 x 8 mm, got " +
+                  std::to_string(before - volume(document)));
+        checkValid(document, "after a dado on a 40 mm post");
+    }
+
+    {
+        // The board sits off the origin, so its 40 mm span is a hair under
+        // 0.04 in binary: asking for the full 40 mm used to invert the clamp.
+        wb::Document offset;
+        constexpr double o = 0.001;
+        check(offset.addFace({wb::Vec3(o, o, 0.0), wb::Vec3(o + kPost, o, 0.0),
+                              wb::Vec3(o + kPost, o + kPost, 0.0),
+                              wb::Vec3(o, o + kPost, 0.0)}),
+              "the offset post is built");
+        check(offset.extrudeFace(0, kLength) >= 0, "the offset post is 1 m long");
+
+        wb::JointTool joint(offset);
+        joint.setPreset(wb::JointPreset::Dado);
+        check(joint.previewDimensions(kPost, 0.008), "a full-width dado is asked for");
+        const wb::Vec3 point(o + kPost * 0.5, o + kPost * 0.5, kLength);
+        joint.hover(queryAt(camera, offset, point));
+        check(joint.hasFace(), "the offset post's end face is picked");
+        check(joint.previewLines().size() == 8,
+              "a full-width dado on a 40 mm face still draws a footprint");
+        check(joint.click(queryAt(camera, offset, point)), "the full-width dado is cut");
+        checkValid(offset, "after a full-width dado on a 40 mm post");
+    }
+
+    {
+        // A long face whose nearest edge is the 40 mm end: its along span is
+        // 40 mm while it runs a metre inward, so an oversized width is not
+        // capped by the inward span. This is the inverted range that aborted.
+        wb::Document longBoard;
+        check(longBoard.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(kPost, 0.0, 0.0),
+                                 wb::Vec3(kPost, kLength, 0.0),
+                                 wb::Vec3(0.0, kLength, 0.0)}),
+              "the long board is built");
+        check(longBoard.extrudeFace(0, kPost) >= 0, "the long board is 40 mm thick");
+
+        wb::JointTool joint(longBoard);
+        joint.setPreset(wb::JointPreset::Dado);
+        check(joint.previewDimensions(0.05, 0.008), "a 50 mm dado is asked for on a 40 mm edge");
+        const wb::Vec3 nearEnd(kPost * 0.5, 0.02, kPost);
+        joint.hover(queryAt(camera, longBoard, nearEnd));
+        check(joint.previewLines().size() == 8,
+              "an oversized dado is clamped to the 40 mm edge");
+        const double before = volume(longBoard);
+        check(joint.click(queryAt(camera, longBoard, nearEnd)),
+              "the clamped dado is cut");
+        // A dado spans the face, so the cut is 40 mm wide along the edge,
+        // the board's full length inward, and 8 mm deep.
+        check(near(before - volume(longBoard), kPost * kLength * 0.008, 1e-9),
+              "the clamped dado runs the board's full length, got " +
+                  std::to_string(before - volume(longBoard)));
+        checkValid(longBoard, "after a clamped dado on a long board");
+    }
+
+    {
+        // A channel wider than a square face is clamped to the face instead of
+        // inverting the clamp; the request becomes the full-face slice.
+        wb::Document wide;
+        check(wide.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(kPost, 0.0, 0.0),
+                            wb::Vec3(kPost, kPost, 0.0), wb::Vec3(0.0, kPost, 0.0)}),
+              "the oversize board is built");
+        check(wide.extrudeFace(0, kLength) >= 0, "the oversize board is 1 m long");
+
+        wb::JointTool joint(wide);
+        joint.setPreset(wb::JointPreset::Dado);
+        check(joint.previewDimensions(0.05, 0.008), "an oversize dado is asked for");
+        const wb::Vec3 point(kPost * 0.5, kPost * 0.5, kLength);
+        joint.hover(queryAt(camera, wide, point));
+        check(joint.previewLines().size() == 8, "an oversize dado is clamped to the face");
+        check(joint.click(queryAt(camera, wide, point)),
+              "the clamped dado on a square face is cut");
+        checkValid(wide, "after a clamped dado on a square face");
+    }
+}
+
 /// A footprint drawn flush with a board's edge is not a closed recess: the cut
 /// opens out of the board. These are the three joints the kernel now cuts from
 /// an ordinary drawn face and an inward push, checked by the volume removed.
@@ -7719,6 +7825,7 @@ int main()
     rectangleFillsARecessOpening();
     jointCutsOpenThroughTheEdge();
     jointPresetsCutBoards();
+    dadoOnANarrowPost();
     lineTracesAMissingFaceBack();
     stableIdsKeepSelectionAndGroups();
     selectionSurvivesUndo();

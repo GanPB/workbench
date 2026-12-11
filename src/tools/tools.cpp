@@ -5150,9 +5150,19 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point) const
     if (preset_ == JointPreset::HalfLap && width <= kGeometryEpsilon) {
         width = (maxInward - minInward) * 0.5;
     }
-    // The width of a dovetail runs along the edge, not across the face, so the
-    // board's thickness must not cap it.
-    if (preset_ != JointPreset::Dovetail) width = std::min(width, maxInward - minInward);
+    const double spanAlong = maxAlong - minAlong;
+    if (spanAlong <= kGeometryEpsilon) return {};
+    // A dovetail's width, like a dado's, runs along the edge rather than across
+    // the face, so the board's thickness must not cap it. A dado is capped by
+    // the edge's span: an unclamped width made `maxAlong - width` smaller than
+    // `minAlong`, which is an inverted range and aborts std::clamp.
+    if (preset_ == JointPreset::Dado) {
+        width = std::min(width, spanAlong);
+    } else if (preset_ != JointPreset::Dovetail) {
+        // These joints start at the edge and run inward, so their width is
+        // bounded by the face's depth, not by its full bounding span.
+        width = std::min(width, std::max(0.0, maxInward));
+    }
     if (width <= kGeometryEpsilon || depth_ <= kGeometryEpsilon) return {};
 
     const glm::dvec2 d = cursor - edgeStart;
@@ -5193,16 +5203,23 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point) const
                 a0 = minAlong + kJointEndMargin;
                 a1 = maxAlong - kJointEndMargin;
                 if (a1 - a0 <= kGeometryEpsilon) return {};
-                b0 = std::clamp(cursorInward - width * 0.5, 0.0, maxInward - width);
-                b1 = b0 + width;
+                b0 = std::clamp(cursorInward - width * 0.5, 0.0,
+                                std::max(0.0, maxInward - width));
+                b1 = std::min(maxInward, b0 + width);
+                if (b1 - b0 <= kGeometryEpsilon) return {};
                 break;
             case JointPreset::Dado:
                 // Across the face: the channel starts at this edge and runs to
                 // the far side, so it shows on both of the board's faces.
                 b0 = 0.0;
                 b1 = maxInward;
-                a0 = std::clamp(cursorAlong - width * 0.5, minAlong, maxAlong - width);
-                a1 = a0 + width;
+                // Rounding can leave the computed last start a hair below the
+                // face's start when the channel is as wide as the face. Clamp
+                // against the face itself so the range stays ordered.
+                a0 = std::clamp(cursorAlong - width * 0.5, minAlong,
+                                std::max(minAlong, maxAlong - width));
+                a1 = std::min(maxAlong, a0 + width);
+                if (a1 - a0 <= kGeometryEpsilon) return {};
                 break;
             case JointPreset::Dovetail:
                 break;  // handled above
