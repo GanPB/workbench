@@ -4192,6 +4192,125 @@ void deletingACutEndpointDissolvesTheLine()
     }
 }
 
+/// Delete on a face, edge or vertex of a component deletes the whole component,
+/// as one undo step. Inside the open component the piece itself is still what
+/// goes, because that is what editing a component is for.
+void deletingAComponentMemberDeletesTheComponent()
+{
+    const auto build = [](wb::Document& document) {
+        document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                          wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)});
+        document.addFace({wb::Vec3(4.0, 0.0, 0.0), wb::Vec3(6.0, 0.0, 0.0),
+                          wb::Vec3(6.0, 2.0, 0.0), wb::Vec3(4.0, 2.0, 0.0)});
+        document.addFace({wb::Vec3(0.0, 4.0, 0.0), wb::Vec3(2.0, 4.0, 0.0),
+                          wb::Vec3(2.0, 6.0, 0.0), wb::Vec3(0.0, 6.0, 0.0)});
+        return document.createComponent({0, 1}, "Frame");
+    };
+    const auto edgeBetween = [](const wb::Document& document, const wb::Vec3& a,
+                                const wb::Vec3& b) {
+        const wb::Mesh& mesh = document.mesh();
+        for (int h = 0; h < mesh.halfEdgeCount(); ++h) {
+            const wb::HalfEdge& edge = mesh.halfEdges()[h];
+            if (edge.next < 0) continue;
+            const wb::Vec3& p = mesh.vertices()[edge.origin].position;
+            const wb::Vec3& q = mesh.vertices()[mesh.halfEdges()[edge.next].origin].position;
+            const bool forward = near(p.x, a.x) && near(p.y, a.y) && near(p.z, a.z) &&
+                                 near(q.x, b.x) && near(q.y, b.y) && near(q.z, b.z);
+            const bool backward = near(p.x, b.x) && near(p.y, b.y) && near(p.z, b.z) &&
+                                  near(q.x, a.x) && near(q.y, a.y) && near(q.z, a.z);
+            if (forward || backward) return h;
+        }
+        return -1;
+    };
+
+    {
+        wb::Document document;
+        const int component = build(document);
+        check(component > 0, "the component is made");
+        const int edge = edgeBetween(document, wb::Vec3(0.0, 0.0, 0.0),
+                                    wb::Vec3(2.0, 0.0, 0.0));
+        check(edge >= 0, "the component's edge is found");
+        document.selection() = wb::Selection{{}, {edge}, {}, {}, {}, {}, {}};
+        check(document.deleteSelection(), "deleting an edge deletes the component");
+        check(document.mesh().faceCount() == 1,
+              "only the face outside the component is left, got " +
+                  std::to_string(document.mesh().faceCount()));
+        check(document.componentFaces(component).empty(), "the component is gone");
+
+        check(document.undo(), "the component delete is one undo step");
+        check(document.mesh().faceCount() == 3, "undo restores both faces, got " +
+                                                    std::to_string(document.mesh().faceCount()));
+        check(document.componentFaces(component).size() == 2,
+              "undo restores the component's membership");
+    }
+
+    {
+        wb::Document document;
+        const int component = build(document);
+        check(component > 0, "the second component is made");
+        int vertex = -1;
+        for (int v = 0; v < document.mesh().vertexCount(); ++v) {
+            const wb::Vec3& p = document.mesh().vertices()[v].position;
+            if (near(p.x, 0.0) && near(p.y, 0.0) && near(p.z, 0.0)) vertex = v;
+        }
+        check(vertex >= 0, "the component's corner is found");
+        document.selection() = wb::Selection{{}, {}, {vertex}, {}, {}, {}, {}};
+        check(document.deleteSelection(), "deleting a vertex deletes the component");
+        check(document.mesh().faceCount() == 1,
+              "only the face outside the component is left after a vertex delete, got " +
+                  std::to_string(document.mesh().faceCount()));
+        check(document.componentFaces(component).empty(), "the component is gone after a vertex delete");
+    }
+
+    {
+        // The reported case: a cube made a component, one border picked with
+        // the pointer, then Delete.
+        wb::Document document;
+        Camera camera = testCamera();
+        document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                          wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)});
+        check(document.extrudeFace(0, 2.0) >= 0, "the cube is built");
+        std::vector<int> allFaces;
+        for (int face = 0; face < document.mesh().faceCount(); ++face) allFaces.push_back(face);
+        const int cube = document.createComponent(allFaces, "Cube");
+        check(cube > 0 && document.componentFaces(cube).size() == 6,
+              "the cube is a six-face component");
+
+        wb::SelectTool select(document);
+        select.activate();
+        check(select.click(queryAt(camera, document, wb::Vec3(1.0, 0.0, 2.0)), false),
+              "a click on the cube's top edge selects something");
+        check(select.hoveredKind() == wb::SelectionKind::Edge,
+              "the edge is under the pointer");
+        check(select.selection().size() == 6,
+              "the edge click selects all six faces, got " +
+                  std::to_string(select.selection().size()));
+        check(document.deleteSelection(), "Delete removes the whole cube");
+        check(document.mesh().faceCount() == 0,
+              "no face of the cube is left, got " +
+                  std::to_string(document.mesh().faceCount()));
+        check(document.componentFaces(cube).empty(), "the cube component is gone");
+        check(document.undo(), "the cube delete is one undo step");
+        check(document.mesh().faceCount() == 6 && document.componentFaces(cube).size() == 6,
+              "undo restores the cube and its membership");
+    }
+
+    {
+        wb::Document document;
+        const int component = build(document);
+        check(component > 0, "the third component is made");
+        document.setActiveComponent(component);
+        document.selection().faces = {0};
+        check(document.deleteSelection(), "a face inside the open component deletes");
+        check(document.mesh().faceCount() == 2,
+              "only the selected face goes while its component is open, got " +
+                  std::to_string(document.mesh().faceCount()));
+        check(document.componentFaces(component).size() == 1,
+              "the open component keeps its other face");
+        document.setActiveComponent(-1);
+    }
+}
+
 void deleteRemovesTheSelection()
 {
     wb::Document document;
@@ -7524,6 +7643,59 @@ void dadoOnANarrowPost()
     }
 }
 
+/// The joint preview reports the clear space between its footprint and each
+/// face edge, so the placement can be read before the cut is made.
+void jointPreviewShowsItsPlacement()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    constexpr double kLength = 2.0;
+    constexpr double kWidth = 1.0;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(kLength, 0.0, 0.0),
+                            wb::Vec3(kLength, kWidth, 0.0), wb::Vec3(0.0, kWidth, 0.0)}),
+          "the board face is drawn");
+    const wb::Vec3 centre(kLength * 0.5, kWidth * 0.5, 0.0);
+
+    wb::JointTool joint(document);
+    joint.setPreset(wb::JointPreset::Dado);
+    joint.hover(queryAt(camera, document, centre));
+    check(joint.hasFace(), "the board face is picked for the dado");
+    check(joint.centered(), "the dado centres on the face");
+    check(joint.gaps().size() == 2,
+          "a through dado reports the two gaps along the edge, got " +
+              std::to_string(joint.gaps().size()));
+    if (joint.gaps().size() == 2) {
+        check(near(joint.gaps()[0].distance, 0.994, 1e-9),
+              "the gap before the dado is 994 mm, got " +
+                  std::to_string(joint.gaps()[0].distance));
+        check(near(joint.gaps()[1].distance, 0.994, 1e-9),
+              "the gap after the dado is 994 mm, got " +
+                  std::to_string(joint.gaps()[1].distance));
+        check(near(glm::distance(joint.gaps()[0].from, joint.gaps()[0].to), 0.994, 1e-9),
+              "the drawn gap spans its own distance, got " +
+                  std::to_string(glm::distance(joint.gaps()[0].from, joint.gaps()[0].to)));
+    }
+
+    joint.setPreset(wb::JointPreset::Groove);
+    joint.hover(queryAt(camera, document, centre));
+    check(joint.gaps().size() == 4,
+          "a stopped groove reports all four gaps, got " +
+              std::to_string(joint.gaps().size()));
+    if (joint.gaps().size() == 4) {
+        check(near(joint.gaps()[0].distance, 0.010, 1e-9) &&
+                  near(joint.gaps()[1].distance, 0.010, 1e-9),
+              "the groove stops 10 mm short of each end");
+        check(near(joint.gaps()[2].distance, 0.497, 1e-9) &&
+                  near(joint.gaps()[3].distance, 0.497, 1e-9),
+              "and sits 497 mm from each long edge");
+    }
+
+    // With no face under the cursor there is no footprint and no gap to draw.
+    joint.hover(queryAt(camera, document, wb::Vec3(3.0, 3.0, 0.0)));
+    check(!joint.hasFace() && joint.gaps().empty(),
+          "leaving the face clears the placement gaps");
+}
+
 /// A footprint drawn flush with a board's edge is not a closed recess: the cut
 /// opens out of the board. These are the three joints the kernel now cuts from
 /// an ordinary drawn face and an inward push, checked by the volume removed.
@@ -7957,6 +8129,7 @@ int main()
     guidesSnapPoints();
     selectingAGuideDeletesIt();
     deleteRemovesTheSelection();
+    deletingAComponentMemberDeletesTheComponent();
     deletingACutEndpointDissolvesTheLine();
     groupingMovesFacesBetweenGroups();
     componentEditScopesSelection();
@@ -7998,6 +8171,7 @@ int main()
     jointCutsOpenThroughTheEdge();
     jointPresetsCutBoards();
     dadoOnANarrowPost();
+    jointPreviewShowsItsPlacement();
     lineTracesAMissingFaceBack();
     stableIdsKeepSelectionAndGroups();
     selectionSurvivesUndo();

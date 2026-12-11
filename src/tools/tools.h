@@ -653,6 +653,15 @@ private:
 /// face; the others are open along an edge, which is the kernel's open cut.
 enum class JointPreset { Groove, Rabbet, Dado, HalfLap, Dovetail };
 
+/// One gap between the joint's footprint and the face's edge, from the point on
+/// the footprint's side to the point on the face's edge. The distance is drawn
+/// where the gap is, so the placement can be aimed before the cut.
+struct JointGap {
+    Vec3 from{0.0};
+    Vec3 to{0.0};
+    double distance = 0.0;
+};
+
 /// The preset's English name, for prompts and the joints card.
 const char* jointPresetName(JointPreset preset);
 
@@ -699,12 +708,17 @@ public:
 
     const SnapHit& snap() const { return snap_; }
     const std::vector<Vec3>& previewLines() const { return preview_; }
+    /// The gaps beside the previewed footprint, one for each side of the face
+    /// the joint leaves free. Empty when there is no footprint.
+    const std::vector<JointGap>& gaps() const { return gaps_; }
     Prompt prompt(Unit unit) const;
 
 private:
     /// Builds the footprint on `face` for the current preset. Empty when the
-    /// face has an opening or the footprint does not fit on it.
-    std::vector<Vec3> footprint(int face, const Vec3& point) const;
+    /// face has an opening or the footprint does not fit on it. Fills `gaps`
+    /// with the clear space on each side of the footprint when it is not null.
+    std::vector<Vec3> footprint(int face, const Vec3& point,
+                                std::vector<JointGap>* gaps = nullptr) const;
     bool cut(const Vec3& point);
     void updatePreview();
 
@@ -720,6 +734,7 @@ private:
     bool tooBig_ = false;
     bool centered_ = false;
     std::vector<Vec3> preview_;
+    std::vector<JointGap> gaps_;
 };
 
 /// Rotate: pivot point, then an angle around the vertical axis (typed in

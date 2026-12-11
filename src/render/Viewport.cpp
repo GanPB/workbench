@@ -512,6 +512,16 @@ void Viewport::paintGL()
             drawMeasurementLabel(painter, tapeTool_.start(), snap.point, tapeTool_.distance());
     }
 
+    // The joint's clear space on each side of its footprint, drawn where the
+    // cut will land: this is how the placement is aimed before the click.
+    if (tool_ == ToolKind::Joint && jointTool_.hasFace() && !jointTool_.gaps().empty()) {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        for (const wb::JointGap& gap : jointTool_.gaps()) {
+            drawMeasurementLabel(painter, gap.from, gap.to, gap.distance);
+        }
+    }
+
     // Guides go through the model's line buffer, which draws every edge in one
     // colour, so a picked or hovered guide is drawn again here — the overlay is
     // the only place a highlight can reach it. It takes the same extension the

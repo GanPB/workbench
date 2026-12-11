@@ -2,6 +2,56 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 263 — component-wide delete, a crash pass, and joint placement readouts
+
+**Asked:** Delete on any piece of a component should remove the whole component; look for anything
+that could still crash the program, after the earlier `std::clamp` abort; and show the joint's
+placement, with the distances on the sides of the preview.
+
+**Delete takes the component.** `Document::deleteSelection` now expands its selection ids by the
+object owning each selected face, edge or vertex: a selected face adds its group or component's
+faces, an edge asks both of its faces, and a vertex asks every face around it. It goes through
+`groupFacesForFace`, so groups and components behave the same, and the expansion is one
+`deleteEntities` call, one undo step. Inside the open component the expansion is skipped, so a
+piece can still be deleted on its own there, matching the pick rule.
+
+**Crash pass.** Every `std::clamp` in `src/` was re-read for an ordered range: the joint's three,
+the window layout's, the selection reach, camera limits, the start window and the grid all pass a
+constant or guarded pair. The new helpers and the delete expansion were checked for index use
+(they ask `Mesh` id lookups, which return -1 out of range). A second, full ASan+UBSan build
+(`build-asan`, same flags as CI) ran the whole suite: **11/11**, no sanitizer report. It was rebuilt
+and rerun after the joint changes below and stayed clean. That build is not committed; the normal
+build was rerun too.
+
+**Joint placement.** `JointTool::footprint` can now fill a list of `JointGap`s: for each side of the
+footprint, the point on its side, the point on the face's edge and the distance between them. The
+gaps are computed in the face's along/inward frame, so they follow the joint's own reference edge
+and the project unit. `updatePreview` carries them and `Viewport::paintGL` draws each one with the
+existing rotated dimension label at its midpoint, only for `ToolKind::Joint` with a face under the
+cursor. Zero gaps are omitted: a through dado shows its two end gaps, a stopped groove all four, a
+rabbet the free width of the face, and a dovetail its two mouth gaps.
+
+**Where.** `src/model/document.cpp` (`deleteSelection`), `src/tools/tools.{h,cpp}`
+(`JointGap`, `gaps_`, `footprint` out-parameter), `src/render/Viewport.cpp` (joint labels),
+`docs/USER_GUIDE.md` (groups and joint sections), and two new `tools_test` cases:
+`deletingAComponentMemberDeletesTheComponent` and `jointPreviewShowsItsPlacement`.
+
+**Limits:** the placement labels are dimension boxes only, no extension lines, and they can crowd
+a face whose gaps are only a few pixels wide. A gap whose measured distance is zero is not drawn,
+so the labels do not repeat an edge the joint is flush with. The joint's preview and labels were
+not seen on a display; the gap geometry and distances are tested, and the QPainter drawing is
+compiled only.
+
+**Verified:** normal build clean; `ctest` **11/11**; ASan+UBSan build **11/11**. The delete test
+selects an edge, then a vertex, of a two-face component and checks the standalone face survives,
+the component is gone, undo restores both faces and the membership, and a face deleted inside the
+open component leaves its partner. It also reproduces the reported cube case: a six-face cube made
+a component, one border picked with the pointer (which selects all six faces), then delete leaves
+no face behind, and undo restores the cube and its membership. The report of an edge-only delete
+came from a build made before this change was in the tree. The joint test centres a dado on a 2 x 1 m face and checks two
+994 mm gaps whose drawn span matches, then a groove's four gaps (10 mm at the ends, 497 mm to each
+long edge), and that leaving the face clears them.
+
 ## Session 262 — an edge of a component selects the component
 
 **Asked:** a 40 x 10 x 100 mm figure made a component still selected a single edge when clicked,

@@ -5141,6 +5141,7 @@ void JointTool::activate()
     tooBig_ = false;
     centered_ = false;
     preview_.clear();
+    gaps_.clear();
 }
 
 void JointTool::setPreset(JointPreset preset)
@@ -5250,18 +5251,24 @@ bool JointTool::cut(const Vec3& point)
 void JointTool::updatePreview()
 {
     preview_.clear();
+    gaps_.clear();
     if (face_ < 0) return;
 
-    const std::vector<Vec3> loop = footprint(face_, point_);
-    if (loop.size() < 3) return;
+    const std::vector<Vec3> loop = footprint(face_, point_, &gaps_);
+    if (loop.size() < 3) {
+        gaps_.clear();
+        return;
+    }
     for (std::size_t i = 0; i < loop.size(); ++i) {
         preview_.push_back(loop[i]);
         preview_.push_back(loop[(i + 1) % loop.size()]);
     }
 }
 
-std::vector<Vec3> JointTool::footprint(int face, const Vec3& point) const
+std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
+                                        std::vector<JointGap>* gaps) const
 {
+    if (gaps) gaps->clear();
     const Mesh& mesh = document_.mesh();
     if (face < 0 || face >= mesh.faceCount()) return {};
     if (mesh.faceLoops(face).size() != 1) return {};
@@ -5358,6 +5365,16 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point) const
     const Vec3 inward3 = u * inward.x + v * inward.y;
     const Vec3 edgeStart3 = mesh.vertices()[loop[edge]].position;
 
+    // A gap is reported from the footprint's side to the face's edge at the same
+    // depth, so the viewport can draw the distance where the cut will land.
+    const auto addGap = [&](double alongStart, double alongEnd, double inwardStart,
+                            double inwardEnd, double distance) {
+        if (!gaps || distance <= kGeometryEpsilon) return;
+        gaps->push_back(
+            JointGap{edgeStart3 + along3 * alongStart + inward3 * inwardStart,
+                     edgeStart3 + along3 * alongEnd + inward3 * inwardEnd, distance});
+    };
+
     std::vector<Vec3> corners;
     if (preset_ == JointPreset::Dovetail) {
         // A socket, narrow at the mouth and flared toward the far side, so the
@@ -5369,6 +5386,8 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point) const
         if (mouth1 - mouth0 <= kGeometryEpsilon) return {};
         const double far0 = std::max(minAlong, mouth0 - kFlare);
         const double far1 = std::min(maxAlong, mouth1 + kFlare);
+        addGap(minAlong, mouth0, 0.0, 0.0, mouth0 - minAlong);
+        addGap(mouth1, maxAlong, 0.0, 0.0, maxAlong - mouth1);
         corners = {
             edgeStart3 + along3 * mouth0,
             edgeStart3 + along3 * mouth1,
@@ -5409,6 +5428,12 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point) const
             case JointPreset::Dovetail:
                 break;  // handled above
         }
+        const double midAlong = (a0 + a1) * 0.5;
+        const double midInward = (b0 + b1) * 0.5;
+        addGap(minAlong, a0, midInward, midInward, a0 - minAlong);
+        addGap(a1, maxAlong, midInward, midInward, maxAlong - a1);
+        addGap(midAlong, midAlong, minInward, b0, b0 - minInward);
+        addGap(midAlong, midAlong, b1, maxInward, maxInward - b1);
         corners = {
             edgeStart3 + along3 * a0 + inward3 * b0,
             edgeStart3 + along3 * a1 + inward3 * b0,

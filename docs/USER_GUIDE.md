@@ -437,10 +437,12 @@ they do what they do everywhere else: copy and paste the text being typed.
 Select one or more faces and choose Edit -> Make Group (Ctrl+G). A grouped face behaves like one
 object for selection: clicking any member — face, edge or vertex — selects the whole group,
 Shift-clicking toggles the whole group, and Move, Rotate and Scale act on all of its faces. Box
-selection that catches one member takes the group too. Move, Rotate and Scale can pick a component
-up without selecting it first: pressing it (face, edge or vertex) starts the action and makes it
-the selection, and pressing another component while one is held switches to the one under the
-cursor, so a row of them can be placed, turned or scaled without returning to the pointer tool.
+selection that catches one member takes the group too. Delete on any member — face, edge or
+vertex — deletes the whole group or component as one undo step; inside a component being edited a
+piece is still deleted on its own. Move, Rotate and Scale can pick a component up without selecting
+it first: pressing it (face, edge or vertex) starts the action and makes it the selection, and
+pressing another component while one is held switches to the one under the cursor, so a row of them
+can be placed, turned or scaled without returning to the pointer tool.
 Edit -> Ungroup (Ctrl+Shift+G) removes the grouping without touching the geometry.
 
 Groups are flat: the grouped faces are still part of the same mesh, so push/pull can still affect
@@ -574,6 +576,10 @@ smaller span, capped at 5 mm and floored at 0.5 mm — so a dado or groove can b
 measuring. The status line says `centred on the face` while it holds; move off the zone to place a
 joint anywhere else. The edge-flush joints (rabbet and half lap) do not use the centre, because
 they span the whole edge.
+
+While the footprint is previewed, the clear space between it and each face edge is drawn beside it
+in the project's units, so the placement can be read before the cut: a through dado shows the gap
+to each end, a stopped groove all four gaps, and a rabbet the remaining width of the face.
 
 Choosing the Joint tool opens the Joints card; choosing Paint opens Materials. Closing a card while
 the tool is active does not change the tool, and choosing the tool again brings its card back.

@@ -1534,7 +1534,43 @@ bool Document::moveText(int index, const Vec3& position)
 bool Document::deleteSelection()
 {
     if (selection_.empty()) return false;
-    return deleteEntities(selectionIds());
+
+    SelectionIds ids = selectionIds();
+
+    // A group or component is one object, so deleting any of its pieces deletes
+    // the whole object. The selection itself is left alone, which is what undo
+    // should restore.
+    const auto addFaceId = [this, &ids](int face) {
+        const int id = mesh_.faceId(face);
+        if (id < 0 || std::find(ids.faces.begin(), ids.faces.end(), id) != ids.faces.end())
+            return;
+        ids.faces.push_back(id);
+    };
+    const auto addObjectOfFace = [this, &addFaceId](int face) {
+        if (face < 0 || face >= mesh_.faceCount()) return;
+        // Inside the open component its pieces are deleted one at a time, the
+        // same rule the pointer and the transform tools follow there.
+        if (activeComponent_ >= 0 && componentIdForFace(face) == activeComponent_) return;
+        const std::vector<int> members = groupFacesForFace(face);
+        if (members.empty()) return;
+        for (int member : members) addFaceId(member);
+    };
+
+    for (int face : selection_.faces) addObjectOfFace(face);
+    for (int halfEdge : selection_.edges) {
+        if (halfEdge < 0 || halfEdge >= mesh_.halfEdgeCount()) continue;
+        const HalfEdge& edge = mesh_.halfEdges()[halfEdge];
+        addObjectOfFace(edge.face);
+        if (edge.twin >= 0 && edge.twin < mesh_.halfEdgeCount())
+            addObjectOfFace(mesh_.halfEdges()[edge.twin].face);
+    }
+    for (int vertex : selection_.vertices) {
+        for (const HalfEdge& edge : mesh_.halfEdges()) {
+            if (edge.origin == vertex) addObjectOfFace(edge.face);
+        }
+    }
+
+    return deleteEntities(ids);
 }
 
 bool Document::deleteEntities(const SelectionIds& ids, bool keepBorders)
