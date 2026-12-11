@@ -2,6 +2,50 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 277 — a joint beside a pocket widens it, and the preview seen on screen
+
+**Asked:** the three follow-ups from session 276: roadmap 16, a golden for the placement labels, and a
+look at the joint's drawing on a display.
+
+**Roadmap 16 landed, as a widening rather than a new cut.** A joint butted against an existing
+pocket's wall was refused because the footprint asks for a wall in that wall's own plane. The same
+material comes away without pushing anything: when the joint is exactly as deep as the pocket it
+touches, and that wall is a square drop off the joint's face, the wall's four corners are **moved**
+inward by the footprint's width. Its floor grows with the bottom edge, the face above shrinks with the
+ top edge, and the end faces stretch, so no face is rebuilt. `widenPocketAt` (a helper in
+`document.cpp`) checks all of that itself — quad wall, matching top edge, equal drops of the joint's
+depth, drop square to the face, move square to the wall — and works on a copy, so a shape it does not
+recognise is left refused exactly as before. `Document::cutJoint` tries it after any failed push.
+
+**The depth preview was wrong on screen.** Rendered and looked at (`build/render_joint_preview.png`),
+the walls and floor were solid amber lines drawn through the board, which read as a cut that was
+already there — a staircase of geometry on the board's side. They are now **dashed**, so the part
+inside the material reads as a projection; the mouth on the face stays solid. `render_smoke` checks
+the result in pixels: mouth coverage **1.00**, wall coverage **0.81**, and the wall must stay below
+0.9 x the mouth so a solid wall fails.
+
+**The labels have a golden.** `screenshot_check` now paints the four readouts on their own (the
+viewport is never shown, so the window screenshots never contain them) and saves `joint-labels`;
+`tests/screenshots/joint-labels.png` is the first golden committed, and a rerun compares it at a mean
+difference of 0.00. The image was looked at: boxes upright-by-flip along their gap, dotted leaders,
+readings in millimetres.
+
+**Where.** `src/model/document.cpp` (`widenPocketAt`, `cutJoint`), `src/render/Viewport.cpp` (dashed
+depth), `tests/tools_test.cpp` (`aRabbetBesideAnotherWidensThePocket`), `tests/render_smoke.cpp`,
+`tests/screenshot_check.cpp`, `tests/screenshots/joint-labels.png`, `docs/USER_GUIDE.md`,
+`docs/ROADMAP.md` (item 16 removed).
+
+**Verified:** build clean, no project warnings; `ctest` **11/11**; `git diff --check` clean. The new
+test cuts one rabbet (12 x 8 mm along the 2 m edge), then a second butted against its wall: the second
+is accepted, removes the same volume, and `validate` stays clean. Two aims had to be corrected while
+writing it — the nearest-edge rule put the second rabbet on a different edge twice, which is why the
+test hovers 0.2 m from the pocket.
+
+**Limits:** the widening only covers a joint of exactly the pocket's depth against a square wall along
+one edge; a deeper or shallower joint beside a pocket is still refused, as is a butted joint that
+does not span the wall. Nothing there was cut to check the mesh by hand beyond `validate` and the
+volume. The dashed depth lines are still drawn through the solid rather than clipped by it.
+
 ## Session 276 — the placement readouts painted, and the crossing refusal tested
 
 **Asked:** the two follow-ups left from session 275 (a test for a footprint crossing an opening, and

@@ -7964,6 +7964,44 @@ void jointStaysArmedAfterACut()
     check(document.mesh().validate(&error), "the boards stay valid: " + error);
 }
 
+/// A joint butted against an existing pocket's wall widens that pocket instead
+/// of being refused, which is the material a single wider joint would take.
+void aRabbetBesideAnotherWidensThePocket()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    constexpr double kSide = 2.0;
+    constexpr double kThickness = 0.02;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(kSide, 0.0, 0.0),
+                            wb::Vec3(kSide, kSide, 0.0), wb::Vec3(0.0, kSide, 0.0)}),
+          "the board face is drawn");
+    check(document.extrudeFace(0, kThickness) >= 0, "the board is 20 mm thick");
+    const double whole = volume(document);
+
+    wb::JointTool joint(document);
+    joint.setPreset(wb::JointPreset::Rabbet);
+    check(joint.previewDimensions(0.012, 0.008), "the rabbet takes a size");
+    const wb::InferQuery first =
+        queryAt(camera, document, wb::Vec3(kSide * 0.5, kSide * 0.5, kThickness));
+    joint.hover(first);
+    check(joint.click(first), "the first rabbet is cut");
+    const double oneRabbet = 2.0 * 0.012 * 0.008;
+    check(near(whole - volume(document), oneRabbet, 1e-9),
+          "the first rabbet removes 12 x 8 mm along the 2 m edge, got " +
+              std::to_string(whole - volume(document)));
+
+    // The next one butts against the pocket's own wall, 12 mm further in.
+    const double afterFirst = volume(document);
+    const wb::InferQuery second = queryAt(camera, document, wb::Vec3(kSide * 0.5, 0.2, kThickness));
+    joint.hover(second);
+    check(!joint.previewLines().empty(), "the second rabbet previews beside the pocket");
+    check(joint.click(second), "a rabbet butted against the pocket's wall is cut");
+    check(near(afterFirst - volume(document), oneRabbet, 1e-9),
+          "it takes the same 12 x 8 mm, got " + std::to_string(afterFirst - volume(document)));
+    std::string error;
+    check(document.mesh().validate(&error), "the widened board stays valid: " + error);
+}
+
 /// An L-shaped face's bounding span reaches past its missing corner, so a groove
 /// placed from the bottom edge has to be limited by the arm it sits on.
 void aGrooveOnAConcaveFaceStaysOnIt()
@@ -8570,6 +8608,7 @@ int main()
     jointPreviewShowsItsDepth();
     jointStaysArmedAfterACut();
     twoGroovesOnOneBoardFace();
+    aRabbetBesideAnotherWidensThePocket();
     aGrooveOnAConcaveFaceStaysOnIt();
     jointCutsADadoOnAnLShapedBoard();
     aLineFollowsAProtractorGuide();

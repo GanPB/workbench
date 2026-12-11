@@ -1928,13 +1928,12 @@ void Viewport::updateOverlay()
             appendLine(overlay, renderReference_, preview[i], preview[i + 1], color);
 
         if (tool_ == ToolKind::Joint) {
-            // The joint's walls and floor, dimmer than its mouth, so how deep
-            // the cut goes can be judged before the click that commits it.
+            // The joint's walls and floor sit inside the board, so they are drawn
+            // dashed: a solid line there read as geometry that was already cut.
             const std::vector<wb::Vec3>& depthPreview = jointTool_.depthPreviewLines();
             const glm::vec3 depthColor(0.88f, 0.62f, 0.34f);
             for (std::size_t i = 0; i + 1 < depthPreview.size(); i += 2)
-                appendLine(overlay, renderReference_, depthPreview[i], depthPreview[i + 1],
-                           depthColor);
+                appendDashedLine(depthPreview[i], depthPreview[i + 1], depthColor);
         }
 
         // Dotted alignment lines through the anchor and the point under the

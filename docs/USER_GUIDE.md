@@ -591,7 +591,8 @@ and a floor joins them, so the joint's depth can be compared with the board's th
 click. A cut leaves the tool armed — the preset, its size and a turned direction all survive — so a
 run of joints is one hover and one click each. A stopped groove leaves the board face with an
 opening, and that face still takes further joints: the next groove goes beside the first as long as
-its footprint stays in the board and does not cross the opening.
+its footprint stays in the board and does not cross the opening. A joint butted against an existing
+pocket's wall widens that pocket instead of being refused, provided the two are the same depth.
 
 On a concave face — an L-shaped side, a stepped end — every preset is limited by the arm it
 actually sits on rather than by the face's bounding box, so a groove or rabbet near a missing

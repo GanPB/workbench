@@ -1163,6 +1163,88 @@ int Document::extrudeFace(int face, double distance, bool asNew, PushPullRefusal
     return top;
 }
 
+namespace {
+
+/// Widens an existing pocket by the footprint's width, so a joint butted
+/// against its wall takes the material a single wider joint would. Only the
+/// wall's four corners move: the pocket's floor grows with its bottom edge, the
+/// face above shrinks with its top edge, and the end faces stretch, so no face
+/// is rebuilt. Returns a face index on success or -1 when the geometry is not
+/// that shape — a pocket of another depth, or a wall that is not square to the
+/// joint's plane, is a different cut and is left refused.
+int widenPocketAt(Mesh& mesh, const std::vector<Vec3>& footprint, double depth,
+                  const Vec3& faceNormal)
+{
+    if (footprint.size() != 4 || !(depth > kGeometryEpsilon)) return -1;
+    if (glm::length(faceNormal) <= kGeometryEpsilon) return -1;
+
+    // The footprint's reference edge is corners 0-1; the width runs from it to
+    // the opposite side.
+    const Vec3 delta = footprint[3] - footprint[0];
+    const double width = glm::length(delta);
+    if (width <= kGeometryEpsilon) return -1;
+
+    const auto matches = [](const Vec3& a, const Vec3& b) {
+        return glm::distance(a, b) <= kWeldTolerance;
+    };
+
+    for (int face = 0; face < mesh.faceCount(); ++face) {
+        const std::vector<int> loop = mesh.faceLoop(face);
+        if (loop.size() != 4) continue;
+
+        int top = -1;
+        for (int i = 0; i < 4 && top < 0; ++i) {
+            const Vec3& a = mesh.vertices()[loop[i]].position;
+            const Vec3& b = mesh.vertices()[loop[(i + 1) % 4]].position;
+            if ((matches(a, footprint[0]) && matches(b, footprint[1])) ||
+                (matches(a, footprint[1]) && matches(b, footprint[0])))
+                top = i;
+        }
+        if (top < 0) continue;
+
+        const int topA = loop[top];
+        const int topB = loop[(top + 1) % 4];
+        const int bottomB = loop[(top + 2) % 4];
+        const int bottomA = loop[(top + 3) % 4];
+        const Vec3& pTopA = mesh.vertices()[topA].position;
+        const Vec3& pTopB = mesh.vertices()[topB].position;
+        const Vec3& pBottomA = mesh.vertices()[bottomA].position;
+        const Vec3& pBottomB = mesh.vertices()[bottomB].position;
+
+        const Vec3 normal = mesh.faceNormal(face);
+        if (glm::length(normal) <= kGeometryEpsilon) continue;
+
+        // The wall has to be a square drop of exactly the joint's depth: the two
+        // bottom corners the same distance below their top corners, and that
+        // drop square to the edge it stands under.
+        const Vec3 dropA = pBottomA - pTopA;
+        const Vec3 dropB = pBottomB - pTopB;
+        if (std::abs(glm::length(dropA) - depth) > 1e-9) continue;
+        if (glm::distance(dropA, dropB) > 1e-9) continue;
+        const Vec3 along = pTopB - pTopA;
+        if (glm::length(along) <= kGeometryEpsilon) continue;
+        if (std::abs(glm::dot(glm::normalize(along), glm::normalize(dropA))) > 1e-9)
+            continue;
+        // The wall has to drop away from the joint's face, not out of the side.
+        if (glm::dot(glm::normalize(dropA), glm::normalize(faceNormal)) > -1.0 + 1e-9)
+            continue;
+
+        // The widening has to be square to the wall: the move runs along the
+        // wall's normal, or it would slide the wall rather than shift it.
+        if (std::abs(glm::dot(glm::normalize(delta), glm::normalize(normal))) < 1.0 - 1e-9)
+            continue;
+
+        Mesh scratch = mesh;
+        if (!scratch.moveVertices({topA, topB, bottomA, bottomB}, delta)) return -1;
+        mesh = std::move(scratch);
+        mesh.rebuildDerivedIndices();
+        return face;
+    }
+    return -1;
+}
+
+}  // namespace
+
 int Document::cutJoint(int face, const std::vector<Vec3>& footprint, double depth,
                        PushPullRefusal* refusal)
 {
@@ -1240,6 +1322,23 @@ int Document::cutJoint(int face, const std::vector<Vec3>& footprint, double dept
     const int floor = mesh_.extrudeFace(cutFace, -depth, false, refusal);
     if (floor < 0) {
         rollback();
+        // A footprint flush against an existing pocket's wall asks for a wall in
+        // that wall's own plane, which the push refuses as a fold. When the joint
+        // is exactly as deep as the pocket it touches, the same material comes
+        // away by widening that pocket instead.
+        // A footprint butted against an existing pocket is refused by the push,
+        // whichever way the kernel says it: `widenPocketAt` checks the shape
+        // itself and leaves the mesh untouched when it is a different cut.
+        if (const int widened = widenPocketAt(mesh_, footprint, depth, mesh_.faceNormal(face));
+            widened >= 0) {
+            if (widened >= 0) {
+                consumeLooseEdgesUnderFaces();
+                reconcileEntities(selected);
+                record(before);
+                touch();
+                return widened;
+            }
+        }
         return -1;
     }
 

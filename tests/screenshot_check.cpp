@@ -14,9 +14,11 @@
 // is the chrome — palettes, bars, panels, dialogs — not the 3D scene.
 
 #include <QApplication>
+#include <QColor>
 #include <QDir>
 #include <QImage>
 #include <QLabel>
+#include <QPainter>
 #include <QPixmap>
 #include <QSettings>
 #include <QStandardPaths>
@@ -26,6 +28,8 @@
 #include <cstdio>
 
 #include "model/document.h"
+#include "render/Camera.h"
+#include "render/JointLabels.h"
 #include "ui/MainWindow.h"
 #include "ui/PreferencesDialog.h"
 #include "ui/StartWindow.h"
@@ -152,6 +156,38 @@ int main(int argc, char** argv)
         PreferencesDialog dialog(PreferencesDialog::Settings{}, nullptr);
         dialog.resize(dialog.sizeHint());
         save(QStringLiteral("preferences"), dialog.grab());
+    }
+
+    {
+        // The Joint tool's placement readouts, painted on their own. They are
+        // QPainter work inside the viewport, which the window screenshots never
+        // show because the viewport is never displayed; a golden here pins the
+        // boxes, the dotted leaders and the units.
+        const int width = 420;
+        const int height = 300;
+        QImage image(width, height, QImage::Format_ARGB32_Premultiplied);
+        image.fill(QColor(236, 241, 245));
+
+        Camera camera;
+        camera.setViewport(width, height);
+        camera.setTarget(wb::Vec3(0.0, 0.0, 0.0));
+        camera.setDistance(2.6);
+
+        const std::vector<wb::Vec3> footprint = {
+            wb::Vec3(-0.10, -0.05, 0.0), wb::Vec3(0.10, -0.05, 0.0),
+            wb::Vec3(0.10, 0.05, 0.0), wb::Vec3(-0.10, 0.05, 0.0)};
+        const std::vector<wb::PlacementGap> gaps = {
+            {wb::Vec3(-0.10, -0.05, 0.0), wb::Vec3(-0.42, -0.05, 0.0), 0.32},
+            {wb::Vec3(0.10, 0.05, 0.0), wb::Vec3(0.42, 0.05, 0.0), 0.32},
+            {wb::Vec3(-0.10, 0.05, 0.0), wb::Vec3(-0.10, 0.38, 0.0), 0.33},
+            {wb::Vec3(0.10, -0.05, 0.0), wb::Vec3(0.10, -0.38, 0.0), 0.33}};
+
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        wb::drawJointPlacementLabels(painter, camera, footprint, gaps, wb::Unit::Millimeter,
+                                     width, height);
+        painter.end();
+        save(QStringLiteral("joint-labels"), QPixmap::fromImage(image));
     }
 
     if (g_failures == 0) {

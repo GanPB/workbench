@@ -1150,9 +1150,15 @@ int main(int argc, char** argv)
             for (std::size_t i = 0; i + 1 < joint.previewLines().size(); i += 2)
                 wb::overlay::appendLine(lines, wb::Vec3(0.0), joint.previewLines()[i],
                                         joint.previewLines()[i + 1], mouthColor);
-            for (std::size_t i = 0; i + 1 < joint.depthPreviewLines().size(); i += 2)
-                wb::overlay::appendLine(lines, wb::Vec3(0.0), joint.depthPreviewLines()[i],
-                                        joint.depthPreviewLines()[i + 1], depthColor);
+            // Dashed, as the viewport draws them: the walls and the floor are
+            // inside the board.
+            for (std::size_t i = 0; i + 1 < joint.depthPreviewLines().size(); i += 2) {
+                const wb::Vec3& a = joint.depthPreviewLines()[i];
+                const wb::Vec3& b = joint.depthPreviewLines()[i + 1];
+                wb::overlay::appendDashedLine(lines, wb::Vec3(0.0), a, b,
+                                              jointCamera.worldPerPixelAt(0.5 * (a + b)),
+                                              depthColor);
+            }
 
             meshRenderer.setMesh(&gl, wb::triangulate(jointDocument.mesh()));
             meshRenderer.setOverlay(&gl, lines);
@@ -1212,6 +1218,12 @@ int main(int argc, char** argv)
             }
             if (wallCoverage < 0.5) {
                 std::printf("render_smoke: the joint's depth is not drawn\n");
+                ok = false;
+            }
+            // Dashed, because the walls are inside the board: a solid wall would
+            // read as geometry already cut.
+            if (wallCoverage > 0.9 * mouthCoverage) {
+                std::printf("render_smoke: the joint's depth is not dashed\n");
                 ok = false;
             }
         }
