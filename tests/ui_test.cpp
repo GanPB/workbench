@@ -1171,6 +1171,25 @@ int main(int argc, char** argv)
         check(std::abs(camera.distance() - 8.0) < 1e-12,
               "sizing the joint does not zoom the camera");
 
+        // A half lap starts at Half (zero width): a scroll up gives a real
+        // width, and scrolling below 1 mm returns to Half rather than pinning
+        // at the minimum.
+        canvas->setJointPreset(wb::JointPreset::HalfLap);
+        check(canvas->jointWidth() == 0.0, "a half lap starts at Half");
+        wheel(QPoint(0, 120), Qt::ShiftModifier);
+        check(std::abs(canvas->jointWidth() - 0.001) < 1e-9,
+              "Shift+wheel starts a real width from Half");
+        wheel(QPoint(0, -120), Qt::ShiftModifier);
+        check(canvas->jointWidth() == 0.0, "Shift+wheel below 1 mm returns to Half");
+        wheel(QPoint(0, -120), Qt::ShiftModifier);
+        check(canvas->jointWidth() == 0.0, "and Half stays Half on another scroll down");
+
+        // The other presets stop at 1 mm instead of dropping to zero.
+        canvas->setJointPreset(wb::JointPreset::Groove);
+        for (int step = 0; step < 20; ++step) wheel(QPoint(0, -120), Qt::ShiftModifier);
+        check(std::abs(canvas->jointWidth() - 0.001) < 1e-9,
+              "a groove's width stops at 1 mm");
+
         canvas->setTool(ToolKind::Select);
     }
 

@@ -2,6 +2,22 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 270 — Half is the bottom of a half lap's wheel range
+
+**Asked:** the half lap has a **Half** width; rolling the width below 1 mm should return to it
+rather than stop at a tiny explicit width.
+
+**Added.** In the joint wheel handling, a width that would fall below 1 mm becomes zero (Half) when
+the preset is a half lap; the other presets still clamp at 1 mm. From Half, scrolling up gives an
+explicit 1 mm width, and scrolling down keeps Half. The depth path is unchanged.
+
+**Where.** `src/render/Viewport.cpp` (wheel branch), `tests/ui_test.cpp` (the joint wheel block),
+`docs/USER_GUIDE.md` (Joint section).
+
+**Verified:** the `ui_test` block now switches to HalfLap, checks the zero width, scrolls up to
+1 mm, scrolls down to Half, scrolls down again and stays there, then switches to Groove and checks
+20 scroll-downs stop at 1 mm. Build clean; `ctest` **11/11**.
+
 ## Session 269 — sizing a joint from the wheel while hovering
 
 **Asked:** change a joint's width and depth without going to the Joints card — for example with

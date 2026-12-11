@@ -579,7 +579,9 @@ the cursor stays on that face and resets on the next one.
 
 While a face is under the cursor, **Shift+wheel** changes the joint's width and **Ctrl+wheel** its
 depth, in 1 mm steps, without going to the Joints card. The preview, the placement readouts and
-the card's fields all update as the wheel turns; a plain wheel still zooms.
+the card's fields all update as the wheel turns; a plain wheel still zooms. A half lap's width
+starts at **Half** (half the face): scrolling up gives a real 1 mm width, and scrolling back below
+1 mm returns to Half. The other presets stop at 1 mm rather than dropping to zero.
 
 Near the middle of a face the placement snaps to the face's **centre** — within 5% of the face's
 smaller span, capped at 5 mm and floored at 0.5 mm — so a dado or groove can be centred without

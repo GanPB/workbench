@@ -3414,12 +3414,20 @@ void Viewport::wheelEvent(QWheelEvent* event)
         }
         constexpr double kMillimetre = 0.001;
         const double change = notches * kMillimetre;
-        if (event->modifiers().testFlag(Qt::ShiftModifier))
-            setJointDimensions(std::max(kMillimetre, jointTool_.width() + change),
-                               jointTool_.depth());
-        else
+        if (event->modifiers().testFlag(Qt::ShiftModifier)) {
+            double width = jointTool_.width() + change;
+            if (width < kMillimetre) {
+                // A half lap's zero width means "half the face": scrolling
+                // below the smallest real width returns to it, while the other
+                // presets stop at 1 mm rather than asking for nothing. Starting
+                // from Half, a scroll up gives a real 1 mm width instead.
+                width = jointPreset() == wb::JointPreset::HalfLap ? 0.0 : kMillimetre;
+            }
+            setJointDimensions(width, jointTool_.depth());
+        } else {
             setJointDimensions(jointTool_.width(),
                                std::max(kMillimetre, jointTool_.depth() + change));
+        }
         event->accept();
         return;
     }
