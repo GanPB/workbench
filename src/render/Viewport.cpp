@@ -3400,6 +3400,30 @@ void Viewport::wheelEvent(QWheelEvent* event)
     const double sx = viewport.x / std::max(1.0, static_cast<double>(width()));
     const double sy = viewport.y / std::max(1.0, static_cast<double>(height()));
 
+    // Over a joint face the modifiers size the joint instead of moving the
+    // view: Shift changes the width and Ctrl the depth, one millimetre a notch,
+    // so a joint can be fitted without leaving the board for the card. The
+    // preview, its readouts and the card all follow through setJointDimensions.
+    if (tool_ == ToolKind::Joint && jointTool_.hasFace() &&
+        (event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier))) {
+        double notches = static_cast<double>(event->angleDelta().y()) / 120.0;
+        if (notches == 0.0) notches = event->pixelDelta().y() / kSwipePixelsPerNotch;
+        if (notches == 0.0) {
+            event->ignore();
+            return;
+        }
+        constexpr double kMillimetre = 0.001;
+        const double change = notches * kMillimetre;
+        if (event->modifiers().testFlag(Qt::ShiftModifier))
+            setJointDimensions(std::max(kMillimetre, jointTool_.width() + change),
+                               jointTool_.depth());
+        else
+            setJointDimensions(jointTool_.width(),
+                               std::max(kMillimetre, jointTool_.depth() + change));
+        event->accept();
+        return;
+    }
+
     // A touchpad's two-finger swipe is the gesture Preferences maps to orbit,
     // pan or zoom. It arrives as a stream of small samples rather than wheel
     // notches, one gesture making dozens of events, so kSwipePixelsPerNotch
@@ -3521,6 +3545,20 @@ void Viewport::keyPressEvent(QKeyEvent* event)
     if (tool_ == ToolKind::Move && event->key() == Qt::Key_Alt) {
         moveTool_.setCopyModifier(true);
         emitToolStatus();
+        event->accept();
+        return;
+    }
+
+    // Left and right turn the joint's reference edge, so a groove on a square
+    // face can run along either axis instead of following whichever edge is
+    // nearest the cursor. The choice holds while the cursor stays on that face.
+    if (tool_ == ToolKind::Joint &&
+        (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right)) {
+        jointTool_.turnReference(event->key() == Qt::Key_Right ? 1 : -1);
+        refreshHoverAtCursor();
+        updateOverlay();
+        emitToolStatus();
+        update();
         event->accept();
         return;
     }

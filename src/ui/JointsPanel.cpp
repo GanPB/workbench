@@ -135,7 +135,9 @@ JointsPanel::JointsPanel(QWidget* parent)
     layout->addLayout(fields);
 
     auto* hint = new QLabel(
-        tr("Pick a joint, then click a board face. [ and ] cycle presets too."), this);
+        tr("Pick a joint, then click a board face. [ and ] cycle presets; while hovering, "
+           "\u2190 and \u2192 turn the joint, Shift+wheel sizes it and Ctrl+wheel deepens it."),
+        this);
     hint->setObjectName(QStringLiteral("jointsHint"));
     hint->setWordWrap(true);
     layout->addWidget(hint);

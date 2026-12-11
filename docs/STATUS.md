@@ -2,6 +2,69 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 269 — sizing a joint from the wheel while hovering
+
+**Asked:** change a joint's width and depth without going to the Joints card — for example with
+Shift plus the mouse wheel — and what Ctrl and Shift already do in the view.
+
+**Added.** While the Joint tool has a face under the cursor, **Shift+wheel** changes the joint's
+width and **Ctrl+wheel** its depth, at 1 mm per notch (a fine or pixel-only delta is read at the
+same rate as a notch). Both go through `Viewport::setJointDimensions`, so the live preview, the four
+placement readouts and the card's fields all follow, and the step clamps at 1 mm. Without a modifier
+the wheel zooms exactly as before, and the joint's own wheel handling does not touch the camera.
+
+**Where.** `src/render/Viewport.cpp` (`wheelEvent`), `src/ui/JointsPanel.cpp` and
+`src/ui/SpanishText.cpp` (hint, both languages), `docs/USER_GUIDE.md` (Joint section), and the end
+of `tests/ui_test.cpp`.
+
+**Verified:** the new `ui_test` block draws a face, hovers it with the Joint tool, and sends wheel
+events: Shift raises the width only, Ctrl raises the depth only, and the camera distance is
+unchanged. Build clean; `ctest` **11/11**.
+
+## Session 268 — the line tool follows a protractor guide along its whole line
+
+**Asked:** the protractor leaves a reference line, but the Line tool would not snap to it when
+following it, which made the reference hard to use.
+
+**Cause:** inference treated a guide as the segment between its two stored points and clamped the
+closest point to `[0, 1]`. A protractor's angle line is deliberately short (it is the pivot plus
+one radius along the measured direction), so only that short stretch was snappable, while the guide
+is drawn — and picked — as an infinite line through those points. A tape guide had the same limit
+past its measured span.
+
+**Fix:** `infer()` no longer clamps the parameter, so a guide snaps along the whole line it is
+drawn as; the screen-distance tolerance still decides whether the cursor is near enough. This
+matches `pickGuide` and the way guides are rendered.
+
+**Where.** `src/infer/infer.cpp` (guide block), `tests/tools_test.cpp`
+(`aLineFollowsAProtractorGuide`), `docs/USER_GUIDE.md` (Protractor section).
+
+**Verified:** the new test adds a 20 mm dotted guide and aims the Line tool a metre out along it:
+the snap is `On Guide` and lands on the line, and a query inside the span still snaps. Normal build
+clean; `ctest` **11/11**.
+
+## Session 267 — choosing a joint's direction with the arrow keys
+
+**Asked:** on a 40 x 40 top face a groove flips between running one way and the other as the cursor
+moves, since the reference edge is whichever boundary edge is nearest; there should be a way to
+choose or switch it.
+
+**Added.** `JointTool::turnReference(step)` steps the reference edge around the face loop; the
+viewport sends **←** and **→** to it while the Joint tool is active. The chosen edge is remembered
+per face (`referenceEdge_` + `referenceFace_`), so ordinary hovering no longer changes the
+direction, and moving to another face starts from that face's nearest edge again. `footprint` uses
+the chosen edge when it is valid and records the edge it used (`resolvedEdge_`), so a further turn
+steps from the edge on screen. The Joints card hint and the user guide name the keys.
+
+**Where.** `src/tools/tools.{h,cpp}`, `src/render/Viewport.cpp` (key handling),
+`src/ui/JointsPanel.cpp` and `src/ui/SpanishText.cpp` (hint, both languages), `docs/USER_GUIDE.md`,
+and `jointTurnsItsReferenceEdge` in `tests/tools_test.cpp`.
+
+**Verified:** the test centres a stopped groove on a 2 x 2 m square face, reads the preview's long
+axis, turns the reference once and checks the long axis swapped; moving the cursor on the same face
+keeps the direction. Build clean; `ctest` **11/11**. The arrow keys themselves are the viewport's
+wiring and were not driven by a test.
+
 ## Session 266 — joint readouts clear of the preview, with dotted leaders
 
 **Asked:** the joint placement readouts wanted dotted lines tying each box to the measurement it

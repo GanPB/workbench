@@ -538,9 +538,10 @@ Click the corner of the angle, then a point along the first edge. As the cursor 
 an arc is drawn between the two edges and the angle follows the pointer in the status
 bar and in a small label at the cursor. Click a point along the second edge to finish:
 the reading stays in the status bar and the second edge is left as a dashed guide
-through the corner. The guide is reference geometry like a tape guide: points along it
-snap (`On Guide`), so the next line or rectangle can be drawn against the angle, and
-it can be selected and deleted, with the usual undo. It never cuts or push/pulls, and
+through the corner. The guide is reference geometry like a tape guide: points along the
+whole line it is drawn as snap (`On Guide`), so the next line or rectangle can follow
+the angle well past the short measured span, and it can be selected and deleted, with
+the usual undo. It never cuts or push/pulls, and
 it is saved with the file.
 
 The angle is measured in the plane of the face under the corner, or the ground when
@@ -570,6 +571,15 @@ The **Joints** card in the right rail lists the same presets with their width an
 project's units. Choosing one there arms the Joint tool, so the presets can be found without knowing
 the bracket keys. The dovetail is a stopped socket with a floor: a socket that runs right through
 the board is refused until the kernel can cut through a solid's far side.
+
+The joint takes its direction from the face edge nearest the cursor, which on a square face can
+flip between two axes as you move around. While hovering, **←** and **→** turn the reference edge by
+one loop step, so a groove on a square board can be run the way you want; the choice holds while
+the cursor stays on that face and resets on the next one.
+
+While a face is under the cursor, **Shift+wheel** changes the joint's width and **Ctrl+wheel** its
+depth, in 1 mm steps, without going to the Joints card. The preview, the placement readouts and
+the card's fields all update as the wheel turns; a plain wheel still zooms.
 
 Near the middle of a face the placement snaps to the face's **centre** — within 5% of the face's
 smaller span, capped at 5 mm and floored at 0.5 mm — so a dado or groove can be centred without

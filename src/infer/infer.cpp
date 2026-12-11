@@ -850,7 +850,11 @@ SnapHit infer(const InferQuery& query)
 
             // Closest point between the cursor ray and the guide, solved in 3D:
             // screen-space interpolation would put the point slightly off the
-            // line wherever perspective makes the spacing uneven.
+            // line wherever perspective makes the spacing uneven. The guide is
+            // drawn and picked as an infinite line through its two points, so a
+            // drawing can follow it past the measured span: clamping to the
+            // segment left only its middle snappable, which made a protractor's
+            // short angle line impossible to draw along.
             const Vec3 w0 = ray.origin - guide.a;
             const double b = glm::dot(ray.dir, along);
             const double denominator = rayLength * lengthSquared - b * b;
@@ -858,7 +862,7 @@ SnapHit infer(const InferQuery& query)
 
             const double d = glm::dot(ray.dir, w0);
             const double e = glm::dot(along, w0);
-            const double t = std::clamp((rayLength * e - b * d) / denominator, 0.0, 1.0);
+            const double t = (rayLength * e - b * d) / denominator;
             const Vec3 point = guide.a + along * t;
 
             glm::dvec2 screen;

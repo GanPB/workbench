@@ -7706,6 +7706,101 @@ void jointPreviewShowsItsPlacement()
           "leaving the face clears the placement gaps");
 }
 
+/// The reference edge is the nearest face edge, which on a square face changes
+/// with the cursor. Turning it picks the direction the joint runs instead of
+/// following whichever edge happens to be closest.
+void jointTurnsItsReferenceEdge()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    constexpr double kSide = 2.0;
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(kSide, 0.0, 0.0),
+                            wb::Vec3(kSide, kSide, 0.0), wb::Vec3(0.0, kSide, 0.0)}),
+          "the square face is drawn");
+    const wb::Vec3 centre(kSide * 0.5, kSide * 0.5, 0.0);
+
+    wb::JointTool joint(document);
+    joint.setPreset(wb::JointPreset::Groove);
+    joint.hover(queryAt(camera, document, centre));
+    check(joint.hasFace() && joint.previewLines().size() >= 8,
+          "the groove is previewed on the square face");
+
+    // The preview is a thin strip: its long axis is the direction the groove
+    // runs, so the bounds say which way the reference edge points it.
+    const auto spans = [](const wb::JointTool& tool) {
+        double minX = 1e9;
+        double maxX = -1e9;
+        double minY = 1e9;
+        double maxY = -1e9;
+        for (const wb::Vec3& point : tool.previewLines()) {
+            minX = std::min(minX, point.x);
+            maxX = std::max(maxX, point.x);
+            minY = std::min(minY, point.y);
+            maxY = std::max(maxY, point.y);
+        }
+        return glm::dvec2(maxX - minX, maxY - minY);
+    };
+    const glm::dvec2 before = spans(joint);
+    check(std::abs(before.x - before.y) > 0.5,
+          "the groove starts long in one direction, got " + std::to_string(before.x) + " x " +
+              std::to_string(before.y));
+    const bool ranAlongX = before.x > before.y;
+
+    joint.turnReference(1);
+    const glm::dvec2 after = spans(joint);
+    check((after.x > after.y) != ranAlongX && std::abs(after.x - after.y) > 0.5,
+          "one turn runs the groove across the face, got " + std::to_string(after.x) + " x " +
+              std::to_string(after.y));
+
+    // The turned edge is held while the cursor moves on the same face.
+    joint.hover(queryAt(camera, document, wb::Vec3(centre.x + 0.2, centre.y + 0.1, 0.0)));
+    const glm::dvec2 moved = spans(joint);
+    check((moved.x > moved.y) == (after.x > after.y),
+          "the turned reference survives moving on the same face");
+
+    // A second face starts from its own nearest edge, not the turned one.
+    check(document.addFace({wb::Vec3(4.0, 0.0, 0.0), wb::Vec3(6.0, 0.0, 0.0),
+                            wb::Vec3(6.0, kSide, 0.0), wb::Vec3(4.0, kSide, 0.0)}),
+          "a second square face is drawn");
+    joint.hover(queryAt(camera, document, wb::Vec3(5.0, kSide * 0.5, 0.0)));
+    const glm::dvec2 other = spans(joint);
+    check(std::abs(other.x - other.y) > 0.5,
+          "the second face previews a groove, got " + std::to_string(other.x) + " x " +
+              std::to_string(other.y));
+}
+
+/// A protractor leaves a short dashed guide through its corner. The line tool
+/// has to snap along the whole line that guide is drawn as, not only the span
+/// between its two stored points, or a drawing cannot follow the reference.
+void aLineFollowsAProtractorGuide()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    const wb::Vec3 pivot(0.0, 0.0, 0.0);
+    const wb::Vec3 reference(0.02, 0.0, 0.0);  // a 20 mm angle line
+    check(document.addGuide(pivot, reference, /*dotted=*/true),
+          "the protractor's dashed guide is added");
+
+    wb::LineTool line(document);
+    line.activate();
+
+    // A metre out is far beyond the 20 mm span, but still on the drawn line.
+    const wb::Vec3 beyond(1.0, 0.0, 0.0);
+    line.hover(queryAt(camera, document, beyond));
+    check(line.snap().valid && line.snap().kind == wb::SnapKind::OnGuide,
+          "the line snaps to the guide beyond its measured span");
+    check(glm::distance(line.snap().point, beyond) < 1e-6,
+          "the snap lands on the guide line, got " +
+              std::to_string(glm::distance(line.snap().point, beyond)));
+
+    // Inside the span it still snaps, and it is the same guide index.
+    wb::LineTool inside(document);
+    inside.activate();
+    inside.hover(queryAt(camera, document, wb::Vec3(0.01, 0.0, 0.0)));
+    check(inside.snap().valid && inside.snap().kind == wb::SnapKind::OnGuide,
+          "the guide still snaps inside its span");
+}
+
 /// A footprint drawn flush with a board's edge is not a closed recess: the cut
 /// opens out of the board. These are the three joints the kernel now cuts from
 /// an ordinary drawn face and an inward push, checked by the volume removed.
@@ -8182,6 +8277,8 @@ int main()
     jointPresetsCutBoards();
     dadoOnANarrowPost();
     jointPreviewShowsItsPlacement();
+    jointTurnsItsReferenceEdge();
+    aLineFollowsAProtractorGuide();
     lineTracesAMissingFaceBack();
     stableIdsKeepSelectionAndGroups();
     selectionSurvivesUndo();

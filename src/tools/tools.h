@@ -696,6 +696,12 @@ public:
     /// a dado or groove usually wants.
     bool centered() const { return centered_; }
 
+    /// Turns the reference edge by `step` around the face loop. The reference
+    /// edge is the one a groove runs parallel to and a rabbet sits flush with,
+    /// so on a square face turning it chooses the joint's direction. The choice
+    /// holds while the cursor stays on that face.
+    void turnReference(int step);
+
     void hover(const InferQuery& query);
     /// Cuts the joint at the hovered point. True when the model changed.
     bool click(const InferQuery& query);
@@ -733,6 +739,13 @@ private:
     /// The footprint itself did not fit, rather than the kernel refusing it.
     bool tooBig_ = false;
     bool centered_ = false;
+    /// A reference edge chosen with the arrow keys, or -1 for the nearest one,
+    /// plus the face it was chosen on so another face starts afresh.
+    int referenceEdge_ = -1;
+    int referenceFace_ = -1;
+    /// The edge the last footprint used, so another turn steps from the one on
+    /// screen even when it was picked as the nearest.
+    mutable int resolvedEdge_ = -1;
     std::vector<Vec3> preview_;
     std::vector<JointGap> gaps_;
 };

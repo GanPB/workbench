@@ -1125,6 +1125,55 @@ int main(int argc, char** argv)
         check(doc.looseEdges().size() == looseBefore, "undo leaves no drawn line behind");
     }
 
+    // Over a joint face the wheel sizes the joint rather than moving the view:
+    // Shift is its width, Ctrl its depth, and the camera stays put.
+    {
+        Viewport* canvas = window.viewport();
+        Camera& camera = canvas->camera();
+        camera.reset();
+        camera.setTarget(glm::dvec3(51.0, 1.0, 0.0));
+        camera.setDistance(8.0);
+        camera.setViewport(canvas->width(), canvas->height());
+
+        wb::Document& doc = canvas->document();
+        check(doc.addFace({wb::Vec3(50.0, 0.0, 0.0), wb::Vec3(52.0, 0.0, 0.0),
+                          wb::Vec3(52.0, 2.0, 0.0), wb::Vec3(50.0, 2.0, 0.0)}),
+              "the joint wheel test's face is drawn");
+        canvas->setTool(ToolKind::Joint);
+        canvas->setJointPreset(wb::JointPreset::Groove);
+
+        glm::dvec2 centre;
+        check(camera.project(wb::Vec3(51.0, 1.0, 0.0), centre),
+              "the joint wheel test's face centre projects");
+        const QPointF at(centre.x, centre.y);
+        QMouseEvent move(QEvent::MouseMove, at, at, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(canvas, &move);
+
+        const auto wheel = [canvas, at](const QPoint& notches,
+                                       Qt::KeyboardModifiers mods) {
+            QWheelEvent event(at, canvas->mapToGlobal(at), QPoint(0, 0), notches,
+                              Qt::NoButton, mods, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(canvas, &event);
+        };
+        const double width = canvas->jointWidth();
+        const double depth = canvas->jointDepth();
+        check(width > 0.0 && depth > 0.0, "the joint is hovered for the wheel");
+
+        wheel(QPoint(0, 120), Qt::ShiftModifier);
+        check(canvas->jointWidth() > width, "Shift+wheel widens the joint");
+        check(std::abs(canvas->jointDepth() - depth) < 1e-12,
+              "Shift+wheel leaves the depth alone");
+
+        wheel(QPoint(0, 120), Qt::ControlModifier);
+        check(canvas->jointDepth() > depth, "Ctrl+wheel deepens the joint");
+        check(std::abs(canvas->jointWidth() - (width + 0.001)) < 1e-9,
+              "Ctrl+wheel leaves the width as Shift left it");
+        check(std::abs(camera.distance() - 8.0) < 1e-12,
+              "sizing the joint does not zoom the camera");
+
+        canvas->setTool(ToolKind::Select);
+    }
+
     if (failures == 0) std::printf("ui_test: all checks passed\n");
     return failures == 0 ? 0 : 1;
 }

@@ -5140,6 +5140,9 @@ void JointTool::activate()
     refusal_ = PushPullRefusal::None;
     tooBig_ = false;
     centered_ = false;
+    referenceEdge_ = -1;
+    referenceFace_ = -1;
+    resolvedEdge_ = -1;
     preview_.clear();
     gaps_.clear();
 }
@@ -5176,6 +5179,12 @@ void JointTool::hover(const InferQuery& query)
     int face = pickFace(*query.mesh, *query.camera, query.screen);
     if (face < 0) face = snap_.face;
     face_ = face;
+    // A turned joint keeps its reference edge while the cursor stays on the
+    // face; another face starts from that face's nearest edge.
+    if (face_ != referenceFace_) {
+        referenceFace_ = face_;
+        referenceEdge_ = -1;
+    }
     refusal_ = PushPullRefusal::None;
     tooBig_ = false;
 
@@ -5210,6 +5219,21 @@ void JointTool::hover(const InferQuery& query)
         point_ = Vec3(0.0);
     }
 
+    updatePreview();
+}
+
+void JointTool::turnReference(int step)
+{
+    if (face_ < 0) return;
+    const std::vector<int> loop = document_.mesh().faceLoop(face_);
+    const int count = static_cast<int>(loop.size());
+    if (count < 3) return;
+
+    const int current = referenceFace_ == face_ && referenceEdge_ >= 0 ? referenceEdge_
+                                                                       : resolvedEdge_;
+    const int start = current < 0 ? 0 : current;
+    referenceEdge_ = ((start + step) % count + count) % count;
+    referenceFace_ = face_;
     updatePreview();
 }
 
@@ -5274,6 +5298,7 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
                                         std::vector<JointGap>* gaps) const
 {
     if (gaps) gaps->clear();
+    resolvedEdge_ = -1;
     const Mesh& mesh = document_.mesh();
     if (face < 0 || face >= mesh.faceCount()) return {};
     if (mesh.faceLoops(face).size() != 1) return {};
@@ -5315,6 +5340,13 @@ std::vector<Vec3> JointTool::footprint(int face, const Vec3& point,
             edge = i;
         }
     }
+
+    // The turned edge wins over the nearest one; `resolvedEdge_` records what
+    // is on screen, so a further turn steps from it.
+    if (referenceFace_ == face && referenceEdge_ >= 0 &&
+        referenceEdge_ < static_cast<int>(points.size()))
+        edge = static_cast<std::size_t>(referenceEdge_);
+    resolvedEdge_ = static_cast<int>(edge);
 
     const glm::dvec2 edgeStart = points[edge];
     const glm::dvec2 edgeEnd = points[(edge + 1) % points.size()];

@@ -759,9 +759,11 @@ const Entry kSpanish[] = {
     {"Depth", "Profundidad", nullptr},
     {"Half", "Mitad", nullptr},
     {"Minimize joints", "Minimizar uniones", nullptr},
-    {"Pick a joint, then click a board face. [ and ] cycle presets too.",
-     "Elige una unión y luego haz clic en una cara del tablero. También puedes cambiar de tipo "
-     "con [ y ].",
+    {"Pick a joint, then click a board face. [ and ] cycle presets; while hovering, ← and → "
+     "turn the joint, Shift+wheel sizes it and Ctrl+wheel deepens it.",
+     "Elige una unión y luego haz clic en una cara del tablero. [ y ] cambian de tipo; con el "
+     "cursor sobre la cara, ← y → giran la unión, Mayús+rueda cambia la anchura y Ctrl+rueda la "
+     "profundidad.",
      nullptr},
     {"Cut a %1 with the Joint tool.",
      "Corta un %1 con la herramienta Unión.", nullptr},
