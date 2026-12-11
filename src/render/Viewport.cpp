@@ -48,6 +48,15 @@ constexpr double kAnchorMarkerPixels = 3.5;
 constexpr double kVertexMarkerPixels = 4.0;
 constexpr double kPointMarkerPixels = 4.0;
 
+/// Whether two selections hold the same entities, so a tool press that only
+/// refreshes them does not report a change the panels would act on.
+bool sameSelection(const wb::Selection& a, const wb::Selection& b)
+{
+    return a.faces == b.faces && a.edges == b.edges && a.vertices == b.vertices &&
+           a.points == b.points && a.segments == b.segments && a.texts == b.texts &&
+           a.guides == b.guides;
+}
+
 glm::vec3 axisColor(const wb::Vec3& axis)
 {
     if (std::abs(axis.x) > 0.5) return {0.78f, 0.16f, 0.16f};
@@ -2541,6 +2550,7 @@ void Viewport::mousePressEvent(QMouseEvent* event)
         }
         if (tool_ == ToolKind::Line)
             lineTool_.setDirectionLock(event->modifiers().testFlag(Qt::ShiftModifier));
+        const wb::Selection selectionBefore = document_.selection();
         bool changed = false;
         switch (tool_) {
             case ToolKind::Select: break;  // handled on release, to allow a box drag
@@ -2571,6 +2581,11 @@ void Viewport::mousePressEvent(QMouseEvent* event)
             case ToolKind::None: break;
         }
         if (changed) rebuildModel();
+        // Move, Rotate and Scale pick their own target when nothing is selected
+        // or a different component is pressed, writing it to the document
+        // selection; the panels must hear about that even though no Select
+        // click produced it.
+        if (!sameSelection(selectionBefore, document_.selection())) emit selectionChanged();
         emit measurementReset();
         updateHighlight();
         updateOverlay();

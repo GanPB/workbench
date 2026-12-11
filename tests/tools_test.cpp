@@ -4883,6 +4883,177 @@ void objectToolsTakeTheWholeComponent()
               std::to_string(editing.faces().size()));
 }
 
+/// An edge or a vertex is as much part of a component as a face is: picking one
+/// selects the whole object, both in Select and in the direct grab of Move,
+/// Rotate and Scale. Move also moves on to a component pressed while another is
+/// selected, so a row of them can be placed without returning to the pointer.
+void componentEdgesPickTheWholeObject()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                      wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)});
+    document.addFace({wb::Vec3(4.0, 0.0, 0.0), wb::Vec3(6.0, 0.0, 0.0),
+                      wb::Vec3(6.0, 2.0, 0.0), wb::Vec3(4.0, 2.0, 0.0)});
+    document.addFace({wb::Vec3(0.0, 4.0, 0.0), wb::Vec3(2.0, 4.0, 0.0),
+                      wb::Vec3(2.0, 6.0, 0.0), wb::Vec3(0.0, 6.0, 0.0)});
+    const int frame = document.createComponent({0, 1}, "Frame");
+    const int plate = document.createComponent({2}, "Plate");
+    check(frame > 0 && plate > 0, "the two components are made");
+
+    const wb::Vec3 edgePoint(4.0, 1.0, 0.0);  // middle of the second face's left edge
+    const wb::Vec3 vertexPoint(2.0, 2.0, 0.0);
+
+    // Select: an edge or a vertex of a component takes both of its faces, and a
+    // Shift-click on the same edge toggles the whole object off.
+    {
+        wb::SelectTool select(document);
+        select.activate();
+        check(select.click(queryAt(camera, document, edgePoint), false),
+              "an edge click selects something");
+        check(select.hoveredKind() == wb::SelectionKind::Edge,
+              "the edge itself is under the cursor");
+        check(select.selection().size() == 2,
+              "an edge click takes the whole component, got " +
+                  std::to_string(select.selection().size()));
+        check(select.click(queryAt(camera, document, edgePoint), true),
+              "Shift-clicking the edge toggles the object");
+        check(select.selection().empty(), "the whole component is deselected");
+
+        check(select.click(queryAt(camera, document, vertexPoint), false),
+              "a vertex click selects something");
+        check(select.hoveredKind() == wb::SelectionKind::Vertex,
+              "the vertex itself is under the cursor");
+        check(select.selection().size() == 2,
+              "a vertex click takes the whole component, got " +
+                  std::to_string(select.selection().size()));
+        check(select.edgeSelection().empty(), "no stray edge is selected beside it");
+
+        // While the component is open the edge stays the target, as with faces.
+        select.setFaceScope(document.componentFaces(frame));
+        check(select.click(queryAt(camera, document, edgePoint), false),
+              "an edge inside the open component is selectable");
+        check(select.selection().empty() && select.edgeSelection().size() == 1,
+              "inside the edit only the edge is selected, got " +
+                  std::to_string(select.selection().size()) + " faces and " +
+                  std::to_string(select.edgeSelection().size()) + " edges");
+        select.setFaceScope({});
+    }
+
+    // Move: with nothing selected, an edge grab takes the whole component; then
+    // pressing the other component switches the target instead of dragging the
+    // first one again.
+    {
+        wb::MoveTool move(document);
+        move.activate();
+        check(!move.click(queryAt(camera, document, edgePoint)),
+              "the edge press sets a base point");
+        check(move.faces().size() == 2,
+              "an unselected edge grab takes the whole component, got " +
+                  std::to_string(move.faces().size()));
+        check(document.selection().faces.size() == 2,
+              "the grab is written to the document selection too, got " +
+                  std::to_string(document.selection().faces.size()) + " faces");
+        const wb::Vec3 grab = move.base();
+        move.hover(queryAt(camera, document, wb::Vec3(5.0, 1.0, 0.0)));
+        const wb::Vec3 drag = move.snap().point - grab;
+        check(move.click(queryAt(camera, document, wb::Vec3(5.0, 1.0, 0.0))),
+              "the edge grab moves the component");
+        check(drag.x > 0.3, "the drag took the component to the right, got " +
+                                std::to_string(drag.x));
+        check(near(document.mesh().faceCenter(1).x, 5.0 + drag.x, 1e-6),
+              "the second face moved with the edge, at " +
+                  std::to_string(document.mesh().faceCenter(1).x));
+
+        const double frameX = document.mesh().faceCenter(0).x;
+        check(!move.click(queryAt(camera, document, wb::Vec3(1.0, 5.0, 0.0))),
+              "pressing the other component sets a base point");
+        check(move.faces().size() == 1 && move.faces().front() == 2,
+              "the pressed component becomes the target, got " +
+                  std::to_string(move.faces().size()) + " faces");
+        check(document.selection().faces.size() == 1 &&
+                  document.selection().faces.front() == 2,
+              "the switched target is the document selection too");
+        const wb::Vec3 grabPlate = move.base();
+        move.hover(queryAt(camera, document, wb::Vec3(2.0, 5.0, 0.0)));
+        const wb::Vec3 plateDrag = move.snap().point - grabPlate;
+        check(move.click(queryAt(camera, document, wb::Vec3(2.0, 5.0, 0.0))),
+              "the second component moves");
+        check(near(document.mesh().faceCenter(2).x, 1.0 + plateDrag.x, 1e-6),
+              "the plate moved by its own drag, at " +
+                  std::to_string(document.mesh().faceCenter(2).x));
+        check(near(document.mesh().faceCenter(0).x, frameX, 1e-9),
+              "the frame stayed where it was, at " +
+                  std::to_string(document.mesh().faceCenter(0).x));
+        checkValid(document, "after moving two components in one Move session");
+    }
+
+    // Rotate and Scale follow the same rule when they pick an edge themselves.
+    {
+        wb::Document other;
+        other.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(2.0, 0.0, 0.0),
+                       wb::Vec3(2.0, 2.0, 0.0), wb::Vec3(0.0, 2.0, 0.0)});
+        other.addFace({wb::Vec3(0.0, 2.0, 0.0), wb::Vec3(2.0, 2.0, 0.0),
+                       wb::Vec3(2.0, 4.0, 0.0), wb::Vec3(0.0, 4.0, 0.0)});
+        other.addFace({wb::Vec3(0.0, 6.0, 0.0), wb::Vec3(2.0, 6.0, 0.0),
+                       wb::Vec3(2.0, 8.0, 0.0), wb::Vec3(0.0, 8.0, 0.0)});
+        check(other.createComponent({0, 1}, "Board") > 0, "the board is a component");
+        const int smallPlate = other.createComponent({2}, "Plate");
+        check(smallPlate > 0, "the plate is a component");
+
+        wb::RotateTool rotate(other);
+        rotate.activate();
+        rotate.click(queryAt(camera, other, wb::Vec3(1.0, 0.0, 0.0)));
+        check(rotate.faces().size() == 2,
+              "an edge rotated the whole component, got " +
+                  std::to_string(rotate.faces().size()));
+        check(other.selection().faces.size() == 2,
+              "rotate writes its pick to the document selection too");
+
+        wb::ScaleTool scale(other);
+        scale.activate();
+        scale.click(queryAt(camera, other, wb::Vec3(1.0, 0.0, 0.0)));
+        check(scale.faces().size() == 2,
+              "an edge scaled the whole component, got " +
+                  std::to_string(scale.faces().size()));
+        check(other.selection().faces.size() == 2,
+              "scale writes its pick to the document selection too");
+
+        // Both transform tools move on to a pressed component, like Move.
+        wb::RotateTool rotateSwitch(other);
+        rotateSwitch.activate();
+        rotateSwitch.setSelection({0, 1}, {}, {});
+        rotateSwitch.click(queryAt(camera, other, wb::Vec3(1.0, 7.0, 0.0)));
+        check(rotateSwitch.faces().size() == 1 && rotateSwitch.faces().front() == 2,
+              "rotate switches to the pressed component, got " +
+                  std::to_string(rotateSwitch.faces().size()) + " faces");
+        check(other.selection().faces.size() == 1 &&
+                  other.selection().faces.front() == 2,
+              "the rotate switch reaches the document selection");
+
+        wb::ScaleTool scaleSwitch(other);
+        scaleSwitch.activate();
+        scaleSwitch.setSelection({0, 1}, {}, {});
+        scaleSwitch.click(queryAt(camera, other, wb::Vec3(1.0, 7.0, 0.0)));
+        check(scaleSwitch.faces().size() == 1 && scaleSwitch.faces().front() == 2,
+              "scale switches to the pressed component, got " +
+                  std::to_string(scaleSwitch.faces().size()) + " faces");
+        check(other.selection().faces.size() == 1 &&
+                  other.selection().faces.front() == 2,
+              "the scale switch reaches the document selection");
+
+        // A point selected with the pointer survives a switch to a transform
+        // tool, which has no point target to mirror.
+        const int point = other.addPoint(wb::Vec3(3.0, 3.0, 0.0));
+        check(point >= 0, "a point is placed");
+        other.selection().points = {point};
+        wb::RotateTool emptyRotate(other);
+        emptyRotate.setSelection({}, {}, {});
+        check(other.selection().points.size() == 1,
+              "an empty transform selection leaves the selected point alone");
+    }
+}
+
 /// A point left with the line tool is an entity of its own: drawn, selectable,
 /// movable and erasable, unlike a point along an edge or a snap marker.
 void pointsFromTheLineToolAreTheirOwnEntity()
@@ -7790,6 +7961,7 @@ int main()
     groupingMovesFacesBetweenGroups();
     componentEditScopesSelection();
     objectToolsTakeTheWholeComponent();
+    componentEdgesPickTheWholeObject();
     pointsFromTheLineToolAreTheirOwnEntity();
     drawnLinesCanBeSelectedAndDeleted();
     lineSnapsToAStandalonePoint();

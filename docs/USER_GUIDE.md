@@ -435,10 +435,13 @@ they do what they do everywhere else: copy and paste the text being typed.
 ### Groups and components
 
 Select one or more faces and choose Edit -> Make Group (Ctrl+G). A grouped face behaves like one
-object for selection: clicking any member selects the whole group, Shift-clicking toggles the whole
-group, and Move, Rotate and Scale act on all of its faces. Box selection that catches one member
-takes the group too. Edit -> Ungroup (Ctrl+Shift+G) removes the grouping without touching the
-geometry.
+object for selection: clicking any member — face, edge or vertex — selects the whole group,
+Shift-clicking toggles the whole group, and Move, Rotate and Scale act on all of its faces. Box
+selection that catches one member takes the group too. Move, Rotate and Scale can pick a component
+up without selecting it first: pressing it (face, edge or vertex) starts the action and makes it
+the selection, and pressing another component while one is held switches to the one under the
+cursor, so a row of them can be placed, turned or scaled without returning to the pointer tool.
+Edit -> Ungroup (Ctrl+Shift+G) removes the grouping without touching the geometry.
 
 Groups are flat: the grouped faces are still part of the same mesh, so push/pull can still affect
 neighbouring faces across a group boundary. Membership is tracked by stable face id, so it survives

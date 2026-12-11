@@ -502,21 +502,94 @@ void collectSelection(const Document& document, const std::vector<int>& faces,
     }
 }
 
+/// Writes the geometry a transform tool is holding into the document's own
+/// selection, so the highlight, Properties and Delete agree with what the tool
+/// picked. Labels and guides are not transform targets, so a selection of those
+/// is left alone.
+void mirrorSelection(Document& document, const std::vector<int>& faces,
+                     const std::vector<int>& edges, const std::vector<int>& vertices,
+                     const std::vector<int>& points, const std::vector<int>& segments)
+{
+    // Switching to a transform tool copies whatever the pointer held. A point
+    // or a label alone is not a transform target, so an empty transform
+    // selection must leave that selection as it was.
+    if (faces.empty() && edges.empty() && vertices.empty() && points.empty() &&
+        segments.empty())
+        return;
+
+    Selection& current = document.selection();
+    current.faces = faces;
+    current.edges = edges;
+    current.vertices = vertices;
+    current.points = points;
+    current.segments = segments;
+}
+
+/// Whether `face` is inside the component being edited. While one is open a
+/// pick stays on the piece itself, so its pieces can be worked on one by one.
+bool faceIsInOpenComponent(const Document& document, int face)
+{
+    return document.activeComponent() >= 0 &&
+           document.componentIdForFace(face) == document.activeComponent();
+}
+
 /// The faces a pick with Move, Rotate or Scale takes. A grouped face selects
 /// its whole group, and a component face its whole component, exactly as the
 /// selection tool does: grouping is how the user says "these faces are one
 /// object". A plain face is taken on its own.
 std::vector<int> pickedFaces(const Document& document, int face)
 {
-    // Inside an open component the pick stays on the face itself, so its pieces
-    // can be worked on one by one. The selection tool has the same rule.
-    if (document.activeComponent() >= 0 &&
-        document.componentIdForFace(face) == document.activeComponent())
-        return {face};
+    if (faceIsInOpenComponent(document, face)) return {face};
 
     std::vector<int> members = document.groupFacesForFace(face);
     if (!members.empty()) return members;
     return {face};
+}
+
+/// The group or component a mesh edge belongs to, as current face indices, or
+/// an empty list. Either face beside the edge may carry the membership, so both
+/// are asked.
+std::vector<int> groupFacesForEdge(const Document& document, int halfEdge)
+{
+    const Mesh& mesh = document.mesh();
+    if (halfEdge < 0 || halfEdge >= mesh.halfEdgeCount()) return {};
+    const HalfEdge& edge = mesh.halfEdges()[halfEdge];
+    std::vector<int> members = document.groupFacesForFace(edge.face);
+    if (!members.empty()) return members;
+    if (edge.twin >= 0 && edge.twin < mesh.halfEdgeCount())
+        return document.groupFacesForFace(mesh.halfEdges()[edge.twin].face);
+    return {};
+}
+
+/// The group or component a vertex belongs to: any group face around the
+/// vertex makes it part of that object, which is the rule the edit scope uses.
+std::vector<int> groupFacesForVertex(const Document& document, int vertex)
+{
+    const Mesh& mesh = document.mesh();
+    if (vertex < 0 || vertex >= mesh.vertexCount()) return {};
+    for (const HalfEdge& edge : mesh.halfEdges()) {
+        if (edge.origin != vertex) continue;
+        std::vector<int> members = document.groupFacesForFace(edge.face);
+        if (!members.empty()) return members;
+    }
+    return {};
+}
+
+/// The whole object an entity belongs to, unless it is inside the open
+/// component: there the entity is the target, exactly as `pickedFaces` takes a
+/// face on its own. An empty list means the entity is not grouped.
+std::vector<int> pickedGroupFacesForEdge(const Document& document, int halfEdge)
+{
+    std::vector<int> members = groupFacesForEdge(document, halfEdge);
+    if (!members.empty() && faceIsInOpenComponent(document, members.front())) return {};
+    return members;
+}
+
+std::vector<int> pickedGroupFacesForVertex(const Document& document, int vertex)
+{
+    std::vector<int> members = groupFacesForVertex(document, vertex);
+    if (!members.empty() && faceIsInOpenComponent(document, members.front())) return {};
+    return members;
 }
 
 /// The point marker nearest the cursor, or -1. Points are picked by their own
@@ -1872,13 +1945,25 @@ bool SelectTool::click(const InferQuery& query, bool additive)
         return changed;
     }
 
-    // A grouped face selects its whole group: grouping is how the user says
-    // "these faces are one object". While editing a component the click stays
-    // on the face itself, so the pieces inside it can be worked on one by one.
-    const std::vector<int> groupFaces =
-        hoveredKind_ == SelectionKind::Face && !scoped()
-            ? document_.groupFacesForFace(hoveredFace_)
-            : std::vector<int>{};
+    // A grouped face, edge or vertex selects its whole group: grouping is how
+    // the user says "these faces are one object", and an edge is as much part
+    // of that object as a face. While editing a component the click stays on
+    // the piece itself, so the pieces inside it can be worked on one by one.
+    std::vector<int> groupFaces;
+    if (!scoped()) {
+        switch (hoveredKind_) {
+            case SelectionKind::Face:
+                groupFaces = document_.groupFacesForFace(hoveredFace_);
+                break;
+            case SelectionKind::Edge:
+                groupFaces = groupFacesForEdge(document_, hoveredEdge_);
+                break;
+            case SelectionKind::Vertex:
+                groupFaces = groupFacesForVertex(document_, hoveredVertex_);
+                break;
+            default: break;
+        }
+    }
 
     if (!additive) {
         const std::vector<int> faces = !groupFaces.empty()
@@ -2220,6 +2305,7 @@ void MoveTool::setSelection(const std::vector<int>& faces, const std::vector<int
         haveLowest = true;
     }
 
+    mirrorSelection(document_, faces_, edges_, vertexIndices_, pointIndices_, segmentIndices_);
     preview_.clear();
 }
 
@@ -2392,15 +2478,48 @@ bool MoveTool::click(const InferQuery& query)
     hover(query);
 
     if (!hasBase_) {
+        const bool hasSelection = !faces_.empty() || !edges_.empty() ||
+                                  !vertexIndices_.empty() || !pointIndices_.empty() ||
+                                  !segmentIndices_.empty();
+        // Pressing a component that is not the one being moved picks it up
+        // instead of dragging the old selection: a row of components can be
+        // placed without a trip through the select tool between each one.
+        if (hasSelection) {
+            std::vector<int> pressed;
+            if (hoveredKind_ == SelectionKind::Face &&
+                !faceIsInOpenComponent(document_, hoveredFace_))
+                pressed = document_.groupFacesForFace(hoveredFace_);
+            else if (hoveredKind_ == SelectionKind::Edge)
+                pressed = pickedGroupFacesForEdge(document_, hoveredEdge_);
+            else if (hoveredKind_ == SelectionKind::Vertex)
+                pressed = pickedGroupFacesForVertex(document_, hoveredVertex_);
+
+            if (!pressed.empty() &&
+                !std::all_of(pressed.begin(), pressed.end(), [this](int face) {
+                    return std::find(faces_.begin(), faces_.end(), face) != faces_.end();
+                }))
+                setSelection(pressed, {}, {});
+        }
+
         if (faces_.empty() && edges_.empty() && vertexIndices_.empty() &&
             pointIndices_.empty() && segmentIndices_.empty()) {
             if (hoveredKind_ == SelectionKind::Face)
                 setSelection(pickedFaces(document_, hoveredFace_), {}, {});
-            else if (hoveredKind_ == SelectionKind::Edge)
-                setSelection({}, {hoveredEdge_}, {});
-            else if (hoveredKind_ == SelectionKind::Vertex)
-                setSelection({}, {}, {hoveredVertex_});
-            else if (hoveredKind_ == SelectionKind::Point)
+            else if (hoveredKind_ == SelectionKind::Edge) {
+                const std::vector<int> members =
+                    pickedGroupFacesForEdge(document_, hoveredEdge_);
+                if (members.empty())
+                    setSelection({}, {hoveredEdge_}, {});
+                else
+                    setSelection(members, {}, {});
+            } else if (hoveredKind_ == SelectionKind::Vertex) {
+                const std::vector<int> members =
+                    pickedGroupFacesForVertex(document_, hoveredVertex_);
+                if (members.empty())
+                    setSelection({}, {}, {hoveredVertex_});
+                else
+                    setSelection(members, {}, {});
+            } else if (hoveredKind_ == SelectionKind::Point)
                 setSelection({}, {}, {}, {hoveredPoint_});
             else if (hoveredKind_ == SelectionKind::Segment)
                 setSelection({}, {}, {}, {}, {hoveredSegment_});
@@ -4138,6 +4257,7 @@ void RotateTool::setSelection(const std::vector<int>& faces, const std::vector<i
     boundary_.clear();
     collectSelection(document_, faces_, edges_, vertexIndices_, segmentIndices_,
                      &movingVertexIndices_, &boundary_);
+    mirrorSelection(document_, faces_, edges_, vertexIndices_, {}, segmentIndices_);
     preview_.clear();
 }
 
@@ -4252,15 +4372,47 @@ bool RotateTool::click(const InferQuery& query)
     hover(query);
 
     if (!hasPivot_) {
+        const bool hasSelection = !faces_.empty() || !edges_.empty() ||
+                                  !vertexIndices_.empty() || !segmentIndices_.empty();
+        // Pressing a component that is not the one being transformed picks it
+        // up instead, the same way Move does, so a run of them can be turned
+        // or scaled without returning to the pointer tool.
+        if (hasSelection) {
+            std::vector<int> pressed;
+            if (hoveredKind_ == SelectionKind::Face &&
+                !faceIsInOpenComponent(document_, hoveredFace_))
+                pressed = document_.groupFacesForFace(hoveredFace_);
+            else if (hoveredKind_ == SelectionKind::Edge)
+                pressed = pickedGroupFacesForEdge(document_, hoveredEdge_);
+            else if (hoveredKind_ == SelectionKind::Vertex)
+                pressed = pickedGroupFacesForVertex(document_, hoveredVertex_);
+
+            if (!pressed.empty() &&
+                !std::all_of(pressed.begin(), pressed.end(), [this](int face) {
+                    return std::find(faces_.begin(), faces_.end(), face) != faces_.end();
+                }))
+                setSelection(pressed, {}, {});
+        }
+
         if (faces_.empty() && edges_.empty() && vertexIndices_.empty() &&
             segmentIndices_.empty()) {
             if (hoveredKind_ == SelectionKind::Face)
                 setSelection(pickedFaces(document_, hoveredFace_), {}, {});
-            else if (hoveredKind_ == SelectionKind::Edge)
-                setSelection({}, {hoveredEdge_}, {});
-            else if (hoveredKind_ == SelectionKind::Vertex)
-                setSelection({}, {}, {hoveredVertex_});
-            else if (hoveredKind_ == SelectionKind::Segment)
+            else if (hoveredKind_ == SelectionKind::Edge) {
+                const std::vector<int> members =
+                    pickedGroupFacesForEdge(document_, hoveredEdge_);
+                if (members.empty())
+                    setSelection({}, {hoveredEdge_}, {});
+                else
+                    setSelection(members, {}, {});
+            } else if (hoveredKind_ == SelectionKind::Vertex) {
+                const std::vector<int> members =
+                    pickedGroupFacesForVertex(document_, hoveredVertex_);
+                if (members.empty())
+                    setSelection({}, {}, {hoveredVertex_});
+                else
+                    setSelection(members, {}, {});
+            } else if (hoveredKind_ == SelectionKind::Segment)
                 setSelection({}, {}, {}, {hoveredSegment_});
             else
                 return false;
@@ -4349,6 +4501,7 @@ void ScaleTool::setSelection(const std::vector<int>& faces, const std::vector<in
     boundary_.clear();
     collectSelection(document_, faces_, edges_, vertexIndices_, segmentIndices_,
                      &movingVertexIndices_, &boundary_);
+    mirrorSelection(document_, faces_, edges_, vertexIndices_, {}, segmentIndices_);
     preview_.clear();
 }
 
@@ -4419,15 +4572,47 @@ bool ScaleTool::click(const InferQuery& query)
     hover(query);
 
     if (!hasPivot_) {
+        const bool hasSelection = !faces_.empty() || !edges_.empty() ||
+                                  !vertexIndices_.empty() || !segmentIndices_.empty();
+        // Pressing a component that is not the one being transformed picks it
+        // up instead, the same way Move does, so a run of them can be turned
+        // or scaled without returning to the pointer tool.
+        if (hasSelection) {
+            std::vector<int> pressed;
+            if (hoveredKind_ == SelectionKind::Face &&
+                !faceIsInOpenComponent(document_, hoveredFace_))
+                pressed = document_.groupFacesForFace(hoveredFace_);
+            else if (hoveredKind_ == SelectionKind::Edge)
+                pressed = pickedGroupFacesForEdge(document_, hoveredEdge_);
+            else if (hoveredKind_ == SelectionKind::Vertex)
+                pressed = pickedGroupFacesForVertex(document_, hoveredVertex_);
+
+            if (!pressed.empty() &&
+                !std::all_of(pressed.begin(), pressed.end(), [this](int face) {
+                    return std::find(faces_.begin(), faces_.end(), face) != faces_.end();
+                }))
+                setSelection(pressed, {}, {});
+        }
+
         if (faces_.empty() && edges_.empty() && vertexIndices_.empty() &&
             segmentIndices_.empty()) {
             if (hoveredKind_ == SelectionKind::Face)
                 setSelection(pickedFaces(document_, hoveredFace_), {}, {});
-            else if (hoveredKind_ == SelectionKind::Edge)
-                setSelection({}, {hoveredEdge_}, {});
-            else if (hoveredKind_ == SelectionKind::Vertex)
-                setSelection({}, {}, {hoveredVertex_});
-            else if (hoveredKind_ == SelectionKind::Segment)
+            else if (hoveredKind_ == SelectionKind::Edge) {
+                const std::vector<int> members =
+                    pickedGroupFacesForEdge(document_, hoveredEdge_);
+                if (members.empty())
+                    setSelection({}, {hoveredEdge_}, {});
+                else
+                    setSelection(members, {}, {});
+            } else if (hoveredKind_ == SelectionKind::Vertex) {
+                const std::vector<int> members =
+                    pickedGroupFacesForVertex(document_, hoveredVertex_);
+                if (members.empty())
+                    setSelection({}, {}, {hoveredVertex_});
+                else
+                    setSelection(members, {}, {});
+            } else if (hoveredKind_ == SelectionKind::Segment)
                 setSelection({}, {}, {}, {hoveredSegment_});
             else
                 return false;

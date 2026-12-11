@@ -2,6 +2,57 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 262 — an edge of a component selects the component
+
+**Asked:** a 40 x 10 x 100 mm figure made a component still selected a single edge when clicked,
+instead of the whole object the way a face does; and moving a run of components seemed to need a
+select-then-switch-tools step for each one.
+
+**Cause.** Group membership was consulted only for a face pick. `SelectTool::click` built its
+`groupFaces` from `Document::groupFacesForFace` on a hovered face and nothing else, so an edge or a
+vertex was stored as itself. The direct grab in `MoveTool::click` had the same face-only rule for
+its own pick (the face path already took the whole component from session 84's fix). On top of
+that, `MoveTool` kept its old selection after a move, so pressing a different component began
+moving the previous one.
+
+**Change.** New helpers in `tools.cpp` resolve an edge or a vertex to the group or component it
+belongs to (`groupFacesForEdge` asks both faces beside the edge; `groupFacesForVertex` asks any
+face around the vertex), with `pickedGroupFacesForEdge`/`...ForVertex` returning nothing inside
+the open component so an edit still works on the piece itself. `SelectTool` uses them for edge and
+vertex clicks, so both produce the same whole-object selection a face click does, including the
+Shift-click toggle. `MoveTool`, `RotateTool` and `ScaleTool` use the picked variants when they grab
+an edge or vertex with no selection. All three compare a pressed component with the one they hold:
+a component not already selected replaces the target, so a session can go from one component to
+the next. Pressing the held object or empty space keeps the old behaviour.
+
+**Selection follows the grab.** `MoveTool`, `RotateTool` and `ScaleTool`'s `setSelection` now
+mirror their geometry into `Document::selection()` through a new `mirrorSelection` helper, leaving
+selected labels and guides alone. An empty transform set changes nothing, so switching to Rotate
+or Scale with only a point selected does not drop it. So a component picked up with Move is selected like one picked
+with the pointer: the blue face tint, Properties and Delete all refer to it, and it stays selected
+after the move. `Viewport::mousePressEvent` copies the selection before a tool press and emits
+`selectionChanged` when it differs afterwards, because no Select click produced that change and
+the panels only refresh on `selectionChanged`/`documentChanged`.
+
+**Where.** `src/tools/tools.cpp` (helpers, `SelectTool::click`, `MoveTool::click`,
+`RotateTool::click`, `ScaleTool::click`, the three `setSelection`s), `src/render/Viewport.cpp`
+(`sameSelection`, `mousePressEvent`), `tests/tools_test.cpp`
+(`componentEdgesPickTheWholeObject`), `docs/USER_GUIDE.md` (groups and components).
+
+**Limits:** a box that catches only an edge of a component and no face still selects only edges.
+An edge shared by a grouped and an ungrouped face resolves to the group named by the first face
+asked. Mixing a transform pick with a selected label leaves the label selected, since labels are
+not transform targets. The `selectionChanged` emission is not asserted by a test (`ui_test` drives
+the viewport but does not watch its signals).
+
+**Verified:** build clean; `ctest` **11/11**. `componentEdgesPickTheWholeObject` checks a Select
+edge click takes both faces and a Shift-click clears them, a vertex click does the same, the edge
+stays the target inside the open component, an unselected edge grab with Move takes the whole
+component and drags it, that grab and the switched target both reach the document selection,
+pressing the second component moves only that one, an edge pick by Rotate and Scale takes the whole
+component and writes it to the document selection, and both tools switch to a pressed component.
+A point selected on its own survives an empty transform `setSelection`. Not driven by a real mouse.
+
 ## Session 261 — a dado as wide as its face aborted the clamp
 
 **Found in the tree.** Uncommitted work on `JointTool::footprint`: the width cap and the dado's
