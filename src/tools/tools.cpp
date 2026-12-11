@@ -2214,6 +2214,9 @@ Prompt SelectTool::prompt() const
 
 void MoveTool::activate()
 {
+    // Leaving the tool, pressing Escape or switching mid-drag abandons the
+    // gesture, and an abandoned drag puts the geometry back where it started.
+    document_.cancelMove();
     hasBase_ = false;
     allowBelowGround_ = false;
     copyModifier_ = false;
@@ -2230,6 +2233,7 @@ void MoveTool::activate()
     vertexIndices_.clear();
     pointIndices_.clear();
     movingVertexIndices_.clear();
+    preDragValid_ = false;
     selectionLowestZ_ = 0.0;
 }
 
@@ -2359,13 +2363,16 @@ void MoveTool::hover(const InferQuery& query)
     // free, and the arrow-key lock (lockedAxis) is the deliberate way to
     // constrain it. Edge, vertex, midpoint and face snaps still apply.
     local.allowAxis = false;
+    // Inference reads the model as it stood when the drag began. The object is
+    // travelling with the cursor, and reading it where it now is would both hide
+    // the geometry it is being put onto and take away the plane it slides along.
+    if (hasBase_ && !copying() && preDragValid_) local.mesh = &preDrag_;
     SnapHit hit = infer(local);
 
     // The drag must not stick to the geometry it is moving. Inference offers the
-    // selection's own corners, midpoints and edges, and the model does not move
-    // until the click, so those targets sit exactly where the object started:
-    // the pointer has to travel the whole snap radius before the object follows,
-    // and then it jumps onto one of its own edges. Treat them as no geometry at
+    // selection's own corners, midpoints and edges — and with the object
+    // travelling under the cursor they sit exactly on the pointer — so those
+    // targets would hold the object at itself. Treat them as no geometry at
     // all, so the drag behaves like a move over empty space.
     if (hasBase_ && hitIsMovingGeometry(hit)) {
         hit = SnapHit{};
@@ -2461,16 +2468,49 @@ void MoveTool::hover(const InferQuery& query)
     updatePreview();
 }
 
+void MoveTool::setCopyModifier(bool on)
+{
+    if (copyModifier_ == on) return;
+    copyModifier_ = on;
+    if (!hasBase_) return;
+
+    if (copying()) {
+        // The source stays where it is and a ghost shows where the copy lands.
+        document_.cancelMove();
+        preDragValid_ = false;
+    } else {
+        beginDrag();
+    }
+    updatePreview();
+}
+
+void MoveTool::beginDrag()
+{
+    // Inference reads the model as it stood when the drag began, so it is
+    // captured before the first step.
+    preDrag_ = document_.mesh();
+    preDragValid_ = true;
+    document_.beginMove(movingVertexIndices_, segmentIndices_, pointIndices_);
+}
+
 void MoveTool::updatePreview()
 {
     preview_.clear();
-    if (!hasBase_ || boundary_.empty()) return;
+    if (!hasBase_) return;
 
     const Vec3 delta = target_ - base_;
-    for (std::size_t i = 0; i + 1 < boundary_.size(); i += 2) {
-        preview_.push_back(boundary_[i] + delta);
-        preview_.push_back(boundary_[i + 1] + delta);
+    if (copying()) {
+        for (std::size_t i = 0; i + 1 < boundary_.size(); i += 2) {
+            preview_.push_back(boundary_[i] + delta);
+            preview_.push_back(boundary_[i + 1] + delta);
+        }
+        return;
     }
+
+    // A move takes the geometry with it, so the wireframe is left at the
+    // starting position: on the object it would only be drawn twice.
+    preview_ = boundary_;
+    document_.updateMove(delta);
 }
 
 bool MoveTool::click(const InferQuery& query)
@@ -2529,6 +2569,9 @@ bool MoveTool::click(const InferQuery& query)
         base_ = target_;
         hasBase_ = true;
         preview_.clear();
+        // A move drags the real geometry from here, so the drag itself is the
+        // preview; a copy leaves it alone and travels as a ghost.
+        if (!copying()) beginDrag();
         return false;
     }
 
@@ -2556,7 +2599,15 @@ bool MoveTool::commit(const Vec3& delta)
 {
     bool changed = false;
     if (copying()) {
+        document_.cancelMove();
         changed = document_.copyFaces(faces_, delta);
+        if (!pointIndices_.empty())
+            changed = document_.movePoints(pointIndices_, delta) || changed;
+    } else if (document_.moveInProgress()) {
+        // The geometry is already at the target; this closes the drag as the one
+        // undo step that covers it.
+        document_.updateMove(delta);
+        changed = document_.endMove();
     } else {
         if (!movingVertexIndices_.empty() || !segmentIndices_.empty())
             changed = document_.moveVertices(movingVertexIndices_, delta, segmentIndices_);
@@ -2564,6 +2615,7 @@ bool MoveTool::commit(const Vec3& delta)
             changed = document_.movePoints(pointIndices_, delta) || changed;
     }
     hasBase_ = false;
+    preDragValid_ = false;
     preview_.clear();
     if (changed) {
         if (copying())

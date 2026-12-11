@@ -820,6 +820,7 @@ void Viewport::paintGL()
 void Viewport::rebuildModel()
 {
     if (!ready_) return;
+    renderedRevision_ = document_.revision();
 
     // initializeGL already holds the context; drawing input does not.
     const bool borrowed = QOpenGLContext::currentContext() != context();
@@ -1570,6 +1571,9 @@ void Viewport::hoverTool(const QPointF& position)
         case ToolKind::Text: textTool_.hover(query); break;
         case ToolKind::None: break;
     }
+
+    // A tool can move the model while hovering, so the buffers may be stale.
+    if (renderedRevision_ != document_.revision()) rebuildModel();
 
     scheduleSnapLabel();
 

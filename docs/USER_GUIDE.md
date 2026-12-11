@@ -380,6 +380,9 @@ that is itself part of an opening's boundary is still refused.
   faces around it with it.
 - Select first, then press M to move the selection.
 - With nothing selected, Move selects the entity under the first click.
+- The object itself follows the pointer. The wireframe left at the starting position marks where the
+  drag began, **Escape** abandons the gesture and puts everything back exactly where it was, and one
+  drag is one undo step however far it travelled.
 - A move is free in all three axes. The selection travels in the plane that faces the camera
   through the base point, so it stays under the cursor: dragging sideways slides it across at the
   height it started with, and dragging up or down raises or lowers it in the same gesture. There is
@@ -392,9 +395,9 @@ that is itself part of an opening's boundary is still refused.
 - Real geometry still wins: a vertex, midpoint, edge, face, point or guide on another object within
   reach under the cursor is the landing point, at its own height, so a selection can be set down
   exactly on another object or on a shelf without typing a distance.
-- The selection never snaps to the geometry it is moving. Its own corners and edges sit exactly
-  where the pointer started, so treating them as targets held the object still for the first few
-  pixels and then pulled it onto itself; only the rest of the model is a snap target.
+- The selection never snaps to the geometry it is moving: only the rest of the model is a snap
+  target. Inference also reads the model as it stood when the drag began, so the object travelling
+  under the pointer neither hides the face it is being put onto nor loses the plane it slides along.
 - The red and green axis lines running through the base point do **not** capture the move, so a piece
   can be set down between the axes; the arrow-key lock is the deliberate way to hold a move to one
   axis.
@@ -424,7 +427,8 @@ open.
 
 A move can also leave a copy behind: hold **Alt** while placing the object and the source stays where
 it was while the duplicate follows the pointer, snapped against existing geometry by the same
-inference. The status line changes its verb from Move to Copy as soon as Alt goes down, so the click
+inference. Alt works mid-drag too: pressing it puts the source back where it started and hands the
+gesture over to the ghost, so the choice can wait until you see where the object would land. The status line changes its verb from Move to Copy as soon as Alt goes down, so the click
 that follows does what the line says. This is the gesture to reach for when the copy has to land
 against something in the model; Copy and Paste is the one for putting an object somewhere else
 without touching the source.

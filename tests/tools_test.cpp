@@ -1931,10 +1931,12 @@ void moveTranslatesFaces()
     check(move.hasBase(), "the base point is held");
 
     move.hover(queryAt(camera, document, wb::Vec3(2.0, 1.0, 0.0)));
-    check(!move.previewLines().empty(), "the move previews the translated outline");
-    check(near(document.mesh().faceCenter(0).x, 1.0, 1e-9), "previewing does not move anything");
-
+    check(!move.previewLines().empty(), "the outline stays at the starting position");
     const wb::Vec3 drag = move.snap().point - move.base();
+    check(near(document.mesh().faceCenter(0).x, 1.0 + drag.x, 1e-6),
+          "the face follows the cursor while the drag runs, at " +
+              std::to_string(document.mesh().faceCenter(0).x));
+
     check(move.click(queryAt(camera, document, wb::Vec3(2.0, 1.0, 0.0))),
           "the second click moves the face");
     check(!move.hasBase(), "the tool is ready for the next move");
@@ -1954,9 +1956,10 @@ void moveTranslatesFaces()
     typed.activate();
     typed.setSelection({0});
     typed.click(queryAt(camera, document, wb::Vec3(1.0, 1.0, 0.0)));
+    const wb::Vec3 before = document.mesh().faceCenter(0);
     typed.hover(queryAt(camera, document, wb::Vec3(2.0, 1.0, 0.0)));
 
-    const wb::Vec3 before = document.mesh().faceCenter(0);
+    // The typed distance is measured from the base, where the drag began.
     check(typed.applyDistance(0.5), "a typed distance moves the selection");
     const wb::Vec3 after = document.mesh().faceCenter(0);
     check(near(glm::length(after - before), 0.5, 1e-6),
@@ -1972,6 +1975,80 @@ void moveTranslatesFaces()
     check(!picker.click(queryAt(camera, document, wb::Vec3(1.5, 1.0, 0.0))),
           "with nothing selected, the first click picks the face");
     check(picker.faces().size() == 1, "the picked face becomes the moving set");
+}
+
+/// Move drags the real geometry: the object travels with the cursor, one drag is
+/// one undo step, Escape puts everything back, and Alt mid-drag swaps the grip
+/// for a copy that leaves the source where it is.
+void aMoveDragsTheObjectWithTheCursor()
+{
+    wb::Document document;
+    Camera camera = testCamera();
+    check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.0, 0.0, 0.0),
+                            wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(0.0, 1.0, 0.0)}),
+          "the board is drawn");
+    check(document.extrudeFace(0, 0.2) >= 0, "the board is 200 mm thick");
+
+    int top = -1;
+    for (int face = 0; face < document.mesh().faceCount(); ++face)
+        if (document.mesh().faceNormal(face).z > 0.9) top = face;
+    check(top >= 0, "the block has a top face");
+
+    // The top face is what travels; the bottom stays planted.
+    const auto topX = [&document, top]() { return document.mesh().faceCenter(top).x; };
+    check(near(topX(), 0.5), "the top face starts over the middle of the block");
+
+    const wb::InferQuery base = queryAt(camera, document, wb::Vec3(0.5, 0.5, 0.2));
+    wb::MoveTool move(document);
+    move.activate();
+    move.setSelection({top});
+    move.hover(base);
+    check(!move.click(base), "the first click only sets the base");
+    check(document.moveInProgress(), "the drag has taken hold of the model");
+
+    // Three mouse moves: the block itself travels, not an outline of it.
+    move.hover(queryAt(camera, document, wb::Vec3(0.6, 0.5, 0.2)));
+    move.hover(queryAt(camera, document, wb::Vec3(0.8, 0.5, 0.2)));
+    move.hover(queryAt(camera, document, wb::Vec3(1.0, 0.5, 0.2)));
+    check(topX() > 0.6, "the block follows the cursor, x " + std::to_string(topX()));
+
+    // Escape: the viewport restarts the tool, which abandons the drag.
+    move.activate();
+    check(!document.moveInProgress(), "no drag is left open");
+    check(near(topX(), 0.5, 1e-9),
+          "an abandoned drag puts the block back, x " + std::to_string(topX()));
+
+    // The same drag, committed: the click keeps what the cursor showed, and the
+    // whole gesture is a single step in the history.
+    wb::MoveTool committed(document);
+    committed.activate();
+    committed.setSelection({top});
+    committed.hover(base);
+    check(!committed.click(base), "the base is set again");
+    committed.hover(queryAt(camera, document, wb::Vec3(0.8, 0.5, 0.2)));
+    committed.hover(queryAt(camera, document, wb::Vec3(1.0, 0.5, 0.2)));
+    const double carried = topX();
+    check(carried > 0.6, "the block is carried, x " + std::to_string(carried));
+    check(committed.click(queryAt(camera, document, wb::Vec3(1.0, 0.5, 0.2))),
+          "the click commits the drag");
+    check(!document.moveInProgress(), "the drag closed");
+    check(near(topX(), carried, 1e-9), "the click keeps the block where the cursor left it");
+    check(document.undo(), "one drag is one undo step");
+    check(near(topX(), 0.5, 1e-9),
+          "undo returns the whole drag at once, x " + std::to_string(topX()));
+
+    // Alt mid-drag: the source goes back and a ghost shows where the copy lands.
+    wb::MoveTool copying(document);
+    copying.activate();
+    copying.setSelection({top});
+    copying.hover(base);
+    check(!copying.click(base), "the copy gesture takes a base");
+    copying.hover(queryAt(camera, document, wb::Vec3(0.8, 0.5, 0.2)));
+    check(topX() > 0.55, "the block is carried before Alt is pressed");
+    copying.setCopyModifier(true);
+    check(near(topX(), 0.5, 1e-9), "Alt puts the source back where it was");
+    check(!copying.previewLines().empty(), "the copy previews where it will land");
+    copying.activate();
 }
 
 /// A move follows the pointer in all three axes: the cursor chooses where the
@@ -5802,9 +5879,10 @@ void moveCommitsAtTheCursorsHeight()
     typed.setSelection(faces, {}, {});
     typed.hover(queryAtScreen(camera, document, start));
     typed.click(queryAtScreen(camera, document, start));
+    const wb::Vec3 from = document.mesh().faceCenter(0);
     typed.hover(queryAtScreen(camera, document, {start.x, start.y - 90.0}));
     check(typed.snap().valid, "the typed move has a direction to follow");
-    const wb::Vec3 from = document.mesh().faceCenter(0);
+    // Measured from the base, so typing the exact length lands exactly there.
     check(typed.applyDistance(1.0), "a typed distance commits the move");
     const wb::Vec3 to = document.mesh().faceCenter(0);
     check(near(glm::length(to - from), 1.0, 1e-6),
@@ -8525,6 +8603,7 @@ int main()
     boxSelectTakesWhatItTouches();
     selectionPicksEdgesAndVertices();
     moveTranslatesFaces();
+    aMoveDragsTheObjectWithTheCursor();
     altCopiesWhileMoving();
     selectPromptNamesTheNextStep();
     softeningIgnoresEdgesAlreadySoftened();

@@ -2,6 +2,46 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 278 — Move drags the object, and Escape puts it back
+
+**Asked:** the change proposed at the end of the last session. Instead of a ghost outline at the target
+with the object left in place, the Move tool carries the real geometry with the cursor, and Escape
+returns it to where it started.
+
+**The drag takes hold of the model.** `Document` grew a transient move — `beginMove`, `updateMove`,
+`endMove`, `cancelMove`. The snapshot is taken once, when the drag starts; each update applies only the
+step since the last one, so following the cursor costs the move itself and nothing else; `endMove`
+records that one snapshot, so a whole drag is one undo step; `cancelMove` puts the state back. The
+restore that `undo` and `redo` had inlined is now `applyState`, shared by all three.
+
+**Move.** The base click takes hold (`MoveTool::beginDrag`); `updatePreview` moves the geometry and
+leaves the wireframe at the starting position; `activate` — which Escape and a tool change both reach —
+abandons the drag, so the geometry snaps back; the commit click closes the drag as one step. A typed
+distance is measured from the base and lands the object exactly there, replacing whatever the cursor
+showed. Alt mid-drag gives the model back where it started and swaps to the ghost copy.
+
+**Inference reads the model as the drag began.** Travelling under the pointer, the object hid the face it
+was being put onto and lost the plane it slid along. The first attempt — excluding the moving faces from
+inference — broke a face dragged inside its own plane, so it was reverted: `MoveTool` keeps a copy of the
+mesh from the base click and hands that to inference while the drag runs.
+
+**Viewport.** Hovering can now change the model, so `Viewport::hoverTool` rebuilds the vertex buffers when
+`document_.revision()` has moved since the last build (`renderedRevision_`).
+
+**Where.** `src/model/document.{h,cpp}`, `src/tools/tools.{h,cpp}`, `src/render/Viewport.{h,cpp}`,
+`tests/tools_test.cpp` (`aMoveDragsTheObjectWithTheCursor`; the two typed-distance checks re-measured
+from the base, which is what the measurements box reports).
+
+**Verified:** build clean, no project warnings; `ctest` **11/11**; `git diff --check` clean. The new test
+drags a block's top face across three hovers and checks it travels, abandons the drag and checks the face
+is back, commits and checks one undo returns the whole drag, then presses Alt mid-drag and checks the
+source is back with a ghost left in its place.
+
+**Limits:** nothing was checked on a display; the drag has no pixel check. A copy's ghost is still a
+wireframe, not a translucent face. Each mouse move during a live drag rebuilds the whole model's vertex
+buffers — fine at sketch scale, the cost to watch on a large model. Rotate and Scale still leave the
+geometry in place while previewing.
+
 ## Session 277 — a joint beside a pocket widens it, and the preview seen on screen
 
 **Asked:** the three follow-ups from session 276: roadmap 16, a golden for the placement labels, and a

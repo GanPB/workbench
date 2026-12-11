@@ -1410,6 +1410,87 @@ bool Document::moveVertices(const std::vector<int>& vertices, const Vec3& delta,
     return true;
 }
 
+bool Document::beginMove(const std::vector<int>& vertices, const std::vector<int>& segments,
+                         const std::vector<int>& points)
+{
+    // A drag always starts from the committed model, never from one that was
+    // left half-moved.
+    cancelMove();
+    if (vertices.empty() && segments.empty() && points.empty()) return false;
+
+    moveBefore_ = snapshot();
+    moveVertices_ = vertices;
+    moveSegments_.clear();
+    for (int index : segments)
+        if (index >= 0 && index < static_cast<int>(looseEdges_.size()) &&
+            std::find(moveSegments_.begin(), moveSegments_.end(), index) == moveSegments_.end())
+            moveSegments_.push_back(index);
+    movePoints_.clear();
+    for (int index : points)
+        if (index >= 0 && index < static_cast<int>(points_.size()) &&
+            std::find(movePoints_.begin(), movePoints_.end(), index) == movePoints_.end())
+            movePoints_.push_back(index);
+
+    moveApplied_ = Vec3(0.0);
+    moveChanged_ = false;
+    moveInProgress_ = true;
+    return true;
+}
+
+bool Document::updateMove(const Vec3& totalDelta)
+{
+    if (!moveInProgress_) return false;
+
+    // Only the step since the last update is applied: the snapshot is taken
+    // once, at the start of the drag, so following the cursor costs the move
+    // itself and nothing else.
+    const Vec3 step = totalDelta - moveApplied_;
+    if (glm::length(step) <= kGeometryEpsilon) return false;
+    if (!moveVertices_.empty() && !mesh_.moveVertices(moveVertices_, step)) return false;
+
+    for (int index : moveSegments_) {
+        looseEdges_[index].a += step;
+        looseEdges_[index].b += step;
+    }
+    for (int index : movePoints_) points_[index].position += step;
+
+    moveApplied_ = totalDelta;
+    moveChanged_ = true;
+    touch();
+    return true;
+}
+
+bool Document::endMove()
+{
+    if (!moveInProgress_) return false;
+
+    const bool changed = moveChanged_ && glm::length(moveApplied_) > kGeometryEpsilon;
+    if (changed) record(moveBefore_);
+
+    moveInProgress_ = false;
+    moveVertices_.clear();
+    moveSegments_.clear();
+    movePoints_.clear();
+    moveBefore_ = Snapshot{};
+    moveApplied_ = Vec3(0.0);
+    moveChanged_ = false;
+    return changed;
+}
+
+void Document::cancelMove()
+{
+    if (!moveInProgress_) return;
+
+    applyState(std::move(moveBefore_));
+    moveInProgress_ = false;
+    moveVertices_.clear();
+    moveSegments_.clear();
+    movePoints_.clear();
+    moveBefore_ = Snapshot{};
+    moveApplied_ = Vec3(0.0);
+    moveChanged_ = false;
+}
+
 bool Document::rotateVertices(const std::vector<int>& vertices, const Vec3& pivot, const Vec3& axis,
                               double angle, const std::vector<int>& segments)
 {
@@ -3021,14 +3102,8 @@ void Document::record(const Snapshot& before)
     redo_.clear();
 }
 
-bool Document::undo()
+void Document::applyState(Snapshot state)
 {
-    if (undo_.empty()) return false;
-
-    redo_.push_back(snapshot());
-    Snapshot state = std::move(undo_.back());
-    undo_.pop_back();
-
     mesh_ = std::move(state.mesh);
     mesh_.rebuildDerivedIndices();
     looseEdges_ = std::move(state.looseEdges);
@@ -3041,6 +3116,16 @@ bool Document::undo()
     nextGroupId_ = state.nextGroupId;
     nextComponentId_ = state.nextComponentId;
     touch();
+}
+
+bool Document::undo()
+{
+    if (undo_.empty()) return false;
+
+    redo_.push_back(snapshot());
+    Snapshot state = std::move(undo_.back());
+    undo_.pop_back();
+    applyState(std::move(state));
     return true;
 }
 
@@ -3051,19 +3136,7 @@ bool Document::redo()
     undo_.push_back(snapshot());
     Snapshot state = std::move(redo_.back());
     redo_.pop_back();
-
-    mesh_ = std::move(state.mesh);
-    mesh_.rebuildDerivedIndices();
-    looseEdges_ = std::move(state.looseEdges);
-    guides_ = std::move(state.guides);
-    texts_ = std::move(state.texts);
-    points_ = std::move(state.points);
-    groups_ = std::move(state.groups);
-    components_ = std::move(state.components);
-    selection_ = std::move(state.selection);
-    nextGroupId_ = state.nextGroupId;
-    nextComponentId_ = state.nextComponentId;
-    touch();
+    applyState(std::move(state));
     return true;
 }
 

@@ -234,6 +234,17 @@ public:
     bool moveVertices(const std::vector<int>& vertices, const Vec3& delta,
                       const std::vector<int>& segments = {});
 
+    /// A move the user is still dragging. The geometry itself follows the
+    /// cursor — `updateMove` takes the total distance from where the drag
+    /// started — but nothing is recorded until `endMove`, so one drag is one
+    /// undo step; `cancelMove` puts every vertex back where it was.
+    bool beginMove(const std::vector<int>& vertices, const std::vector<int>& segments = {},
+                   const std::vector<int>& points = {});
+    bool updateMove(const Vec3& totalDelta);
+    bool endMove();
+    void cancelMove();
+    bool moveInProgress() const { return moveInProgress_; }
+
     /// Eraser. A face takes its private edges with it; a loose edge is dropped
     /// on its own.
     bool eraseFace(int face);
@@ -445,6 +456,19 @@ private:
     /// Records the state before an edit. Call only once the edit is committed,
     /// so a refused operation never leaves an undo step behind.
     void record(const Snapshot& before);
+
+    /// Puts a snapshot back over the model, as undo and an abandoned drag do.
+    void applyState(Snapshot state);
+
+    /// The drag in progress, if any: the state before it began, what it moves,
+    /// and how far it has moved so far.
+    Snapshot moveBefore_;
+    std::vector<int> moveVertices_;
+    std::vector<int> moveSegments_;
+    std::vector<int> movePoints_;
+    Vec3 moveApplied_{0.0};
+    bool moveInProgress_ = false;
+    bool moveChanged_ = false;
 
     /// The point snapped onto the nearest existing vertex, or `point` itself.
     Vec3 snap(const Vec3& point) const;

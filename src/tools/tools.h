@@ -485,8 +485,10 @@ public:
     bool allowBelowGround() const { return allowBelowGround_; }
     /// Alt leaves the source geometry in place and moves a duplicate, which is
     /// the gesture the other modelers use for copy-and-place. The tool has no
-    /// Qt, so the viewport hands the modifier state over.
-    void setCopyModifier(bool on) { copyModifier_ = on; }
+    /// Qt, so the viewport hands the modifier state over. Switching mid-drag
+    /// swaps the grip on the model: a move drags the real geometry, a copy
+    /// leaves it behind and shows a ghost where the duplicate will land.
+    void setCopyModifier(bool on);
     /// True while the gesture would leave a copy behind. Only faces can be
     /// copied, so Alt on an edge or vertex selection is an ordinary move rather
     /// than a gesture that would silently do nothing.
@@ -524,6 +526,9 @@ private:
     bool hitIsMovingGeometry(const SnapHit& snap) const;
     /// Moves whatever the selection holds by `delta`, as one gesture.
     bool commit(const Vec3& delta);
+    /// Takes hold of the selection: the geometry starts following the cursor and
+    /// the model as it stands is kept for inference to read.
+    void beginDrag();
 
     Document& document_;
     std::vector<int> faces_;
@@ -532,6 +537,11 @@ private:
     std::vector<int> pointIndices_;
     std::vector<int> segmentIndices_;
     std::vector<int> movingVertexIndices_;
+    /// The model as it stood when the drag began. Inference reads this while the
+    /// drag runs, so the object travelling with the cursor neither hides the
+    /// geometry under it nor takes away the plane it slides along.
+    Mesh preDrag_;
+    bool preDragValid_ = false;
     std::vector<Vec3> boundary_;
     Vec3 base_{0.0};
     Vec3 target_{0.0};

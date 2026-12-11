@@ -355,6 +355,10 @@ private:
     bool snapLabelVisible_ = false;
 
     bool ready_ = false;
+    /// The document revision the vertex buffers were built from. A tool can move
+    /// the model while merely hovering (the Move tool drags the selection with
+    /// the cursor), so a hover compares this and rebuilds.
+    std::uint64_t renderedRevision_ = 0;
     bool xray_ = false;
     /// Section plane axis (-1 off) and its world coordinate on that axis.
     int sectionAxis_ = -1;
