@@ -245,11 +245,11 @@ int main(int argc, char** argv)
     // gesture the circle and polygon take. Only the second press used to commit,
     // so dragging left the preview on screen and no face at all.
     {
-        wb::Document& document = viewport->document();
-        check(document.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.0, 0.0, 0.0),
-                                wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(0.0, 1.0, 0.0)}),
+        wb::Document& doc = viewport->document();
+        check(doc.addFace({wb::Vec3(0.0, 0.0, 0.0), wb::Vec3(1.0, 0.0, 0.0),
+                           wb::Vec3(1.0, 1.0, 0.0), wb::Vec3(0.0, 1.0, 0.0)}),
               "the drag test has a base face");
-        check(document.extrudeFace(0, 1.0) >= 0, "and a box to draw on");
+        check(doc.extrudeFace(0, 1.0) >= 0, "and a box to draw on");
         viewport->setTool(ToolKind::Rectangle);
 
         Camera& camera = viewport->camera();
@@ -262,13 +262,13 @@ int main(int argc, char** argv)
                   camera.project(wb::Vec3(0.7, 0.7, 1.0), to),
               "the dragged rectangle's corners are on screen");
 
-        const std::size_t before = document.mesh().faceCount();
+        const int before = doc.mesh().faceCount();
         const QPointF dragFrom(from.x, from.y);
         const QPointF dragTo(to.x, to.y);
         QMouseEvent press(QEvent::MouseButtonPress, dragFrom, dragFrom, Qt::LeftButton,
                           Qt::LeftButton, Qt::NoModifier);
         QCoreApplication::sendEvent(viewport, &press);
-        check(document.mesh().faceCount() == before,
+        check(doc.mesh().faceCount() == before,
               "the press only places the rectangle's first corner");
         QMouseEvent move(QEvent::MouseMove, dragTo, dragTo, Qt::NoButton, Qt::LeftButton,
                          Qt::NoModifier);
@@ -276,7 +276,7 @@ int main(int argc, char** argv)
         QMouseEvent release(QEvent::MouseButtonRelease, dragTo, dragTo, Qt::LeftButton,
                             Qt::NoButton, Qt::NoModifier);
         QCoreApplication::sendEvent(viewport, &release);
-        check(document.mesh().faceCount() == before + 1,
+        check(doc.mesh().faceCount() == before + 1,
               "releasing the dragged rectangle creates the face");
         viewport->setTool(ToolKind::Select);
     }

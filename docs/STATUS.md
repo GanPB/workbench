@@ -2,6 +2,30 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 272 — a small-bug sweep
+
+**Asked:** after the joint work, look for small bugs or small improvements across the program.
+
+**Checked.** No TODO/FIXME/HACK markers or debug `printf`/`std::cout`/`qDebug` calls in `src/`.
+Every `std::clamp` still has an ordered range (the joint's new reach does not use one; the existing
+ranges are unchanged). The `.front()`/`.back()` uses in `src/render` and `src/tools` remain behind
+emptiness or size checks from the previous pass, and the `faceLoop` guard added in session 266 is
+still in place. The ASan+UBSan configuration from session 266 is still the last build of the
+kernel/tools code before the joint changes; the normal suite covers the new paths.
+
+**Fixed.** The three compiler warnings the build still printed were all in `tests/ui_test.cpp`, in
+the rectangle-drag check: a local `document` shadowed another, and face counts were compared as
+`int` against `std::size_t`. Renamed to `doc` and made the count an `int`; the build now prints no
+warnings from the project.
+
+**Known, not changed.** The joint's centre snap still uses `Mesh::faceCenter`, which on a concave
+face like the L is a boundary point (session 271's limits). While the Joint tool hovers a face,
+Shift+wheel sizes the joint instead of the usual quarter-step zoom; that is the documented trade.
+`ninja` prints one "premature end of file; recovering" notice about this machine's `.ninja_log`;
+it is a build-directory artifact, not a source warning.
+
+**Verified:** build clean with no project warnings; `ctest` **11/11**.
+
 ## Session 271 — a through dado follows a concave face's real boundary
 
 **Asked:** a 40 x 40 x 500 mm bar with a 40 mm cube pushed out of one side has L-shaped side
