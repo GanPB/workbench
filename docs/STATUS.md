@@ -2,6 +2,16 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 283 — return to the fixed tool count
+
+**Reported:** the responsive palette still showed only one tool in Hyprland, including fullscreen.
+
+**Reverted the responsive sizing and resize-handling changes.** The palette is back to the committed
+layout from `4a8d91b`: eight fixed tools, an active-tool slot for overflow tools, and the neighboring
+scrollable panel with labeled buttons. This is the version the user said was good enough.
+
+**Verified:** restored to the committed files; `git diff --check` clean. Tests not run.
+
 ## Session 281 — keep Joint and Paint on the command bar
 
 **Asked:** undo the move of the floating tool palette to the top bar, with Joint and Paint remaining
@@ -16,7 +26,7 @@ their tools stop running, and the UI check now asserts this placement.
 
 **Verified:** build clean; `ctest -E render_smoke` **10/10**; `git diff --check` clean. The full
 suite's `render_smoke` could not create a GL context in this headless environment (`xvfb-run` is not
-installed. The toolbar restoration was committed at the user's direction despite that limitation
+installed). The toolbar restoration was committed at the user's direction despite that limitation
 (`9a7a151`).
 
 ## Session 282 — show overflow tools in a neighboring palette
