@@ -2,6 +2,28 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 280 — groups and components share one set of names
+
+**Asked:** the user should not be able to name a group or a component with a name already in use, which
+was not certain to hold.
+
+**It did not hold for groups.** Components already went through `uniqueComponentName`, but `createGroup`
+and `renameGroup` stored the name as given, so two groups could read the same, and a group could carry a
+component's name in the list where both are shown. `uniqueCollectionName` now checks both lists ignoring
+case and per-entry ids, and all four of `createGroup`, `renameGroup`, `createComponent` and
+`renameComponent` go through it. A duplicate takes the next free " 2", " 3" ... suffix, as components
+already did.
+
+**Where.** `src/model/document.{h,cpp}`, `tests/tools_test.cpp` (`groupNamesAreUnique`).
+
+**Verified:** build clean, no project warnings; `ctest` **11/11**; `git diff --check` clean. The new test
+makes a group "Walls" and a second group "walls", which gets "walls 2"; then a component "Walls", which
+gets "Walls 3"; then renames the component to "frame" while a group is "Frame", which gets "frame 2".
+
+**Limits:** the rename dialog still accepts whatever is typed and the stored name is the suffixed one, so
+the user learns of the change only from the list row. Saved files from an older version are loaded through
+the same calls, so a document that already held duplicates comes back suffixed.
+
 ## Session 279 — the tools move onto the bar, and the cards let go when their tool does
 
 **Asked:** two changes to the window. The floating tool card should become part of the bar that holds

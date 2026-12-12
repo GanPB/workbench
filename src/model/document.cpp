@@ -680,7 +680,9 @@ int Document::createGroup(const std::vector<int>& faces, const std::string& name
 
     Group group;
     group.id = nextGroupId_++;
-    group.name = name.empty() ? "Group " + std::to_string(group.id) : name;
+    const std::string wanted =
+        name.empty() ? "Group " + std::to_string(group.id) : name;
+    group.name = uniqueCollectionName(wanted, -1, -1);
     group.faceIds = std::move(ids);
     groups_.push_back(std::move(group));
     record(before);
@@ -695,10 +697,11 @@ bool Document::renameGroup(int id, const std::string& name)
     if (it == groups_.end()) return false;
 
     const std::string cleaned = name.empty() ? "Group " + std::to_string(id) : name;
-    if (it->name == cleaned) return false;
+    const std::string unique = uniqueCollectionName(cleaned, id, -1);
+    if (it->name == unique) return false;
 
     const Snapshot before = snapshot();
-    it->name = cleaned;
+    it->name = unique;
     record(before);
     touch();
     return true;
@@ -717,21 +720,28 @@ bool Document::removeGroup(int id)
     return true;
 }
 
-std::string Document::uniqueComponentName(const std::string& wanted, int ignoreId) const
+std::string Document::uniqueCollectionName(const std::string& wanted, int ignoreGroupId,
+                                           int ignoreComponentId) const
 {
-    const auto taken = [this, ignoreId](const std::string& candidate) {
+    const auto sameName = [](const std::string& existing, const std::string& candidate) {
+        if (existing.size() != candidate.size()) return false;
+        for (std::size_t i = 0; i < candidate.size(); ++i) {
+            if (std::tolower(static_cast<unsigned char>(existing[i])) !=
+                std::tolower(static_cast<unsigned char>(candidate[i])))
+                return false;
+        }
+        return true;
+    };
+
+    const auto taken = [this, &sameName, ignoreGroupId,
+                        ignoreComponentId](const std::string& candidate) {
+        for (const Group& group : groups_) {
+            if (group.id == ignoreGroupId) continue;
+            if (sameName(group.name, candidate)) return true;
+        }
         for (const Component& component : components_) {
-            if (component.id == ignoreId) continue;
-            if (component.name.size() != candidate.size()) continue;
-            bool same = true;
-            for (std::size_t i = 0; i < candidate.size(); ++i) {
-                if (std::tolower(static_cast<unsigned char>(component.name[i])) !=
-                    std::tolower(static_cast<unsigned char>(candidate[i]))) {
-                    same = false;
-                    break;
-                }
-            }
-            if (same) return true;
+            if (component.id == ignoreComponentId) continue;
+            if (sameName(component.name, candidate)) return true;
         }
         return false;
     };
@@ -781,7 +791,7 @@ int Document::createComponent(const std::vector<int>& faces, const std::string& 
     component.id = nextComponentId_++;
     const std::string wanted =
         name.empty() ? "Component " + std::to_string(component.id) : name;
-    component.name = uniqueComponentName(wanted, -1);
+    component.name = uniqueCollectionName(wanted, -1, -1);
     component.faceIds = std::move(ids);
     components_.push_back(std::move(component));
     record(before);
@@ -798,7 +808,7 @@ bool Document::renameComponent(int id, const std::string& name)
     if (it == components_.end()) return false;
 
     const std::string cleaned = name.empty() ? "Component " + std::to_string(id) : name;
-    const std::string unique = uniqueComponentName(cleaned, id);
+    const std::string unique = uniqueCollectionName(cleaned, -1, id);
     if (it->name == unique) return false;
     const Snapshot before = snapshot();
     it->name = unique;

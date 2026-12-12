@@ -535,7 +535,10 @@ private:
     /// component uses it. Two components with the same name cannot be told
     /// apart in the list, so the document makes the names unique rather than
     /// trusting the caller to.
-    std::string uniqueComponentName(const std::string& wanted, int ignoreId) const;
+    /// The name a group or component would actually get: a duplicate, in either
+    /// list and regardless of case, takes the next free " 2", " 3" ... suffix.
+    std::string uniqueCollectionName(const std::string& wanted, int ignoreGroupId,
+                                     int ignoreComponentId) const;
 
     Mesh mesh_;
     std::vector<Segment> looseEdges_;

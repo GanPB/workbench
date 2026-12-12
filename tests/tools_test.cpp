@@ -8528,6 +8528,35 @@ void componentNamesAreUnique()
           "a rename that collides is suffixed too, case-insensitively");
 }
 
+/// Group names share one namespace with component names, so the list to the
+/// right can never show two rows with the same label. A duplicate takes the
+/// next free suffix, and a rename follows the same rule regardless of case.
+void groupNamesAreUnique()
+{
+    wb::Document document;
+    for (int i = 0; i < 3; ++i) {
+        document.addFace({wb::Vec3(i * 3.0, 0.0, 0.0), wb::Vec3(i * 3.0 + 1.0, 0.0, 0.0),
+                          wb::Vec3(i * 3.0 + 1.0, 1.0, 0.0), wb::Vec3(i * 3.0, 1.0, 0.0)});
+    }
+
+    const int first = document.createGroup({0}, "Walls");
+    const int second = document.createGroup({1}, "walls");
+    check(first >= 0 && second >= 0, "two groups are made");
+    check(document.groups()[0].name == "Walls", "the first group keeps its name");
+    check(document.groups()[1].name == "walls 2",
+          "a group with a taken name is suffixed, case-insensitively");
+
+    const int component = document.createComponent({2}, "Walls");
+    check(document.componentName(component) == "Walls 3",
+          "a component cannot take a group's name either");
+
+    check(document.renameGroup(second, "Frame"), "a group can be renamed");
+    check(document.renameComponent(component, "frame"), "a component can be renamed");
+    check(document.componentName(component) == "frame 2",
+          "a component rename cannot take a group's name");
+    check(document.groups()[1].name == "Frame", "the group keeps its name");
+}
+
 /// Copy takes the selected faces into an internal clipboard and paste adds them
 /// back as one undo step. The clipboard holds positions, not indices, so it
 /// survives edits between the copy and the paste.
@@ -8597,6 +8626,7 @@ int main()
     undoAndRedo();
     copyAndPasteGeometry();
     componentNamesAreUnique();
+    groupNamesAreUnique();
     typedLengthDrawsLooseEdge();
     typedValuesPreviewFirst();
     selectionPicksAndBoxes();
