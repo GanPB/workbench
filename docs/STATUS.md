@@ -2,6 +2,22 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 281 — keep Joint and Paint on the command bar
+
+**Asked:** undo the move of the floating tool palette to the top bar, with Joint and Paint remaining
+on the bar.
+
+**Restored the split layout.** The floating palette is back with the other sixteen tools, using its
+previous grid layout, theme styling, translucency and resize positioning. Joint and Paint stay beside
+the file and history commands. The Joint and Materials cards still clear their visible choices when
+their tools stop running, and the UI check now asserts this placement.
+
+**Where.** `src/ui/MainWindow.{h,cpp}`, `tests/ui_test.cpp`.
+
+**Verified:** build clean; `ctest -E render_smoke` **10/10**; `git diff --check` clean. The full
+suite's `render_smoke` could not create a GL context in this headless environment (`xvfb-run` is not
+installed), so the commit gate is not met.
+
 ## Session 280 — groups and components share one set of names
 
 **Asked:** the user should not be able to name a group or a component with a name already in use, which

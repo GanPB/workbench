@@ -398,25 +398,16 @@ private:
     int surfaceAlpha_ = 255;
 };
 
-/// The main bar's buttons. Pulled out of the builder so a theme change can hand
-/// the bar the same rules again.
-QString mainToolBarStyleSheet()
+/// The floating palette's buttons, reapplied when the interface theme changes.
+QString toolPaletteStyleSheet()
 {
-    // A chosen tool keeps the light fill that reads as a tool rather than a
-    // pressed key. The bar is only as tall as its icons, so it takes a smaller
-    // corner than the floating card did.
-    return themedStyleSheet(QStringLiteral("QToolBar {"
+    return themedStyleSheet(QStringLiteral("QToolButton {"
                                           "  border: none;"
-                                          "  padding: 2px 6px;"
-                                          "}"
-                                          "QToolButton {"
-                                          "  border: none;"
-                                          "  border-radius: 6px;"
-                                          "  padding: 3px;"
+                                          "  border-radius: 9px;"
                                           "  background: transparent;"
                                           "}"
                                           "QToolButton:hover { background: @hoverStrong; }"
-                                          "QToolButton:checked { background: @selected; }"
+                                          "QToolButton:checked { background: @selected; border: 2px solid @accent; }"
                                           "QToolButton:checked:hover { background: @selected; }"));
 }
 
@@ -530,6 +521,7 @@ MainWindow::MainWindow(QWidget* parent)
     createMenus();
     loadPreferences();
     createMainToolBar();
+    createToolBar();
     createToolActions();
     createBottomBar();
     createSidePanels();
@@ -951,6 +943,8 @@ void MainWindow::applyChromeTranslucency()
     //
     if (auto* app = qobject_cast<QApplication*>(QCoreApplication::instance()))
         applyAppStyle(*app, themeChoice_, chromeTranslucency_);
+    if (toolPalette_)
+        static_cast<ToolPalette*>(toolPalette_)->setSurfaceTranslucency(chromeTranslucency_);
 }
 
 void MainWindow::loadPreferences()
@@ -1135,9 +1129,9 @@ void MainWindow::applyInterfaceTheme()
     if (auto* app = qobject_cast<QApplication*>(QCoreApplication::instance()))
         applyAppStyle(*app, themeChoice_, chromeTranslucency_);
 
-    if (mainToolBar_) {
-        mainToolBar_->setStyleSheet(mainToolBarStyleSheet());
-        mainToolBar_->update();
+    if (toolPalette_) {
+        toolPalette_->setStyleSheet(toolPaletteStyleSheet());
+        toolPalette_->update();
     }
     if (alertLabel_) alertLabel_->setStyleSheet(alertStyleSheet());
     if (propertiesPanel_) propertiesPanel_->restyle();
@@ -1252,6 +1246,7 @@ void MainWindow::showEvent(QShowEvent* event)
     // overlay layouts after the show event, when the final viewport geometry
     // and child visibility are available.
     QTimer::singleShot(0, this, [this] {
+        layoutToolPalette();
         layoutSidePanels();
         layoutAutoSaveToast();
     });
@@ -1280,7 +1275,6 @@ void MainWindow::createMainToolBar()
     bar->setIconSize(QSize(20, 20));
     bar->setToolButtonStyle(Qt::ToolButtonIconOnly);
     bar->setFocusPolicy(Qt::NoFocus);
-    bar->setStyleSheet(mainToolBarStyleSheet());
     mainToolBar_ = bar;
 
     bar->addAction(saveAct_);
@@ -1294,10 +1288,8 @@ void MainWindow::createMainToolBar()
 
 void MainWindow::createToolActions()
 {
-    // The tools travel in the main bar, after the commands. They used to float on
-    // a card over the scene, which kept the viewport's full width but cost a
-    // block of the canvas and read as a separate surface from the rest of the
-    // chrome; the bar holds them without covering the model.
+    // Joint and Paint stay beside the document commands; the everyday tools
+    // remain on the floating palette over the canvas.
     QToolBar* bar = mainToolBar_;
     if (!bar) return;
 
@@ -1306,16 +1298,7 @@ void MainWindow::createToolActions()
     toolGroup->setExclusive(true);
 
     for (const ToolEntry& entry : kTools) {
-        // A separator where the bar changes kind of work, so a row of nineteen
-        // icons still reads as groups: selecting and erasing, drawing, changing
-        // what is drawn, measuring, then the tools with a card of their own.
         const ToolKind kind = entry.kind;
-        if (kind == ToolKind::Line || kind == ToolKind::PushPull ||
-            kind == ToolKind::TapeMeasure || kind == ToolKind::Joint)
-            bar->addSeparator();
-
-        // The bar shows the translated name; the settings key stays the English
-        // one, so a saved binding survives a change of language.
         const QString toolName = QString::fromUtf8(entry.name);
         const QString toolText = QCoreApplication::translate("MainWindow", entry.name);
         auto* action = new QAction(toolText, this);
@@ -1345,24 +1328,76 @@ void MainWindow::createToolActions()
                                    .arg(QCoreApplication::translate("MainWindow", entry.name),
                                         QCoreApplication::translate("MainWindow", entry.milestone)));
         }
-        bar->addAction(action);
+        if (kind == ToolKind::Joint || kind == ToolKind::Paint) {
+            bar->addAction(action);
+            if (auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(action))) {
+                button->setFocusPolicy(Qt::NoFocus);
+                button->setCursor(Qt::PointingHandCursor);
+            }
+        } else {
+            auto* button = new QToolButton(toolPalette_);
+            button->setDefaultAction(action);
+            button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+            button->setIconSize(QSize(22, 22));
+            button->setFixedSize(34, 34);
+            button->setFocusPolicy(Qt::NoFocus);
+            button->setCursor(Qt::PointingHandCursor);
+            paletteButtons_.append(button);
+        }
     }
 
-    // The side cards float over a resizing viewport, so they are repositioned by
-    // an event filter rather than by the window layout.
+}
+
+void MainWindow::createToolBar()
+{
+    toolPalette_ = new ToolPalette(viewport_);
+    toolPalette_->setObjectName(QStringLiteral("toolPalette"));
+    static_cast<ToolPalette*>(toolPalette_)->setSurfaceTranslucency(chromeTranslucency_);
+    toolPalette_->setStyleSheet(toolPaletteStyleSheet());
+    auto* shadow = new QGraphicsDropShadowEffect(toolPalette_);
+    shadow->setBlurRadius(22);
+    shadow->setOffset(0, 5);
+    shadow->setColor(QColor(28, 38, 58, 80));
+    toolPalette_->setGraphicsEffect(shadow);
+    paletteLayout_ = new QGridLayout(toolPalette_);
+    paletteLayout_->setContentsMargins(8, 12, 8, 12);
+    paletteLayout_->setHorizontalSpacing(4);
+    paletteLayout_->setVerticalSpacing(4);
     viewport_->installEventFilter(this);
+    layoutToolPalette();
+}
 
-    // Clicking a tool must not move keyboard focus off the viewport, or the
-    // single-key shortcuts and the measurements typing would stop working.
-    for (QToolButton* button : bar->findChildren<QToolButton*>()) {
-        button->setFocusPolicy(Qt::NoFocus);
-        button->setCursor(Qt::PointingHandCursor);
+void MainWindow::layoutToolPalette()
+{
+    if (!toolPalette_ || !viewport_ || viewport_->width() <= 0 || viewport_->height() <= 0 ||
+        paletteButtons_.isEmpty()) return;
+    constexpr int edge = 22, button = 34, space = 4, padY = 12, padX = 8, border = 2;
+    const int room = std::max(viewport_->height() - 2 * edge, button + 2 * padY + border);
+    const int maxRows = std::max(1, (room - 2 * padY - border + space) / (button + space));
+    const int byWidth = std::max(1, (viewport_->width() - 2 * edge) / (button + 2 * padX + space));
+    const int count = paletteButtons_.size();
+    const int columns = std::min((count + maxRows - 1) / maxRows, byWidth);
+    const int rows = (count + columns - 1) / columns;
+    if (columns != paletteColumns_ || rows != paletteRows_) {
+        for (QToolButton* item : paletteButtons_) paletteLayout_->removeWidget(item);
+        for (int i = 0; i < count; ++i)
+            paletteLayout_->addWidget(paletteButtons_[i], i % rows, i / rows, Qt::AlignCenter);
+        paletteColumns_ = columns;
+        paletteRows_ = rows;
     }
+    const QSize hint = toolPalette_->sizeHint();
+    const int height = std::min(hint.height(), room);
+    int y = (viewport_->height() - height) / 2;
+    if (y < 48 && viewport_->height() - height - edge >= 48) y = 48;
+    y = std::max(edge, std::min(y, std::max(viewport_->height() - height - edge, edge)));
+    toolPalette_->setGeometry(edge, y, hint.width(), height);
+    toolPalette_->raise();
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == viewport_ && event->type() == QEvent::Resize) {
+        layoutToolPalette();
         layoutSidePanels();
         layoutAutoSaveToast();
     }

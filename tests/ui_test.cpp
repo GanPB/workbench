@@ -103,12 +103,24 @@ int main(int argc, char** argv)
             if (action->isCheckable()) ++tools;
             if (action->icon().isNull()) everyCommandHasAnIcon = false;
         }
-        // The bar carries the commands and every tool since the floating card
-        // was retired: five commands, then one checkable entry per tool.
-        check(commands == 5 + 18, "the bar holds the commands and every tool");
-        check(tools == 18, "each tool is a checkable entry on the bar");
+        // Joint and Paint share the command bar; the other sixteen tools float
+        // over the canvas.
+        check(commands == 5 + 2, "the bar holds its commands, Joint and Paint");
+        check(tools == 2, "only Joint and Paint are checkable entries on the bar");
         check(everyCommandHasAnIcon, "every entry on the bar has an icon");
     }
+    int floatingTools = 0;
+    QWidget* palette = window.findChild<QWidget*>(QStringLiteral("toolPalette"));
+    check(palette != nullptr, "the floating tool palette is present");
+    for (QToolButton* button : palette ? palette->findChildren<QToolButton*>()
+                                       : QList<QToolButton*>{}) {
+        QAction* action = button->defaultAction();
+        if (action && action->isCheckable() &&
+            !action->text().contains(QStringLiteral("Joint")) &&
+            !action->text().contains(QStringLiteral("Paint")))
+            ++floatingTools;
+    }
+    check(floatingTools == 16, "the other sixteen tools stay on the floating palette");
 
     // Opening a document is the path the crash was first reported against.
     wb::Document document;
