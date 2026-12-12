@@ -99,7 +99,7 @@ govers: **Orbit (middle-drag)** is given in degrees of turn per pixel of drag, a
 middle-drag)** and **Zoom (wheel)** are multipliers on their natural behaviour, so the Shift +
 middle-drag pan is tuned with the same Pan setting. The **Key bindings** tab lists every tool with
 the key that selects it; click a key and press a new one to rebind the tool, or clear it to leave
-that tool to the palette. Everything is saved for the next session; Restore Defaults in the dialog
+that tool to the bar. Everything is saved for the next session; Restore Defaults in the dialog
 brings back the shipped values, including the original keys. The defaults are calm, about a quarter of a degree per pixel, and the mouse distance is
 measured in screen pixels, so an orbit turns at the same rate on a scaled display as on an ordinary
 one.
@@ -127,14 +127,14 @@ Only the interface is translated — the document, its geometry and the project 
 either language, and a project can be opened, drawn and saved in both.
 
 **Display -> Interface -> Bar translucency** sets how much of what lies behind the command bar and
-the floating tool palette shows through them, as a percentage. At 0 both are solid; the shipped
-value is 20%, which lets a little of what is underneath show without the icons losing contrast. The
-command bar sits on the window's own background, so the effect there is slight; the palette floats
-over the drawing, where the grid is what comes through.
+the side cards shows through them, as a percentage. At 0 they are solid; the shipped value is 20%,
+which lets a little of what is underneath show without the icons losing contrast. The bar sits on
+the window's own background, so the effect there is slight; the cards float over the drawing, where
+the grid is what comes through.
 
 **Display -> Interface -> Interface theme** draws the interface in **Light** or **Dark**, or lets it
-**follow the system**'s own light or dark setting. It covers the window, the menus and bars, the
-panels, the dialogs and the floating tool palette; the drawing keeps its own backdrop, grid and model
+**follow the system**'s own light or dark setting. It covers the window, the menus and the bar, the
+panels and the dialogs; the drawing keeps its own backdrop, grid and model
 colours, so a dark interface does not change what the model looks like. Unlike the interface
 language, a theme is applied as soon as it is chosen, and a window that follows the system changes
 with the system while it is open.

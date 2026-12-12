@@ -2,6 +2,39 @@
 
 Living handoff file. **Update this at the end of every work session.**
 
+## Session 279 — the tools move onto the bar, and the cards let go when their tool does
+
+**Asked:** two changes to the window. The floating tool card should become part of the bar that holds
+save, undo and zoom — the Joint and Paint icons included — and a side card whose tool is no longer
+running must stop showing one of its options as chosen.
+
+**One bar.** The floating card is gone. `createToolActions` adds every tool to the main bar after the
+commands, with separators where the work changes (select and erase, draw, modify, measure, then the
+tools with a card of their own), and the buttons keep `NoFocus` so the tool keys and the measurements
+box still work after a click. `layoutToolPalette` and its geometry constants went with the card; the
+viewport's resize filter, which the palette builder used to install for the side cards, moved to
+`createToolActions`.
+
+**Cards let go.** `JointsPanel::clearPreset` and `FinishPanel::clearActiveMaterial` uncheck their group
+with exclusivity off, since an exclusive group will not uncheck its last button. `activateTool` calls
+them for every tool that is not Joint or Paint, and re-checks the remembered choice when the tool comes
+back, so a preset or swatch still arms the tool it did before.
+
+**Where.** `src/ui/MainWindow.{h,cpp}`, `src/ui/JointsPanel.{h,cpp}`, `src/ui/FinishPanel.{h,cpp}`,
+`tests/ui_test.cpp`, `docs/USER_GUIDE.md`, `docs/PROJECT_GUIDE.md`.
+
+**Verified:** build clean, no project warnings; `ctest` **11/11**; `git diff --check` clean. `ui_test`
+now counts the bar's entries (five commands, eighteen tools, each with an icon) and checks that the
+Joints card shows exactly one preset while Joint runs and none after Select, the same for the Materials
+card and Paint; a negative run with the two `clear` calls removed failed both of those checks. The main
+window was looked at in `screenshot_check`'s render: one row of icons that fits the default 1280 px
+window, with the side cards back at the right edge.
+
+**Limits:** nothing ran on a display, so the bar's hover and pressed states are untested. A narrow
+window folds the tail of the bar into its overflow menu rather than into a second row. The vertical
+seam in the screenshot render is older than this change: the same split appears when the previous
+commit is rendered.
+
 ## Session 278 — Move drags the object, and Escape puts it back
 
 **Asked:** the change proposed at the end of the last session. Instead of a ghost outline at the target

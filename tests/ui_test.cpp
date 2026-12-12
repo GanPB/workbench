@@ -41,6 +41,7 @@
 #include "ui/MainWindow.h"
 #include "ui/PreferencesDialog.h"
 #include "ui/FinishPanel.h"
+#include "ui/JointsPanel.h"
 #include "ui/ProjectLibrary.h"
 #include "ui/PropertiesPanel.h"
 #include "ui/StartWindow.h"
@@ -94,14 +95,19 @@ int main(int argc, char** argv)
     check(bar != nullptr, "the command bar is there");
     if (bar) {
         int commands = 0;
+        int tools = 0;
         bool everyCommandHasAnIcon = true;
         for (QAction* action : bar->actions()) {
             if (action->isSeparator()) continue;
             ++commands;
+            if (action->isCheckable()) ++tools;
             if (action->icon().isNull()) everyCommandHasAnIcon = false;
         }
-        check(commands == 5, "the bar holds save, save as, undo, redo and zoom extents");
-        check(everyCommandHasAnIcon, "every command on the bar has an icon");
+        // The bar carries the commands and every tool since the floating card
+        // was retired: five commands, then one checkable entry per tool.
+        check(commands == 5 + 18, "the bar holds the commands and every tool");
+        check(tools == 18, "each tool is a checkable entry on the bar");
+        check(everyCommandHasAnIcon, "every entry on the bar has an icon");
     }
 
     // Opening a document is the path the crash was first reported against.
@@ -134,6 +140,49 @@ int main(int argc, char** argv)
         check(window.viewport()->tool() == ToolKind::Text, "the Text tool is running");
         check(selectAction->shortcut() == selectKey,
               "choosing Text leaves the other tool keys alone");
+    }
+
+    // A card shows the choice its own tool will use. Leaving the Joint tool or
+    // the Paint tool for Select used to leave one button lit on the right, as if
+    // the new tool had that preset or swatch chosen.
+    {
+        QAction* jointAction = nullptr;
+        QAction* paintAction = nullptr;
+        QAction* backToSelect = nullptr;
+        for (QToolButton* button : window.findChildren<QToolButton*>()) {
+            QAction* action = button->defaultAction();
+            if (!action) continue;
+            if (action->text().contains(QStringLiteral("Joint"))) jointAction = action;
+            if (action->text().contains(QStringLiteral("Paint"))) paintAction = action;
+            if (action->text().contains(QStringLiteral("Select"))) backToSelect = action;
+        }
+        check(jointAction != nullptr && paintAction != nullptr && backToSelect != nullptr,
+              "the bar offers Joint, Paint and Select");
+
+        const auto chosen = [](QWidget* panel) {
+            int count = 0;
+            for (QPushButton* button : panel->findChildren<QPushButton*>())
+                if (button->isCheckable() && button->isChecked()) ++count;
+            return count;
+        };
+
+        auto* joints = window.findChild<JointsPanel*>();
+        check(joints != nullptr, "the Joints card is part of the window");
+        if (joints && jointAction && backToSelect) {
+            jointAction->trigger();
+            check(chosen(joints) == 1, "the Joints card shows its preset while the tool runs");
+            backToSelect->trigger();
+            check(chosen(joints) == 0, "choosing another tool leaves no preset chosen");
+        }
+
+        auto* finish = window.findChild<FinishPanel*>();
+        check(finish != nullptr, "the Materials card is part of the window");
+        if (finish && paintAction && backToSelect) {
+            paintAction->trigger();
+            check(chosen(finish) == 1, "the Materials card shows its swatch while Paint runs");
+            backToSelect->trigger();
+            check(chosen(finish) == 0, "leaving Paint leaves no swatch chosen");
+        }
     }
 
     // The text tool's gesture, driven through the viewport's own mouse handling:

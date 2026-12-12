@@ -194,6 +194,15 @@ void JointsPanel::setPreset(wb::JointPreset preset)
     updateFields();
 }
 
+void JointsPanel::clearPreset()
+{
+    // Through the group with exclusivity off: an exclusive group refuses to
+    // uncheck its last button.
+    choices_->setExclusive(false);
+    for (QPushButton* button : buttons_) button->setChecked(false);
+    choices_->setExclusive(true);
+}
+
 void JointsPanel::setDimensions(double width, double depth)
 {
     const double scale = wb::unitInMeters(unit_);

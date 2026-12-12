@@ -25,6 +25,7 @@ class QLineEdit;
 class QSlider;
 class QShowEvent;
 class QTimer;
+class QToolBar;
 class QToolButton;
 class PropertiesPanel;
 class CollectionsPanel;
@@ -107,9 +108,8 @@ private:
     /// The docked bar under the menu bar: file commands, undo and redo, and fit.
     void createMainToolBar();
     /// The floating tool palette over the viewport.
-    void createToolBar();
+    void createToolActions();
     void createSidePanels();
-    void layoutToolPalette();
     void layoutSidePanels();
     void createBottomBar();
     void setProjection(bool orthographic);
@@ -182,16 +182,12 @@ private:
     QFrame* sidePalette_ = nullptr;
     /// The floating tool palette, a child of the viewport so it overlays the
     /// scene instead of taking a column of its own.
-    QFrame* toolPalette_ = nullptr;
+    QToolBar* mainToolBar_ = nullptr;
     /// Document revision at the last save, so "modified" is a comparison rather
     /// than a flag that some code path forgets to clear.
     std::uint64_t savedRevision_ = 0;
-    QGridLayout* paletteLayout_ = nullptr;
-    QList<QToolButton*> paletteButtons_;
     /// Column count the palette is currently arranged in, so a resize only
     /// rebuilds the grid when the arrangement actually has to change.
-    int paletteColumns_ = 0;
-    int paletteRows_ = 0;
     QString currentPath_;
     QLineEdit* measurements_ = nullptr;
     QComboBox* units_ = nullptr;

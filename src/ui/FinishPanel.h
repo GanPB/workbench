@@ -29,6 +29,9 @@ public:
 
     /// Checks the swatch for `material`, which is what the Paint tool applies.
     void setActiveMaterial(const wb::Material& material);
+    /// Leaves every swatch unchecked without forgetting the material, for a tool
+    /// that is not Paint: the choice is still what Paint will apply.
+    void clearActiveMaterial();
     wb::Material activeMaterial() const { return active_; }
 
     /// Rebuilds the panel's own stylesheet from the active theme's colours, so a

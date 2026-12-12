@@ -30,6 +30,9 @@ public:
     /// Checks a preset without emitting anything: the shell calls this when the
     /// tool's preset changed from the keyboard.
     void setPreset(wb::JointPreset preset);
+    /// Unchecks every preset, for a tool that is not the Joint tool: the card
+    /// shows what the running tool will do, and nothing when it is idle.
+    void clearPreset();
     /// Shows dimensions in metres, converting to the project unit.
     void setDimensions(double width, double depth);
 

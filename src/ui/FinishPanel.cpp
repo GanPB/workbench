@@ -398,6 +398,13 @@ void FinishPanel::setActiveMaterial(const wb::Material& material)
     checkOnly(material);
 }
 
+void FinishPanel::clearActiveMaterial()
+{
+    choices_->setExclusive(false);
+    for (const auto& swatch : swatches_) swatch.second->setChecked(false);
+    choices_->setExclusive(true);
+}
+
 void FinishPanel::setDocument(const wb::Document& document)
 {
     const wb::Mesh& mesh = document.mesh();
