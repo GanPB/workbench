@@ -30,6 +30,7 @@
 #include <QStandardPaths>
 #include <QStyledItemDelegate>
 #include <QStyleOptionViewItem>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -603,7 +604,11 @@ bool StartWindow::eventFilter(QObject* watched, QEvent* event)
 {
     if (recentList_ && watched == recentList_->viewport()) {
         if (event->type() == QEvent::Resize) {
-            updateCardGrid();
+            // QListView can resize its viewport more than once while a window
+            // enters fullscreen. Reflow after the layouts and window manager
+            // have settled, or the first pass can use the old width and leave
+            // the cards clipped until another interaction rebuilds the list.
+            QTimer::singleShot(0, this, [this] { updateCardGrid(); });
         } else if (event->type() == QEvent::MouseButtonPress) {
             auto* mouse = static_cast<QMouseEvent*>(event);
             if (mouse->button() == Qt::LeftButton) {
@@ -650,7 +655,9 @@ void StartWindow::updateCardGrid()
 
 void StartWindow::fitHeightToCards(int columns)
 {
-    if (fittingHeight_) return;
+    // The card grid may still reflow while fullscreen or maximized, but fitting
+    // its rows back into a normal-sized dialog must not undo the window state.
+    if (fittingHeight_ || isFullScreen() || isMaximized()) return;
 
     int desired = kMinWindowHeight;
     if (recentList_ && recentStack_->currentWidget() == recentList_ &&
@@ -695,7 +702,11 @@ bool StartWindow::event(QEvent* event)
     const bool ratioChanged = false;
 #endif
     if (screenChanged || ratioChanged) updateLogo();
-    return QDialog::event(event);
+    const bool stateChanged = event->type() == QEvent::WindowStateChange;
+    const bool handled = QDialog::event(event);
+    if (stateChanged)
+        QTimer::singleShot(0, this, [this] { updateCardGrid(); });
+    return handled;
 }
 
 void StartWindow::populateRecents()

@@ -12,6 +12,21 @@ scrollable panel with labeled buttons. This is the version the user said was goo
 
 **Verified:** restored to the committed files; `git diff --check` clean. Tests not run.
 
+## Session 284 — preserve the start window's fullscreen size
+
+**Reported:** after fullscreening the small startup window, part of it remained clipped until a
+project-list action caused it to lay out again.
+
+**Deferred the recent-card reflow until resize events settle.** Entering fullscreen changes the
+recent-list viewport more than once; the first event could use stale dimensions. The card grid now
+reflows on the next event-loop turn and after a window-state change. Its content-based height fitting
+also leaves maximized and fullscreen geometry alone.
+
+**Where.** `src/ui/StartWindow.cpp`.
+
+**Verified:** build clean; `ui_test` passes; `git diff --check` clean. Fullscreen behavior was not
+visually checked on Hyprland.
+
 ## Session 281 — keep Joint and Paint on the command bar
 
 **Asked:** undo the move of the floating tool palette to the top bar, with Joint and Paint remaining
