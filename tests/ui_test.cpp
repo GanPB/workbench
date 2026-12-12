@@ -14,6 +14,7 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPixmap>
 #include <QPushButton>
 #include <QMetaObject>
@@ -109,18 +110,36 @@ int main(int argc, char** argv)
         check(tools == 2, "only Joint and Paint are checkable entries on the bar");
         check(everyCommandHasAnIcon, "every entry on the bar has an icon");
     }
-    int floatingTools = 0;
     QWidget* palette = window.findChild<QWidget*>(QStringLiteral("toolPalette"));
     check(palette != nullptr, "the floating tool palette is present");
+    int floatingTools = 0;
     for (QToolButton* button : palette ? palette->findChildren<QToolButton*>()
                                        : QList<QToolButton*>{}) {
         QAction* action = button->defaultAction();
-        if (action && action->isCheckable() &&
-            !action->text().contains(QStringLiteral("Joint")) &&
-            !action->text().contains(QStringLiteral("Paint")))
-            ++floatingTools;
+        if (action && action->isCheckable()) ++floatingTools;
     }
-    check(floatingTools == 16, "the other sixteen tools stay on the floating palette");
+    check(floatingTools == 9, "eight common tools and one active overflow tool occupy the column");
+    auto* moreTools = palette ? palette->findChild<QToolButton*>(QStringLiteral("moreToolsButton"))
+                              : nullptr;
+    auto* morePalette = window.findChild<QWidget*>(QStringLiteral("moreToolsPalette"));
+    int overflowTools = 0;
+    for (QToolButton* button : morePalette ? morePalette->findChildren<QToolButton*>()
+                                          : QList<QToolButton*>{}) {
+        QAction* action = button->defaultAction();
+        if (action && action->isCheckable() &&
+            button->toolButtonStyle() == Qt::ToolButtonTextBesideIcon)
+            ++overflowTools;
+    }
+    check(moreTools && moreTools->arrowType() == Qt::DownArrow,
+          "the palette ends with a down arrow for More tools");
+    check(morePalette && overflowTools == 8,
+          "More opens a neighboring scrollable list with icons and names");
+    if (moreTools && morePalette) {
+        moreTools->click();
+        check(!morePalette->isHidden(), "the down arrow opens the neighboring tool list");
+        moreTools->click();
+        check(morePalette->isHidden(), "the down arrow closes the neighboring tool list");
+    }
 
     // Opening a document is the path the crash was first reported against.
     wb::Document document;
@@ -150,6 +169,10 @@ int main(int argc, char** argv)
         check(!selectKey.isEmpty(), "Select has a key to switch to it");
         textAction->trigger();
         check(window.viewport()->tool() == ToolKind::Text, "the Text tool is running");
+        auto* activeOverflow = palette->findChild<QToolButton*>(
+            QStringLiteral("activeOverflowToolButton"));
+        check(activeOverflow && activeOverflow->defaultAction() == textAction,
+              "the last palette slot follows an active tool from More");
         check(selectAction->shortcut() == selectKey,
               "choosing Text leaves the other tool keys alone");
     }

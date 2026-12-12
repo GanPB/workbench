@@ -554,6 +554,9 @@ const Entry kSpanish[] = {
     {"Offset", "Desfase", nullptr},
     {"Fillet", "Redondeo", nullptr},
     {"Text", "Texto", nullptr},
+    {"More", "Más", nullptr},
+    {"More tools", "Más herramientas", nullptr},
+    {"Close tools", "Cerrar herramientas", nullptr},
 
     // --- Inference: the snap kinds ---------------------------------------------
     {"Endpoint", "Punto final", nullptr},

@@ -32,6 +32,7 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QSettings>
+#include <QScrollArea>
 #include <QShowEvent>
 #include <QStatusBar>
 #include <QStyleHints>
@@ -407,8 +408,28 @@ QString toolPaletteStyleSheet()
                                           "  background: transparent;"
                                           "}"
                                           "QToolButton:hover { background: @hoverStrong; }"
-                                          "QToolButton:checked { background: @selected; border: 2px solid @accent; }"
-                                          "QToolButton:checked:hover { background: @selected; }"));
+                                          "QToolButton:checked { background: @selected; "
+                                          "border: 2px solid @accent; }"
+                                          "QToolButton:checked:hover { background: @selected; }"
+                                          "QWidget#moreToolsPalette QLabel#moreToolsTitle {"
+                                          "  color: @ink; font-size: 13px; font-weight: 600;"
+                                          "}"
+                                          "QWidget#moreToolsPalette QFrame#moreToolsDivider {"
+                                          "  border: none; background: @softBorder;"
+                                          "}"
+                                          "QWidget#moreToolsPalette QToolButton {"
+                                          "  color: @ink; text-align: left; padding: 4px 8px;"
+                                          "  border: 1px solid transparent; border-radius: 7px;"
+                                          "}"
+                                          "QWidget#moreToolsPalette QToolButton:hover {"
+                                          "  background: @hover;"
+                                          "}"
+                                          "QWidget#moreToolsPalette QToolButton:checked {"
+                                          "  background: @selected; border: 1px solid @accent;"
+                                          "}"
+                                          "QWidget#moreToolsPalette QToolButton:checked:hover {"
+                                          "  background: @selected;"
+                                          "}"));
 }
 
 /// The refusal colour in the status bar. The dark theme carries a lighter red for
@@ -945,6 +966,8 @@ void MainWindow::applyChromeTranslucency()
         applyAppStyle(*app, themeChoice_, chromeTranslucency_);
     if (toolPalette_)
         static_cast<ToolPalette*>(toolPalette_)->setSurfaceTranslucency(chromeTranslucency_);
+    if (moreToolsPalette_)
+        static_cast<ToolPalette*>(moreToolsPalette_)->setSurfaceTranslucency(chromeTranslucency_);
 }
 
 void MainWindow::loadPreferences()
@@ -1133,6 +1156,10 @@ void MainWindow::applyInterfaceTheme()
         toolPalette_->setStyleSheet(toolPaletteStyleSheet());
         toolPalette_->update();
     }
+    if (moreToolsPalette_) {
+        moreToolsPalette_->setStyleSheet(toolPaletteStyleSheet());
+        moreToolsPalette_->update();
+    }
     if (alertLabel_) alertLabel_->setStyleSheet(alertStyleSheet());
     if (propertiesPanel_) propertiesPanel_->restyle();
     if (collectionsPanel_) collectionsPanel_->restyle();
@@ -1297,6 +1324,8 @@ void MainWindow::createToolActions()
     auto* toolGroup = new QActionGroup(this);
     toolGroup->setExclusive(true);
 
+    constexpr int kVisiblePaletteTools = 8;
+    int paletteToolIndex = 0;
     for (const ToolEntry& entry : kTools) {
         const ToolKind kind = entry.kind;
         const QString toolName = QString::fromUtf8(entry.name);
@@ -1335,17 +1364,63 @@ void MainWindow::createToolActions()
                 button->setCursor(Qt::PointingHandCursor);
             }
         } else {
-            auto* button = new QToolButton(toolPalette_);
-            button->setDefaultAction(action);
-            button->setToolButtonStyle(Qt::ToolButtonIconOnly);
-            button->setIconSize(QSize(22, 22));
-            button->setFixedSize(34, 34);
-            button->setFocusPolicy(Qt::NoFocus);
-            button->setCursor(Qt::PointingHandCursor);
-            paletteButtons_.append(button);
+            if (paletteToolIndex < kVisiblePaletteTools) {
+                auto* button = new QToolButton(toolPalette_);
+                button->setDefaultAction(action);
+                button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+                button->setIconSize(QSize(22, 22));
+                button->setFixedSize(34, 34);
+                button->setFocusPolicy(Qt::NoFocus);
+                button->setCursor(Qt::PointingHandCursor);
+                paletteLayout_->addWidget(button, paletteToolIndex, 0, Qt::AlignCenter);
+                paletteButtons_.append(button);
+                ++paletteToolIndex;
+            } else {
+                auto* button = new QToolButton(moreToolsPalette_);
+                button->setDefaultAction(action);
+                button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+                button->setIconSize(QSize(20, 20));
+                button->setMinimumHeight(34);
+                button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+                button->setFocusPolicy(Qt::NoFocus);
+                button->setCursor(Qt::PointingHandCursor);
+                moreToolsLayout_->addWidget(button);
+                overflowToolActions_.append(action);
+            }
         }
     }
 
+    activeOverflowButton_ = new QToolButton(toolPalette_);
+    activeOverflowButton_->setObjectName(QStringLiteral("activeOverflowToolButton"));
+    activeOverflowButton_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    activeOverflowButton_->setIconSize(QSize(22, 22));
+    activeOverflowButton_->setFixedSize(34, 34);
+    activeOverflowButton_->setFocusPolicy(Qt::NoFocus);
+    activeOverflowButton_->setCursor(Qt::PointingHandCursor);
+    if (!overflowToolActions_.isEmpty())
+        activeOverflowButton_->setDefaultAction(overflowToolActions_.front());
+    paletteLayout_->addWidget(activeOverflowButton_, paletteToolIndex, 0, Qt::AlignCenter);
+
+    moreToolsButton_ = new QToolButton(toolPalette_);
+    moreToolsButton_->setObjectName(QStringLiteral("moreToolsButton"));
+    moreToolsButton_->setAccessibleName(tr("More tools"));
+    moreToolsButton_->setToolTip(tr("More tools"));
+    moreToolsButton_->setArrowType(Qt::DownArrow);
+    moreToolsButton_->setFixedSize(34, 28);
+    moreToolsButton_->setFocusPolicy(Qt::NoFocus);
+    moreToolsButton_->setCursor(Qt::PointingHandCursor);
+    moreToolsButton_->setCheckable(true);
+    connect(moreToolsButton_, &QToolButton::toggled, this, [this](bool open) {
+        moreToolsPalette_->setVisible(open);
+        moreToolsButton_->setArrowType(open ? Qt::UpArrow : Qt::DownArrow);
+        layoutToolPalette();
+    });
+    paletteLayout_->addWidget(moreToolsButton_, paletteToolIndex + 1, 0, Qt::AlignCenter);
+    moreToolsLayout_->addStretch(1);
+    if (QAction* select = toolActions_.value(QStringLiteral("Select"), nullptr))
+        select->setChecked(true);
+    updateActivePaletteTool(ToolKind::Select);
+    layoutToolPalette();
 }
 
 void MainWindow::createToolBar()
@@ -1363,6 +1438,59 @@ void MainWindow::createToolBar()
     paletteLayout_->setContentsMargins(8, 12, 8, 12);
     paletteLayout_->setHorizontalSpacing(4);
     paletteLayout_->setVerticalSpacing(4);
+
+    moreToolsPalette_ = new ToolPalette(viewport_);
+    moreToolsPalette_->setObjectName(QStringLiteral("moreToolsPalette"));
+    moreToolsPalette_->setFixedWidth(190);
+    moreToolsPalette_->setStyleSheet(toolPaletteStyleSheet());
+    static_cast<ToolPalette*>(moreToolsPalette_)->setSurfaceTranslucency(chromeTranslucency_);
+    auto* moreShadow = new QGraphicsDropShadowEffect(moreToolsPalette_);
+    moreShadow->setBlurRadius(22);
+    moreShadow->setOffset(0, 5);
+    moreShadow->setColor(QColor(28, 38, 58, 80));
+    moreToolsPalette_->setGraphicsEffect(moreShadow);
+    auto* moreLayout = new QVBoxLayout(moreToolsPalette_);
+    moreLayout->setContentsMargins(12, 10, 12, 10);
+    moreLayout->setSpacing(8);
+    auto* header = new QHBoxLayout();
+    header->setContentsMargins(0, 0, 0, 0);
+    auto* title = new QLabel(tr("More tools"), moreToolsPalette_);
+    title->setObjectName(QStringLiteral("moreToolsTitle"));
+    auto* close = new QToolButton(moreToolsPalette_);
+    close->setText(QStringLiteral("×"));
+    close->setToolTip(tr("Close tools"));
+    close->setAccessibleName(tr("Close tools"));
+    close->setFixedSize(26, 26);
+    close->setFocusPolicy(Qt::NoFocus);
+    connect(close, &QToolButton::clicked, this, [this] {
+        if (moreToolsButton_) moreToolsButton_->setChecked(false);
+    });
+    header->addWidget(title);
+    header->addStretch(1);
+    header->addWidget(close);
+    moreLayout->addLayout(header);
+    auto* separator = new QFrame(moreToolsPalette_);
+    separator->setObjectName(QStringLiteral("moreToolsDivider"));
+    separator->setFrameShape(QFrame::HLine);
+    separator->setFrameShadow(QFrame::Plain);
+    separator->setFixedHeight(1);
+    moreLayout->addWidget(separator);
+    moreToolsScroll_ = new QScrollArea(moreToolsPalette_);
+    moreToolsScroll_->setObjectName(QStringLiteral("moreToolsScroll"));
+    moreToolsScroll_->setFrameShape(QFrame::NoFrame);
+    moreToolsScroll_->setStyleSheet(QStringLiteral("background: transparent; border: none;"));
+    moreToolsScroll_->viewport()->setStyleSheet(QStringLiteral("background: transparent;"));
+    moreToolsScroll_->setWidgetResizable(true);
+    moreToolsScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* moreContents = new QWidget(moreToolsScroll_);
+    moreContents->setStyleSheet(QStringLiteral("background: transparent;"));
+    moreToolsLayout_ = new QVBoxLayout(moreContents);
+    moreToolsLayout_->setContentsMargins(0, 0, 0, 0);
+    moreToolsLayout_->setSpacing(4);
+    moreToolsLayout_->setAlignment(Qt::AlignTop);
+    moreToolsScroll_->setWidget(moreContents);
+    moreLayout->addWidget(moreToolsScroll_);
+    moreToolsPalette_->hide();
     viewport_->installEventFilter(this);
     layoutToolPalette();
 }
@@ -1371,27 +1499,40 @@ void MainWindow::layoutToolPalette()
 {
     if (!toolPalette_ || !viewport_ || viewport_->width() <= 0 || viewport_->height() <= 0 ||
         paletteButtons_.isEmpty()) return;
-    constexpr int edge = 22, button = 34, space = 4, padY = 12, padX = 8, border = 2;
-    const int room = std::max(viewport_->height() - 2 * edge, button + 2 * padY + border);
-    const int maxRows = std::max(1, (room - 2 * padY - border + space) / (button + space));
-    const int byWidth = std::max(1, (viewport_->width() - 2 * edge) / (button + 2 * padX + space));
-    const int count = paletteButtons_.size();
-    const int columns = std::min((count + maxRows - 1) / maxRows, byWidth);
-    const int rows = (count + columns - 1) / columns;
-    if (columns != paletteColumns_ || rows != paletteRows_) {
-        for (QToolButton* item : paletteButtons_) paletteLayout_->removeWidget(item);
-        for (int i = 0; i < count; ++i)
-            paletteLayout_->addWidget(paletteButtons_[i], i % rows, i / rows, Qt::AlignCenter);
-        paletteColumns_ = columns;
-        paletteRows_ = rows;
-    }
+    constexpr int edge = 22;
     const QSize hint = toolPalette_->sizeHint();
-    const int height = std::min(hint.height(), room);
+    const int height = hint.height();
     int y = (viewport_->height() - height) / 2;
     if (y < 48 && viewport_->height() - height - edge >= 48) y = 48;
     y = std::max(edge, std::min(y, std::max(viewport_->height() - height - edge, edge)));
     toolPalette_->setGeometry(edge, y, hint.width(), height);
     toolPalette_->raise();
+    if (moreToolsPalette_) {
+        const int maxHeight = std::max(120, viewport_->height() - 2 * edge);
+        moreToolsScroll_->setMaximumHeight(maxHeight - 20);
+        moreToolsPalette_->adjustSize();
+        const int moreHeight = std::min(moreToolsPalette_->sizeHint().height(), maxHeight);
+        moreToolsPalette_->setGeometry(toolPalette_->geometry().right() + 10,
+                                       toolPalette_->geometry().top(),
+                                       moreToolsPalette_->sizeHint().width(), moreHeight);
+        if (!moreToolsPalette_->isHidden()) moreToolsPalette_->raise();
+    }
+}
+
+void MainWindow::updateActivePaletteTool(ToolKind tool)
+{
+    if (!activeOverflowButton_) return;
+    QAction* chosen = nullptr;
+    for (const ToolEntry& entry : kTools) {
+        if (entry.kind != tool) continue;
+        QAction* action = toolActions_.value(QString::fromUtf8(entry.name), nullptr);
+        if (overflowToolActions_.contains(action))
+            chosen = action;
+        break;
+    }
+    if (!chosen && !overflowToolActions_.isEmpty()) chosen = overflowToolActions_.front();
+    if (chosen && activeOverflowButton_->defaultAction() != chosen)
+        activeOverflowButton_->setDefaultAction(chosen);
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
@@ -1471,6 +1612,12 @@ void MainWindow::activateTool(ToolKind tool)
             if (!action->isChecked()) action->setChecked(true);
         }
         break;
+    }
+    updateActivePaletteTool(tool);
+    if (moreToolsPalette_ && !moreToolsPalette_->isHidden()) {
+        moreToolsPalette_->hide();
+        moreToolsButton_->setChecked(false);
+        moreToolsButton_->setArrowType(Qt::DownArrow);
     }
 
     // Leaving the Text tool gives back any keys a label box took away; while the

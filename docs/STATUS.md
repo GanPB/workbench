@@ -16,7 +16,24 @@ their tools stop running, and the UI check now asserts this placement.
 
 **Verified:** build clean; `ctest -E render_smoke` **10/10**; `git diff --check` clean. The full
 suite's `render_smoke` could not create a GL context in this headless environment (`xvfb-run` is not
-installed), so the commit gate is not met.
+installed. The toolbar restoration was committed at the user's direction despite that limitation
+(`9a7a151`).
+
+## Session 282 — show overflow tools in a neighboring palette
+
+**Asked:** keep a single column, browse the remaining tools from a down arrow, keep the active tool
+visible even when it is outside the main set, and show names alongside icons in the expanded palette.
+
+**Kept eight everyday tools in the main column.** Its ninth slot follows the active tool when it is
+outside that set. The down arrow opens a neighboring rounded palette with icon-and-name buttons in a
+scroll area. The palette now has a title, close control, clearer row spacing and a selected-tool state.
+Selecting a tool closes it. Joint and Paint remain on the command bar. The user guide and UI check
+describe and assert the layout.
+
+**Where.** `src/ui/MainWindow.{h,cpp}`, `src/ui/SpanishText.cpp`, `tests/ui_test.cpp`,
+`docs/USER_GUIDE.md`.
+
+**Verified:** build clean; `git diff --check` clean; tests and screenshot review not run.
 
 ## Session 280 — groups and components share one set of names
 

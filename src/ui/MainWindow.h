@@ -22,11 +22,13 @@ class QFrame;
 class QGridLayout;
 class QLabel;
 class QLineEdit;
+class QScrollArea;
 class QSlider;
 class QShowEvent;
 class QTimer;
 class QToolBar;
 class QToolButton;
+class QVBoxLayout;
 class PropertiesPanel;
 class CollectionsPanel;
 class FinishPanel;
@@ -111,6 +113,7 @@ private:
     void createToolBar();
     void createToolActions();
     void layoutToolPalette();
+    void updateActivePaletteTool(ToolKind tool);
     void createSidePanels();
     void layoutSidePanels();
     void createBottomBar();
@@ -185,13 +188,17 @@ private:
     /// The floating tool palette, a child of the viewport so it overlays the
     /// scene instead of taking a column of its own.
     QFrame* toolPalette_ = nullptr;
+    QFrame* moreToolsPalette_ = nullptr;
     /// Document revision at the last save, so "modified" is a comparison rather
     /// than a flag that some code path forgets to clear.
     std::uint64_t savedRevision_ = 0;
     QGridLayout* paletteLayout_ = nullptr;
     QList<QToolButton*> paletteButtons_;
-    int paletteColumns_ = 0;
-    int paletteRows_ = 0;
+    QToolButton* moreToolsButton_ = nullptr;
+    QToolButton* activeOverflowButton_ = nullptr;
+    QList<QAction*> overflowToolActions_;
+    QVBoxLayout* moreToolsLayout_ = nullptr;
+    QScrollArea* moreToolsScroll_ = nullptr;
     QToolBar* mainToolBar_ = nullptr;
     QString currentPath_;
     QLineEdit* measurements_ = nullptr;
